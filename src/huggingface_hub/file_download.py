@@ -1713,7 +1713,7 @@ def get_hf_file_metadata(
         ),
         # Either from response headers (if redirected, possibly relative) or defaults to request url
         # Do not use directly `url` as we might have followed relative redirects.
-        location=urljoin(str(response.request.url), response.headers.get("Location", "")),  # type: ignore
+        location=urljoin(str(response.request.url), response.headers.get("Location", "")),
         size=_int_or_none(
             response.headers.get(constants.HUGGINGFACE_HEADER_X_LINKED_SIZE)
             or (None if response.is_redirect else response.headers.get("Content-Length"))

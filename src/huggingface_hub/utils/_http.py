@@ -777,7 +777,7 @@ def _httpx2_follow_hub_redirects_with_backoff(
             return response
 
         if constants.HUGGINGFACE_HEADER_X_LINKED_ETAG in response.headers:
-            # The file metadata is carried by this very response: its target only serves the content => stop here.
+            # This response already carries the file metadata => stop here.
             return response
 
         target = urljoin(url, response.headers["Location"])
