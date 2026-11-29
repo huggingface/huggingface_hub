@@ -219,6 +219,22 @@ class TestValidCacheUtils:
         assert pr_1_readme_file.blob_path != main_readme_file.blob_path  # Windows-specific: different as well
 
 
+def test_scan_cache_dir_strips_ref_file_whitespace(tmp_path) -> None:
+    repo_path = tmp_path / "models--org--model"
+    snapshot_path = repo_path / "snapshots" / "123"
+    snapshot_path.mkdir(parents=True)
+    (snapshot_path / "config.json").write_text("{}")
+    refs_path = repo_path / "refs"
+    refs_path.mkdir(parents=True)
+    (refs_path / "main").write_text("123\n")
+
+    report = scan_cache_dir(tmp_path)
+
+    assert report.warnings == []
+    assert len(report.repos) == 1
+    assert next(iter(report.repos)).refs["main"].commit_hash == "123"
+
+
 class TestIgnoredCacheFiles:
     def test_ignore_os_metadata_files_in_cache_structure(self, tmp_path) -> None:
         repo_path = tmp_path / "models--foo--bar"
