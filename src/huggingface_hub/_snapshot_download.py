@@ -11,6 +11,7 @@ from ._tree_cache import TreeCacheEntry, read_tree_cache, tree_cache_folder_for_
 from .errors import (
     CachedRepoTreeNotFoundError,
     DryRunError,
+    EgressLimitError,
     GatedRepoError,
     HfHubHTTPError,
     IncompleteSnapshotError,
@@ -396,7 +397,7 @@ def snapshot_download(
                 "outgoing traffic has been disabled. To enable repo look-ups and downloads online, set "
                 "'HF_HUB_OFFLINE=0' as environment variable."
             ) from api_call_error
-        elif isinstance(api_call_error, (RepositoryNotFoundError, GatedRepoError)) or (
+        elif isinstance(api_call_error, (RepositoryNotFoundError, GatedRepoError, EgressLimitError)) or (
             isinstance(api_call_error, HfHubHTTPError) and api_call_error.response.status_code == 401
         ):
             # Repo not found, gated, or specific authentication error => let's raise the actual error
