@@ -142,6 +142,99 @@ def test_download_egress_limit_reached(tmp_path: Path, use_local_dir: bool) -> N
             hf_hub_download("user/repo", "file.txt", **download_kwargs)
 
 
+_S3_URL = "https://hf-hub-lfs-us-east-1.s3.us-east-1.amazonaws.com/repos/ab/cd/blob?X-Amz-Signature=abc"
+_RESOLVE_URL = "https://huggingface.co/datasets/user/repo/resolve/main/data.parquet"
+_FILE_METADATA_HEADERS = {
+    constants.HUGGINGFACE_HEADER_X_REPO_COMMIT: "a" * 40,
+    constants.HUGGINGFACE_HEADER_X_LINKED_ETAG: '"' + "b" * 64 + '"',
+    constants.HUGGINGFACE_HEADER_X_LINKED_SIZE: "1122911494",
+}
+
+
+@pytest.mark.parametrize(
+    ("url", "responses", "expected_location", "expected_size"),
+    [
+        pytest.param(
+            _RESOLVE_URL,
+            {
+                # The Hub sends internal callers to its S3 proxy, on the hf.co short domain or on its own host
+                _RESOLVE_URL: (302, "https://hf.co/api/s3proxy?GET=signed", _FILE_METADATA_HEADERS),
+                "https://hf.co/api/s3proxy?GET=signed": (307, "https://huggingface.co/api/s3proxy?GET=signed", {}),
+                "https://huggingface.co/api/s3proxy?GET=signed": (302, _S3_URL, {}),
+            },
+            "https://hf.co/api/s3proxy?GET=signed",
+            1122911494,
+            id="lfs-file-through-s3-proxy-on-short-domain",
+        ),
+        pytest.param(
+            _RESOLVE_URL,
+            {
+                _RESOLVE_URL: (302, "https://huggingface.co/api/s3proxy?GET=signed", _FILE_METADATA_HEADERS),
+                "https://huggingface.co/api/s3proxy?GET=signed": (302, _S3_URL, {}),
+            },
+            "https://huggingface.co/api/s3proxy?GET=signed",
+            1122911494,
+            id="lfs-file-through-s3-proxy-on-same-host",
+        ),
+        pytest.param(
+            "https://hf.co/user/old/resolve/main/config.json",
+            {
+                # Short domain, then repo rename, then the commit-pinned resolve cache: all followed
+                "https://hf.co/user/old/resolve/main/config.json": (
+                    307,
+                    "https://huggingface.co/user/old/resolve/main/config.json",
+                    {},
+                ),
+                "https://huggingface.co/user/old/resolve/main/config.json": (
+                    307,
+                    "/user/new/resolve/main/config.json",
+                    {},
+                ),
+                "https://huggingface.co/user/new/resolve/main/config.json": (
+                    307,
+                    "/api/resolve-cache/models/user/new/" + "a" * 40 + "/config.json",
+                    {**_FILE_METADATA_HEADERS, constants.HUGGINGFACE_HEADER_X_LINKED_SIZE: "18"},
+                ),
+                "https://huggingface.co/api/resolve-cache/models/user/new/" + "a" * 40 + "/config.json": (
+                    200,
+                    None,
+                    {
+                        constants.HUGGINGFACE_HEADER_X_REPO_COMMIT: "a" * 40,
+                        "ETag": '"' + "b" * 64 + '"',
+                        "Content-Length": "18",
+                    },
+                ),
+            },
+            "https://huggingface.co/api/resolve-cache/models/user/new/" + "a" * 40 + "/config.json",
+            18,
+            id="renamed-repo-on-short-domain",
+        ),
+    ],
+)
+def test_get_hf_file_metadata_follows_redirects(
+    url: str,
+    responses: dict[str, tuple[int, str | None, dict[str, str]]],
+    expected_location: str,
+    expected_size: int,
+) -> None:
+    """The metadata comes from the /resolve response that carries it, not from a redirect it points to."""
+
+    def _mock_http_backoff(*, method: str, url: str, **kwargs) -> httpx2.Response:
+        assert not kwargs["follow_redirects"]
+        status_code, location, headers = responses[url]
+        if location is not None:
+            headers = {**headers, "Location": location}
+        return httpx2.Response(status_code, headers=headers, request=httpx2.Request(method, url))
+
+    with patch("huggingface_hub.utils._http.http_backoff", side_effect=_mock_http_backoff):
+        metadata = get_hf_file_metadata(url)
+
+    assert metadata.commit_hash == "a" * 40
+    assert metadata.etag == "b" * 64
+    assert metadata.location == expected_location
+    assert metadata.size == expected_size
+
+
 class TestDiskUsageWarning:
     @pytest.fixture(scope="class", autouse=True)
     def setup(self, request):
@@ -410,7 +503,7 @@ class TestCachedDownload:
                     user_agent="foo/bar",
                 )
                 calls = mock_request.call_args_list
-                assert len(calls) >= 3  # at least HEAD, HEAD, GET
+                assert len(calls) >= 2  # at least HEAD, GET
                 for call in calls:
                     _check_user_agent(call.kwargs["headers"])
 
@@ -425,7 +518,7 @@ class TestCachedDownload:
                     user_agent="foo/bar",
                 )
                 calls = mock_request.call_args_list
-                assert len(calls) >= 2  # at least HEAD, HEAD
+                assert len(calls) >= 1  # at least HEAD
                 for call in calls:
                     _check_user_agent(call.kwargs["headers"])
 
