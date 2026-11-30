@@ -3118,6 +3118,8 @@ class TestInferenceEndpointsCommands:
                         "accelerator": "gpu",
                         "engineType": "llamacpp",
                         "ggufFile": "QwQ-32B-Preview-Q8_0.gguf",
+                        "customLabel": "Low latency",
+                        "defaultInstance": "nvidia-l4-x1",
                     }
                 ],
             }
@@ -3135,6 +3137,9 @@ class TestInferenceEndpointsCommands:
         assert "bartowski/QwQ-32B-Preview-GGUF" in result.stdout
         assert "baked-orange-m863gx7d" in result.stdout
         assert "QwQ-32B-Preview-Q8_0.gguf" in result.stdout
+        # Label and default instance tell recipes of the same model apart.
+        assert "Low latency" in result.stdout
+        assert "nvidia-l4-x1" in result.stdout
 
 
 IMAGE_URL = "vllm/vllm-openai:v0.23.0"
