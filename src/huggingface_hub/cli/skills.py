@@ -80,6 +80,25 @@ Some command examples:
 - `hf-mount start --hf-token $HF_TOKEN bucket myuser/my-bucket /tmp/data` — mount a bucket (read-write)
 - `hf-mount status` / `hf-mount stop /tmp/data` — list or unmount
 
+## Uploading agent session traces
+
+The Hub natively renders raw `.jsonl` session traces in its trace viewer (no conversion needed) when uploaded to a bucket or dataset.
+
+Common local trace locations:
+- Claude Code: `~/.claude/projects/`
+- Codex: `~/.codex/sessions/` (and `~/.codex/archived_sessions/`)
+- Pi: `~/.pi/agent/sessions/`
+- Factory Droid: `~/.factory/sessions/`
+- Hermes: export with `hermes sessions export session.jsonl --session-id <id>`
+
+Examples:
+- `hf buckets create agent-sessions --private --exist-ok` — create a private bucket
+- `hf cp <session.jsonl> hf://buckets/myuser/agent-sessions/claude/` — upload a single session trace to a bucket
+- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private` — upload a single session trace to a dataset
+- `hf sync ~/.claude/projects/ hf://buckets/myuser/agent-sessions/claude` — sync a local sessions folder to a bucket
+
+Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
+
 ## Tips
 
 - Use `hf <command> --help` for full options, descriptions, usage, and real-world examples
