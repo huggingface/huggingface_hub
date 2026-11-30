@@ -12404,7 +12404,6 @@ class HfApi:
             namespace = self.whoami(token=token)["name"]
         if name is None and not (labels and "name" in labels):
             name = _default_job_name_from_image(image, command)
-        effective_network_group = network_group or (f"sc-{token_hex(5)}" if sidecars is not None else None)
         job_spec = _create_job_spec(
             image=image,
             command=command,
@@ -12419,7 +12418,7 @@ class HfApi:
             expose=expose,
             expose_public=expose_public,
             ssh=ssh,
-            network_group=effective_network_group,
+            network_group=network_group,
             network_aliases=network_aliases,
             resource_group_id=resource_group_id,
         )
@@ -12463,8 +12462,8 @@ class HfApi:
         token: bool | str | None,
     ) -> dict[str, Any]:
         warn_experimental("sidecars")
-        sidecars_config = load_sidecars(sidecars)
         orchestrator_token = self._resolve_orchestrator_token(token)
+        sidecars_config = load_sidecars(sidecars, default_hf_token=orchestrator_token)
         _, orch_spec = build_orchestrator_job_spec(
             sidecars_config=sidecars_config,
             main_job_spec=main_job_spec,

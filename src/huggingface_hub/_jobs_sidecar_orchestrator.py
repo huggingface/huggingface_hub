@@ -232,6 +232,24 @@ class _HubJobsClient:
         return lines[-tail:]
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Disable HTTP redirects so health-check probes never forward auth headers to another host."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
 def _probe_health(
     host: str,
     healthcheck: dict[str, Any],
@@ -261,7 +279,7 @@ def _probe_health(
             headers = {}
         req = urllib.request.Request(url, headers=headers, method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
                 status = getattr(resp, "status", 200)
                 if 200 <= status < 300:
                     return True, f"{url} -> {status}"
@@ -305,17 +323,22 @@ def _cancel_jobs_parallel(
     *,
     timeout: float | None = None,
     max_retries: int = 4,
-) -> int:
+) -> tuple[list[str], list[str]]:
     unique_ids = list(dict.fromkeys(jid for jid in job_ids if jid))
     if not unique_ids:
-        return 0
-    cancelled = 0
+        return [], []
+    succeeded: list[str] = []
+    failed: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(unique_ids))) as pool:
-        futures = [pool.submit(client.cancel_job, jid, timeout=timeout, max_retries=max_retries) for jid in unique_ids]
-        for fut in futures:
+        future_to_id = {
+            pool.submit(client.cancel_job, jid, timeout=timeout, max_retries=max_retries): jid for jid in unique_ids
+        }
+        for fut, jid in future_to_id.items():
             if fut.result():
-                cancelled += 1
-    return cancelled
+                succeeded.append(jid)
+            else:
+                failed.append(jid)
+    return succeeded, failed
 
 
 def _dump_failure_logs(client: _HubJobsClient, name: str, job_id: str) -> None:
@@ -357,12 +380,16 @@ def run_orchestrator(
     client = _HubJobsClient(endpoint=endpoint, namespace=namespace, token=token)
 
     sidecar_jobs: dict[str, str] = {}  # instance_name -> job_id
-    sidecar_jobs_lock = threading.Lock()
+    tracked_jobs_lock = threading.RLock()
+    cancelled_ids: set[str] = set()
     sidecar_meta: dict[str, dict[str, Any]] = {sc["name"]: sc for sc in sidecars}
     main_job_id: str | None = None
+    main_startup_timeout = float(manifest["main"].get("startup_timeout_secs", 900.0))
     terminated_by_signal = threading.Event()
     cleanup_lock = threading.RLock()
-    cleanup_in_progress = False
+    fast_cleanup_in_progress = False
+    active_cleanup_exclude_ids: set[str] = set()
+    active_submit_thread: threading.Thread | None = None
     cleaned_up = False
 
     def _is_orchestrator_job(job: dict[str, Any]) -> bool:
@@ -374,96 +401,127 @@ def run_orchestrator(
         return isinstance(labels, dict) and labels.get(group_label_key) == group_id
 
     def _snapshot_tracked_ids(exclude: set[str]) -> list[str]:
-        with sidecar_jobs_lock:
-            ids = [jid for jid in sidecar_jobs.values() if jid not in exclude]
-        if main_job_id and main_job_id not in exclude:
-            ids.append(main_job_id)
+        with tracked_jobs_lock:
+            skip = exclude | cancelled_ids
+            ids = [jid for jid in sidecar_jobs.values() if jid not in skip]
+            if main_job_id and main_job_id not in skip:
+                ids.append(main_job_id)
         return list(dict.fromkeys(ids))
 
-    def cleanup_all(*, exclude_ids: set[str] | None = None, fast: bool = False) -> int:
-        nonlocal cleaned_up, cleanup_in_progress
+    def _record_cancelled(job_ids: list[str]) -> None:
+        if job_ids:
+            with tracked_jobs_lock:
+                cancelled_ids.update(job_ids)
+
+    def _log_cleanup_failures(failed: list[str]) -> None:
+        if failed:
+            _log(f"ERROR: failed to cancel {len(failed)} job(s): {', '.join(failed)}.")
+
+    def cleanup_all(*, exclude_ids: set[str] | None = None, fast: bool = False) -> tuple[int, list[str]]:
+        nonlocal cleaned_up, active_cleanup_exclude_ids
+        if fast:
+            # On SIGTERM the platform grace period is ~2s: fire tracked cancels immediately
+            # (even if normal teardown is already blocked inside a slow list call), while
+            # sweeping the group label concurrently to catch any untracked/in-flight jobs.
+            exclude = set(exclude_ids or set()) | active_cleanup_exclude_ids
+            tracked = _snapshot_tracked_ids(exclude)
+            succeeded: list[str] = []
+            failed: list[str] = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, max(2, len(tracked) + 1))) as pool:
+                list_future = pool.submit(
+                    client.list_group_jobs,
+                    group_label_key,
+                    group_id,
+                    timeout=_SIGTERM_HTTP_TIMEOUT_SECS,
+                    max_retries=1,
+                )
+                future_to_id = {
+                    pool.submit(client.cancel_job, jid, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1): jid
+                    for jid in tracked
+                }
+                for fut, jid in future_to_id.items():
+                    if fut.result():
+                        succeeded.append(jid)
+                    else:
+                        failed.append(jid)
+                _record_cancelled(succeeded)
+                try:
+                    live = list_future.result()
+                except Exception:
+                    live = {}
+                with tracked_jobs_lock:
+                    skip_extra = exclude | set(tracked) | cancelled_ids
+                extra_ids = [
+                    jid
+                    for jid, job in live.items()
+                    if jid not in skip_extra
+                    and _belongs_to_run(job)
+                    and not _is_orchestrator_job(job)
+                    and _job_stage(job) not in TERMINAL_STAGES
+                ]
+                if extra_ids:
+                    extra_ok, extra_failed = _cancel_jobs_parallel(
+                        client, extra_ids, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1
+                    )
+                    _record_cancelled(extra_ok)
+                    succeeded.extend(extra_ok)
+                    failed.extend(extra_failed)
+            return len(succeeded), failed
+
         with cleanup_lock:
             if cleaned_up:
-                return 0
-            cleaned_up = True
-            cleanup_in_progress = True
+                return 0, []
+            exclude = set(exclude_ids or set())
+            active_cleanup_exclude_ids = set(exclude)
             try:
-                exclude = exclude_ids or set()
                 tracked = _snapshot_tracked_ids(exclude)
-
-                if fast:
-                    # On SIGTERM the platform grace period is ~2s: fire tracked cancels immediately
-                    # without waiting behind a list round-trip, while sweeping the group label concurrently
-                    # to catch any untracked/in-flight jobs.
-                    cancelled = 0
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, max(2, len(tracked) + 1))) as pool:
-                        list_future = pool.submit(
-                            client.list_group_jobs,
-                            group_label_key,
-                            group_id,
-                            timeout=_SIGTERM_HTTP_TIMEOUT_SECS,
-                            max_retries=1,
-                        )
-                        cancel_futures = [
-                            pool.submit(client.cancel_job, jid, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1)
-                            for jid in tracked
-                        ]
-                        for fut in cancel_futures:
-                            if fut.result():
-                                cancelled += 1
-                        try:
-                            live = list_future.result()
-                        except Exception:
-                            live = {}
-                        tracked_set = set(tracked)
-                        extra_ids = [
-                            jid
-                            for jid, job in live.items()
-                            if jid not in exclude
-                            and jid not in tracked_set
-                            and _belongs_to_run(job)
-                            and not _is_orchestrator_job(job)
-                            and _job_stage(job) not in TERMINAL_STAGES
-                        ]
-                        if extra_ids:
-                            cancelled += _cancel_jobs_parallel(
-                                client, extra_ids, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1
-                            )
-                    return cancelled
-
                 # Normal teardown: cancel all non-terminal non-orchestrator jobs in this run's
                 # unique group label (catches any untracked/ghost jobs) plus any tracked jobs
                 # not yet visible in list.
                 try:
                     live = client.list_group_jobs(group_label_key, group_id)
+                    with tracked_jobs_lock:
+                        skip_live = exclude | cancelled_ids
                     tracked_set = set(tracked)
                     active_to_cancel = [
                         jid
                         for jid, job in live.items()
-                        if jid not in exclude
+                        if jid not in skip_live
                         and (_belongs_to_run(job) or jid in tracked_set)
                         and not _is_orchestrator_job(job)
                         and _job_stage(job) not in TERMINAL_STAGES
                     ]
                     for jid in tracked:
-                        if jid not in live:
+                        if jid not in live and jid not in skip_live:
                             active_to_cancel.append(jid)
                 except Exception:
                     active_to_cancel = tracked
-                return _cancel_jobs_parallel(client, active_to_cancel)
+                succeeded, failed = _cancel_jobs_parallel(client, active_to_cancel)
+                _record_cancelled(succeeded)
+                if not failed:
+                    cleaned_up = True
+                return len(succeeded), failed
             finally:
-                cleanup_in_progress = False
+                active_cleanup_exclude_ids = set()
 
     if install_signal_handlers and threading.current_thread() is threading.main_thread():
 
         def _handle_sigterm(_signum: int, _frame: Any) -> None:
+            nonlocal fast_cleanup_in_progress
             terminated_by_signal.set()
-            if cleanup_in_progress:
-                _log("Received termination signal while teardown is already in progress; letting cleanup finish.")
+            if fast_cleanup_in_progress:
                 return
-            _log("Received termination signal; canceling active group jobs...")
-            count = cleanup_all(fast=True)
-            _log(f"Canceled {count} job(s) on signal.")
+            fast_cleanup_in_progress = True
+            try:
+                _log("Received termination signal; canceling active group jobs...")
+                count, failed = cleanup_all(fast=True)
+                submit_thread = active_submit_thread
+                if submit_thread is not None and submit_thread.is_alive():
+                    submit_thread.join(timeout=_SIGTERM_HTTP_TIMEOUT_SECS)
+                _log(f"Canceled {count} job(s) on signal.")
+                _log_cleanup_failures(failed)
+            finally:
+                fast_cleanup_in_progress = False
             raise SystemExit(143)
 
         signal.signal(signal.SIGTERM, _handle_sigterm)
@@ -481,11 +539,12 @@ def run_orchestrator(
                 spec["secrets"] = sc_sec
             info = client.create_job(spec)
             jid = str(info["id"])
-            with sidecar_jobs_lock:
+            with tracked_jobs_lock:
                 sidecar_jobs[sc["name"]] = jid
             # If SIGTERM arrived while this POST was in flight, cancel immediately in case cleanup_all already ran.
             if terminated_by_signal.is_set():
-                client.cancel_job(jid, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1)
+                if client.cancel_job(jid, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1):
+                    _record_cancelled([jid])
             return sc["name"], info
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, max(1, len(sidecars)))) as pool:
@@ -511,8 +570,9 @@ def run_orchestrator(
                 return 143
             if errors:
                 _log(f"ERROR: failed to submit sidecar(s): {'; '.join(errors)}")
-                cancelled = cleanup_all()
+                cancelled, failed = cleanup_all()
                 _log(f"Canceled {cancelled} sidecar(s) after submission failure.")
+                _log_cleanup_failures(failed)
                 return 1
 
         # 2. Wait for all sidecars to reach RUNNING and pass health checks.
@@ -525,6 +585,45 @@ def run_orchestrator(
         last_probe_err: dict[str, str] = {}
         consecutive_poll_errors = 0
 
+        def _check_sidecar_deadlines_on_poll_error(now: float) -> tuple[bool, float | None]:
+            min_remaining: float | None = None
+            for sc in sidecars:
+                name = sc["name"]
+                if name in healthy:
+                    continue
+                jid = sidecar_jobs[name]
+                if name not in running_since:
+                    startup_timeout = float(sc.get("startup_timeout_secs", 300.0))
+                    elapsed = now - submit_time
+                    if elapsed > startup_timeout:
+                        _log(
+                            f"ERROR: sidecar '{name}' ({jid}) timed out waiting to start "
+                            f"(last status unavailable due to Hub API errors after {int(elapsed)}s "
+                            f"> startup_timeout={int(startup_timeout)}s)."
+                        )
+                        cancelled, failed = cleanup_all()
+                        _log(f"Canceled {cancelled} sidecar(s).")
+                        _log_cleanup_failures(failed)
+                        return True, None
+                    remaining = startup_timeout - elapsed
+                else:
+                    readiness_timeout = float(sc.get("readiness_timeout_secs", 600.0))
+                    ready_elapsed = now - running_since[name]
+                    if ready_elapsed > readiness_timeout:
+                        err_hint = f" (last probe: {last_probe_err[name]})" if name in last_probe_err else ""
+                        _log(
+                            f"ERROR: sidecar '{name}' ({jid}) failed readiness check after "
+                            f"{int(ready_elapsed)}s > readiness_timeout={int(readiness_timeout)}s{err_hint}."
+                        )
+                        cancelled, failed = cleanup_all()
+                        _log(f"Canceled {cancelled} sidecar(s).")
+                        _log_cleanup_failures(failed)
+                        _dump_failure_logs(client, name, jid)
+                        return True, None
+                    remaining = readiness_timeout - ready_elapsed
+                min_remaining = remaining if min_remaining is None else min(min_remaining, remaining)
+            return False, min_remaining
+
         while len(healthy) < len(sidecars):
             if terminated_by_signal.is_set():
                 return 143
@@ -536,7 +635,12 @@ def run_orchestrator(
                     consecutive_poll_errors = 0
             except _TransientHubError as exc:
                 consecutive_poll_errors += 1
+                timed_out, min_remaining = _check_sidecar_deadlines_on_poll_error(time.monotonic())
+                if timed_out:
+                    return 1
                 backoff = min(poll_interval_secs * (2 ** min(consecutive_poll_errors - 1, 4)), 60.0)
+                if min_remaining is not None:
+                    backoff = max(0.05, min(backoff, min_remaining))
                 if consecutive_poll_errors == 1 or consecutive_poll_errors % 5 == 0:
                     _log(
                         f"Warning: transient Hub API error while waiting for sidecars "
@@ -569,8 +673,9 @@ def run_orchestrator(
                     detail = f" ({msg})" if msg else ""
                     phase = "while waiting for other sidecars" if name in healthy else "before becoming ready"
                     _log(f"ERROR: sidecar '{name}' ({jid}) exited {phase}: stage={stage}{detail}")
-                    cancelled = cleanup_all(exclude_ids={jid})
+                    cancelled, failed = cleanup_all(exclude_ids={jid})
                     _log(f"Canceled {cancelled} remaining sidecar(s).")
+                    _log_cleanup_failures(failed)
                     _dump_failure_logs(client, name, jid)
                     return 1
 
@@ -585,8 +690,9 @@ def run_orchestrator(
                             f"ERROR: sidecar '{name}' ({jid}) timed out waiting to start "
                             f"(still '{stage}' after {int(elapsed)}s > startup_timeout={int(startup_timeout)}s)."
                         )
-                        cancelled = cleanup_all()
+                        cancelled, failed = cleanup_all()
                         _log(f"Canceled {cancelled} sidecar(s).")
+                        _log_cleanup_failures(failed)
                         return 1
                     continue
 
@@ -675,8 +781,9 @@ def run_orchestrator(
                         f"{int(ready_elapsed)}s > readiness_timeout={int(readiness_timeout)}s{err_hint}."
                     )
                     # Cancel first so billing stops immediately and the SSE log stream closes.
-                    cancelled = cleanup_all()
+                    cancelled, failed = cleanup_all()
                     _log(f"Canceled {cancelled} sidecar(s).")
+                    _log_cleanup_failures(failed)
                     _dump_failure_logs(client, name, jid)
                     return 1
 
@@ -698,20 +805,48 @@ def run_orchestrator(
                                 msg = _job_message(sc_job)
                                 parts.append(f"{sc_name}={st} ({msg})" if msg else f"{sc_name}={st}")
                     _log(f"waiting ({int(now - submit_time)}s): {', '.join(parts)}")
-                time.sleep(min(poll_interval_secs, 1.0))
+                time.sleep(poll_interval_secs)
 
-        # 3. Launch main Job.
-        _log("All sidecars ready; starting main job...")
-        main_info = client.create_job(main_spec)
-        main_job_id = str(main_info["id"])
+        # 3. Launch main Job in a worker thread so SIGTERM during POST /api/jobs does not drop the response
+        # before the newly created Job ID can be cancelled.
         if terminated_by_signal.is_set():
-            client.cancel_job(main_job_id, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1)
             return 143
+        _log("All sidecars ready; starting main job...")
+        main_submit_time = time.monotonic()
+        main_error: list[BaseException] = []
+
+        def _submit_main() -> None:
+            nonlocal main_job_id
+            try:
+                info = client.create_job(main_spec)
+            except BaseException as exc:
+                main_error.append(exc)
+                return
+            jid = str(info["id"])
+            with tracked_jobs_lock:
+                main_job_id = jid
+            if terminated_by_signal.is_set():
+                if client.cancel_job(jid, timeout=_SIGTERM_HTTP_TIMEOUT_SECS, max_retries=1):
+                    _record_cancelled([jid])
+
+        main_submit_thread = threading.Thread(target=_submit_main, daemon=False)
+        active_submit_thread = main_submit_thread
+        main_submit_thread.start()
+        try:
+            main_submit_thread.join()
+        finally:
+            active_submit_thread = None
+        if terminated_by_signal.is_set():
+            return 143
+        if main_error:
+            raise main_error[0]
+        assert main_job_id is not None
         main_url = f"{endpoint}/jobs/{namespace}/{main_job_id}"
         print(f"{MAIN_JOB_ID_PREFIX}{main_job_id} url={main_url}", flush=True)
 
         # 4. Supervise main Job and sidecars until main finishes or a required sidecar dies.
         consecutive_poll_errors = 0
+        main_running_since: float | None = None
         while True:
             if terminated_by_signal.is_set():
                 return 143
@@ -723,7 +858,25 @@ def run_orchestrator(
                     consecutive_poll_errors = 0
             except _TransientHubError as exc:
                 consecutive_poll_errors += 1
+                now = time.monotonic()
+                if main_running_since is None:
+                    elapsed = now - main_submit_time
+                    if elapsed > main_startup_timeout:
+                        _log(
+                            f"ERROR: main job {main_job_id} timed out waiting to start "
+                            f"(last status unavailable due to Hub API errors after {int(elapsed)}s "
+                            f"> main_startup_timeout={int(main_startup_timeout)}s)."
+                        )
+                        cancelled, failed = cleanup_all()
+                        _log(f"Canceled {cancelled} active job(s) (main + sidecars).")
+                        _log_cleanup_failures(failed)
+                        return 1
+                    remaining_main: float | None = main_startup_timeout - elapsed
+                else:
+                    remaining_main = None
                 backoff = min(poll_interval_secs * (2 ** min(consecutive_poll_errors - 1, 4)), 60.0)
+                if remaining_main is not None:
+                    backoff = max(0.05, min(backoff, remaining_main))
                 if consecutive_poll_errors == 1 or consecutive_poll_errors % 5 == 0:
                     _log(
                         f"Warning: transient Hub API error while supervising main job "
@@ -732,17 +885,40 @@ def run_orchestrator(
                 time.sleep(backoff)
                 continue
 
+            now = time.monotonic()
             main_job = jobs_by_id.get(main_job_id)
             main_stage = _job_stage(main_job)
 
             if main_stage in TERMINAL_STAGES:
                 msg = _job_message(main_job)
                 detail = f" ({msg})" if msg else ""
-                cancelled = cleanup_all(exclude_ids={main_job_id})
+                cancelled, failed = cleanup_all(exclude_ids={main_job_id})
+                if failed:
+                    _log(
+                        f"ERROR: main job {main_job_id} finished with stage={main_stage}{detail}, "
+                        f"canceled {cancelled} sidecar(s), but failed to cancel {len(failed)} job(s): "
+                        f"{', '.join(failed)}."
+                    )
+                    return 1
                 _log(
                     f"Main job {main_job_id} finished with stage={main_stage}{detail}; canceled {cancelled} sidecar(s)."
                 )
                 return 0 if main_stage == "COMPLETED" else 1
+
+            if main_stage == "RUNNING":
+                if main_running_since is None:
+                    main_running_since = now
+            elif main_running_since is None:
+                elapsed = now - main_submit_time
+                if elapsed > main_startup_timeout:
+                    _log(
+                        f"ERROR: main job {main_job_id} timed out waiting to start "
+                        f"(still '{main_stage}' after {int(elapsed)}s > main_startup_timeout={int(main_startup_timeout)}s)."
+                    )
+                    cancelled, failed = cleanup_all()
+                    _log(f"Canceled {cancelled} active job(s) (main + sidecars).")
+                    _log_cleanup_failures(failed)
+                    return 1
 
             for name, jid in sidecar_jobs.items():
                 sc_job = jobs_by_id.get(jid)
@@ -760,8 +936,9 @@ def run_orchestrator(
                 _log(
                     f"ERROR: sidecar '{name}' ({jid}) exited unexpectedly with stage={sc_stage}{detail}; aborting run."
                 )
-                cancelled = cleanup_all(exclude_ids={jid})
+                cancelled, failed = cleanup_all(exclude_ids={jid})
                 _log(f"Canceled {cancelled} active job(s) (main + remaining sidecars).")
+                _log_cleanup_failures(failed)
                 _dump_failure_logs(client, name, jid)
                 return 1
 
@@ -770,8 +947,9 @@ def run_orchestrator(
         raise
     except Exception as exc:
         _log(f"ERROR: unexpected orchestrator failure: {exc}")
-        cancelled = cleanup_all()
+        cancelled, failed = cleanup_all()
         _log(f"Canceled {cancelled} active job(s).")
+        _log_cleanup_failures(failed)
         return 1
 
 

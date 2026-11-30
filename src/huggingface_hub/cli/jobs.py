@@ -723,13 +723,18 @@ def _stream_logs_and_check_status(api: HfApi, job: JobInfo) -> None:
     out.text(f"Job {final.id} completed")
 
 
-def _load_cli_sidecars(sidecars: str | None, *, dry_run: bool = False) -> SidecarsConfig | None:
+def _load_cli_sidecars(
+    sidecars: str | None, *, dry_run: bool = False, token: str | None = None
+) -> SidecarsConfig | None:
     if sidecars is None:
         return None
+    environ = dict(_get_extended_environ())
+    if token:
+        environ["HF_TOKEN"] = token
     try:
         config = load_sidecars(
             sidecars,
-            environ=_get_extended_environ(),
+            environ=environ,
             allow_secret_values=False,
             dry_run=dry_run,
         )
@@ -782,11 +787,9 @@ def _follow_sidecar_orchestrator(api: HfApi, orch_job: JobInfo, *, detach: bool)
         main_ref = f"{orch_job.owner.name}/{main_job_id}"
         out.hint(f"Main Job started ({main_ref}). Streaming main Job logs...")
         main_job = api.inspect_job(job_id=main_job_id, namespace=orch_job.owner.name)
-        try:
-            _stream_logs_and_check_status(api, main_job)
-        except CLIError:
+
+        def _print_orchestrator_error_logs() -> None:
             try:
-                api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name, timeout=30)
                 orch_logs = list(
                     api.fetch_job_logs(job_id=orch_job.id, namespace=orch_job.owner.name, follow=False, tail=80)
                 )
@@ -798,18 +801,43 @@ def _follow_sidecar_orchestrator(api: HfApi, orch_job: JobInfo, *, detach: bool)
                     out.hint(f"Sidecar orchestrator reported an error ({orch_ref}):")
                     for line in orch_logs[error_idx:]:
                         out.text(line)
-                else:
-                    out.hint(f"Inspect orchestrator logs with `hf jobs logs {orch_ref}`.")
+                    return
             except Exception:
-                out.hint(f"Inspect orchestrator logs with `hf jobs logs {orch_ref}`.")
-            raise
-        # Wait briefly for the orchestrator to complete sidecar teardown.
+                pass
+            out.hint(f"Inspect orchestrator logs with `hf jobs logs {orch_ref}`.")
+
         try:
-            api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name, timeout=60)
-            if group_id:
-                out.hint(f"Sidecars cleaned up for group '{group_id}'.")
-        except Exception:
-            pass
+            _stream_logs_and_check_status(api, main_job)
+        except CLIError:
+            try:
+                api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name, timeout=30)
+            except Exception:
+                pass
+            _print_orchestrator_error_logs()
+            raise
+        # Wait for the orchestrator to finish sidecar teardown and surface any cleanup failure.
+        try:
+            orch_final = api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name, timeout=60)
+        except Exception as exc:
+            out.hint(
+                f"Could not confirm sidecar teardown ({orch_ref}): {exc}. "
+                f"Check `hf jobs logs {orch_ref}` or run `hf jobs cancel {orch_ref}`."
+            )
+            raise CLIError(f"Timed out or failed waiting for sidecar orchestrator {orch_job.id} teardown.") from exc
+        if orch_final.status.stage != JobStage.COMPLETED:
+            _print_orchestrator_error_logs()
+            stage = (
+                orch_final.status.stage.value
+                if isinstance(orch_final.status.stage, JobStage)
+                else orch_final.status.stage
+            )
+            message = f": {orch_final.status.message}" if orch_final.status.message else ""
+            raise CLIError(
+                f"Sidecar orchestrator {orch_final.id} finished with stage '{stage}'{message} during teardown "
+                f"(check `hf jobs ps` or `hf jobs logs {orch_ref}`)."
+            )
+        if group_id:
+            out.hint(f"Sidecars cleaned up for group '{group_id}'.")
         return
 
     final = api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name)
@@ -887,7 +915,7 @@ def jobs_run(
     set_output_format(format, json_output, quiet)
     env_map = parse_env_map(env, env_file)
     secrets_map = _parse_secrets_map(secrets, secrets_file, dry_run=dry_run)
-    sidecars_config = _load_cli_sidecars(sidecars, dry_run=dry_run)
+    sidecars_config = _load_cli_sidecars(sidecars, dry_run=dry_run, token=token)
     labels_map = _parse_labels_map(label, name=name) or {}
     labels_map.setdefault(
         "name",
@@ -1613,7 +1641,7 @@ def jobs_uv_run(
 ) -> None:
     """Run a UV script (local file or URL) on HF infrastructure"""
     set_output_format(format, json_output, quiet)
-    sidecars_config = _load_cli_sidecars(sidecars, dry_run=dry_run)
+    sidecars_config = _load_cli_sidecars(sidecars, dry_run=dry_run, token=token)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
         api=api,

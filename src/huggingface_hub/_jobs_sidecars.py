@@ -47,6 +47,7 @@ ORCHESTRATOR_IMAGE = "python:3.12-slim"
 DEFAULT_JOB_TIMEOUT_SECS = 30 * 60
 DEFAULT_STARTUP_TIMEOUT_SECS = 5 * 60
 DEFAULT_READINESS_TIMEOUT_SECS = 10 * 60
+DEFAULT_MAIN_STARTUP_TIMEOUT_SECS = 15 * 60
 DEFAULT_HEALTH_INTERVAL_SECS = 2.0
 DEFAULT_HEALTH_PROBE_TIMEOUT_SECS = 5.0
 SAFETY_TIMEOUT_BUFFER_SECS = 15 * 60
@@ -60,7 +61,7 @@ _GROUP_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$")
 _MAIN_JOB_MARKER_RE = re.compile(r"^\[sidecars\] main_job_id=(\S+)(?: url=(\S+))?$")
 
 _VALID_TOP_LEVEL_KEYS = ("defaults", "sidecars")
-_VALID_DEFAULTS_KEYS = ("startup_timeout", "readiness_timeout", "on_exit")
+_VALID_DEFAULTS_KEYS = ("startup_timeout", "readiness_timeout", "main_startup_timeout", "on_exit")
 _VALID_SIDECAR_KEYS = (
     "image",
     "command",
@@ -155,6 +156,7 @@ class SidecarInstance:
 class SidecarsConfig:
     sidecars: dict[str, SidecarSpec]
     source_label: str | None = None
+    main_startup_timeout_secs: int = DEFAULT_MAIN_STARTUP_TIMEOUT_SECS
 
     @property
     def total_instances(self) -> int:
@@ -393,9 +395,11 @@ def _resolve_sidecar_secrets(
     raise ValueError(f"Sidecar '{sidecar_name}': 'secrets' must be a list of environment variable names.")
 
 
-def _default_environ() -> dict[str, str]:
+def _default_environ(default_hf_token: str | None = None) -> dict[str, str]:
     env = dict(os.environ)
-    if "HF_TOKEN" not in env:
+    if default_hf_token:
+        env["HF_TOKEN"] = default_hf_token
+    elif "HF_TOKEN" not in env:
         stored = get_token()
         if stored:
             env["HF_TOKEN"] = stored
@@ -406,6 +410,7 @@ def load_sidecars(
     source: SidecarsConfig | Path | str | Mapping[str, Any],
     *,
     environ: Mapping[str, str] | None = None,
+    default_hf_token: str | None = None,
     allow_secret_values: bool | None = None,
     dry_run: bool = False,
 ) -> SidecarsConfig:
@@ -479,6 +484,11 @@ def load_sidecars(
         if defaults_raw.get("readiness_timeout") is not None
         else DEFAULT_READINESS_TIMEOUT_SECS
     )
+    default_main_startup = (
+        parse_timeout_secs(defaults_raw["main_startup_timeout"], field_name="defaults.main_startup_timeout")
+        if defaults_raw.get("main_startup_timeout") is not None
+        else DEFAULT_MAIN_STARTUP_TIMEOUT_SECS
+    )
     default_on_exit = defaults_raw.get("on_exit", "fail")
     if default_on_exit not in _VALID_ON_EXIT_VALUES:
         raise ValueError(f"'defaults.on_exit' must be one of {_VALID_ON_EXIT_VALUES}, got {default_on_exit!r}.")
@@ -486,7 +496,7 @@ def load_sidecars(
     if not isinstance(sidecars_raw, Mapping) or not sidecars_raw:
         raise ValueError("'sidecars' must be a non-empty mapping of sidecar definitions.")
 
-    resolved_env = environ if environ is not None else _default_environ()
+    resolved_env = environ if environ is not None else _default_environ(default_hf_token=default_hf_token)
     specs: dict[str, SidecarSpec] = {}
 
     for name, entry in sidecars_raw.items():
@@ -608,7 +618,11 @@ def load_sidecars(
             on_exit=on_exit,
         )
 
-    config = SidecarsConfig(sidecars=specs, source_label=source_label)
+    config = SidecarsConfig(
+        sidecars=specs,
+        source_label=source_label,
+        main_startup_timeout_secs=default_main_startup,
+    )
     # Check that expanded instance names and probe aliases do not collide across sidecars
     # (e.g. `worker` with `replicas: 2` expands to `worker-0`, `worker-1`, colliding with a sidecar named `worker-0`).
     instances = config.expand_instances()
@@ -704,7 +718,14 @@ def build_orchestrator_job_spec(
     main_attempts = max(1, int(main_job_spec.get("attempts") or 1))
     max_startup = max(inst.spec.startup_timeout_secs for inst in instances)
     max_readiness = max(inst.spec.readiness_timeout_secs for inst in instances)
-    safety_floor_secs = max_startup + max_readiness + (main_timeout_secs * main_attempts) + SAFETY_TIMEOUT_BUFFER_SECS
+    main_startup_timeout_secs = sidecars_config.main_startup_timeout_secs
+    safety_floor_secs = (
+        max_startup
+        + max_readiness
+        + main_startup_timeout_secs
+        + (main_timeout_secs * main_attempts)
+        + SAFETY_TIMEOUT_BUFFER_SECS
+    )
 
     # Strip secrets from main spec before placing in the non-secret manifest.
     main_spec_clean = dict(main_job_spec)
@@ -810,7 +831,7 @@ def build_orchestrator_job_spec(
         "role_label_key": SIDECAR_ROLE_LABEL,
         "poll_interval_secs": poll_interval_secs,
         "sidecars": sidecar_entries,
-        "main": {"spec": main_spec_clean},
+        "main": {"spec": main_spec_clean, "startup_timeout_secs": main_startup_timeout_secs},
     }
     encoded_manifest = base64.b64encode(zlib.compress(json.dumps(manifest).encode("utf-8"), level=9)).decode("ascii")
     encoded_script = _encode_orchestrator_source()
