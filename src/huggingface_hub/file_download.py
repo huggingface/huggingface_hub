@@ -11,7 +11,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, NoReturn, cast, overload
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
 import httpx2
 from tqdm import tqdm as base_tqdm
@@ -1701,9 +1701,9 @@ def get_hf_file_metadata(
         etag=_normalize_etag(
             response.headers.get(constants.HUGGINGFACE_HEADER_X_LINKED_ETAG) or response.headers.get("ETag")
         ),
-        # Either from response headers (if redirected) or defaults to request url
+        # Either from response headers (if redirected, possibly relative) or defaults to request url
         # Do not use directly `url` as we might have followed relative redirects.
-        location=response.headers.get("Location") or str(response.request.url),  # type: ignore
+        location=urljoin(str(response.request.url), response.headers.get("Location", "")),
         size=_int_or_none(
             response.headers.get(constants.HUGGINGFACE_HEADER_X_LINKED_SIZE)
             or (None if response.is_redirect else response.headers.get("Content-Length"))
