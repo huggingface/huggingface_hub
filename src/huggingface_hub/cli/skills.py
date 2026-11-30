@@ -92,10 +92,10 @@ Common local trace locations:
 - Hermes: export with `hermes sessions export session.jsonl --session-id <id>`
 
 Examples:
-- `hf buckets create agent-sessions --private --exist-ok` — create a private bucket
-- `hf cp <session.jsonl> hf://buckets/myuser/agent-sessions/claude/` — upload a single session trace to a bucket
-- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private` — upload a single session trace to a dataset
-- `hf sync ~/.claude/projects/ hf://buckets/myuser/agent-sessions/claude` — sync a local sessions folder to a bucket
+- `hf buckets create agent-sessions --private --exist-ok`: create a private bucket
+- `hf cp <session.jsonl> hf://buckets/myuser/agent-sessions/claude/`: upload a single session trace to a bucket
+- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`: upload a single session trace to a dataset
+- `hf sync ~/.claude/projects/ hf://buckets/myuser/agent-sessions/claude`: sync a local sessions folder to a bucket
 
 Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
 
