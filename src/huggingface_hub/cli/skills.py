@@ -82,20 +82,11 @@ Some command examples:
 
 ## Uploading agent session traces
 
-The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a bucket or dataset.
-
-Common local trace locations:
-- Pi: `~/.pi/agent/sessions/`
-- OpenCode: export with `opencode export <id> > session.json`
-- Codex: `~/.codex/sessions/` (and `~/.codex/archived_sessions/`)
-- Claude Code: `~/.claude/projects/`
-- Hermes: export with `hermes sessions export session.jsonl --session-id <id>`
+The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a dataset.
 
 Examples:
-- `hf buckets create agent-sessions --private --exist-ok`: create a private bucket
-- `hf cp <session.jsonl> hf://buckets/myuser/agent-sessions/claude/`: upload a single session trace to a bucket
 - `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`: upload a single session trace to a dataset
-- `hf sync ~/.claude/projects/ hf://buckets/myuser/agent-sessions/claude`: sync a local sessions folder to a bucket
+- `hf upload myuser/agent-sessions <sessions-dir> . --type dataset --private`: upload a folder of session traces to a dataset
 
 Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
 
