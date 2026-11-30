@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+import httpx2
 import pytest
 
 from huggingface_hub import HfApi, JobStage
@@ -9,6 +10,16 @@ from huggingface_hub._jobs_api import (
     _default_job_name_from_image,
     _default_job_name_from_script,
 )
+from huggingface_hub.errors import HfHubHTTPError
+
+
+def _http_error(status_code: int, headers: dict[str, str] | None = None) -> HfHubHTTPError:
+    response = httpx2.Response(
+        status_code,
+        headers=headers,
+        request=httpx2.Request("GET", "https://huggingface.co/api/jobs/user/job-id"),
+    )
+    return HfHubHTTPError(f"HTTP {status_code}", response=response)
 
 
 def _job_info(stage: str, job_id: str = "job-id") -> JobInfo:
@@ -79,6 +90,54 @@ class TestWaitForJob:
         ):
             job = self.api.wait_for_job(job_id="job-id", namespace="user", stages=[JobStage.RUNNING])
         assert job.status.stage == "ERROR"
+
+    def test_retries_transient_errors(self) -> None:
+        with (
+            patch.object(
+                self.api,
+                "inspect_job",
+                side_effect=[
+                    _job_info("RUNNING"),
+                    httpx2.ReadError("reset"),
+                    _http_error(503),
+                    _job_info("COMPLETED"),
+                ],
+            ) as mock_inspect,
+            patch("huggingface_hub.hf_api.time.sleep") as mock_sleep,
+        ):
+            job = self.api.wait_for_job(job_id="job-id", namespace="user")
+        assert job.status.stage == "COMPLETED"
+        assert mock_inspect.call_count == 4
+        assert [call.args[0] for call in mock_sleep.call_args_list] == [1.0, 1.0, 2.0]
+
+    @pytest.mark.parametrize("status_code", [401, 403, 404])
+    def test_raises_immediately_on_client_errors(self, status_code: int) -> None:
+        with (
+            patch.object(
+                self.api,
+                "inspect_job",
+                side_effect=[_http_error(status_code), _job_info("COMPLETED")],
+            ) as mock_inspect,
+            patch("huggingface_hub.hf_api.time.sleep") as mock_sleep,
+        ):
+            with pytest.raises(HfHubHTTPError):
+                self.api.wait_for_job(job_id="job-id", namespace="user", timeout=10)
+        assert mock_inspect.call_count == 1
+        mock_sleep.assert_not_called()
+
+    def test_retry_after_exceeding_timeout_raises_immediately(self) -> None:
+        with (
+            patch.object(
+                self.api,
+                "inspect_job",
+                side_effect=[_http_error(429, {"Retry-After": "30"}), _job_info("COMPLETED")],
+            ) as mock_inspect,
+            patch("huggingface_hub.hf_api.time.sleep") as mock_sleep,
+        ):
+            with pytest.raises(TimeoutError):
+                self.api.wait_for_job(job_id="job-id", namespace="user", timeout=2)
+        assert mock_inspect.call_count == 1
+        mock_sleep.assert_not_called()
 
 
 @pytest.mark.parametrize(
