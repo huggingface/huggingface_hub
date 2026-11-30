@@ -22,7 +22,7 @@ from huggingface_hub._space_api import Volume
 from huggingface_hub.cli import _skills, extensions, system
 from huggingface_hub.cli._cli_utils import RepoType, _get_huggingface_hub_update_command, parse_volumes
 from huggingface_hub.cli._output import OutputFormat, out
-from huggingface_hub.cli._uv_script_header import UvScriptHeader, parse_uv_script_header
+from huggingface_hub.cli._uv_script_header import UvScriptHeader, load_uv_script, parse_uv_script_header
 from huggingface_hub.cli.cache import CacheDeletionCounts
 from huggingface_hub.cli.download import download
 from huggingface_hub.cli.hf import app
@@ -43,7 +43,7 @@ from huggingface_hub.utils import (
 from huggingface_hub.utils._verification import FolderVerification
 
 from .conftest import RepoFactory
-from .testing_constants import DUMMY_MODEL_ID, TOKEN
+from .testing_constants import DUMMY_MODEL_ID, ENTERPRISE_ORG, ENTERPRISE_RESOURCE_GROUP_ID, ENTERPRISE_TOKEN, TOKEN
 from .testing_utils import repo_name
 
 
@@ -1911,6 +1911,34 @@ class TestRepoSettingsCommand:
         assert kwargs["repo_type"] == "dataset"
         assert kwargs["visibility"] == "private"
         assert kwargs["gated"] == "manual"
+
+
+class TestResourceGroupsCommand:
+    def test_assign_unassign(self, runner: CliRunner, repo_factory: RepoFactory) -> None:
+        api = HfApi(token=ENTERPRISE_TOKEN)
+        repo_id = repo_factory("dataset", repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+
+        def current_group() -> str | None:
+            info = api.dataset_info(repo_id, expand=["resourceGroup"])
+            return info.resource_group["id"] if info.resource_group else None
+
+        with patch("huggingface_hub.cli.resource_groups.get_hf_api", return_value=api):
+            result = runner.invoke(
+                app,
+                ["resource-groups", "assign", ENTERPRISE_RESOURCE_GROUP_ID, repo_id, "--type", "dataset", "--json"],
+            )
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == {
+                "item": repo_id,
+                "type": "dataset",
+                "resource_group_id": ENTERPRISE_RESOURCE_GROUP_ID,
+            }
+            assert current_group() == ENTERPRISE_RESOURCE_GROUP_ID
+
+            result = runner.invoke(app, ["resource-groups", "unassign", repo_id, "--type", "dataset", "--json"])
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == {"item": repo_id, "type": "dataset", "resource_group_id": None}
+            assert current_group() is None
 
 
 class TestRepoListCommand:
@@ -4195,6 +4223,12 @@ print("hello")
         with pytest.raises(CLIError, match=re.escape(expected_error)):
             parse_uv_script_header(f"# /// script\n# [tool.hf-jobs]\n# {table}\n# ///")
 
+    def test_long_command_is_not_a_file(self) -> None:
+        """An argument too long to be a path is a command, not a crash (`Path.is_file` raises on Python < 3.14)."""
+        with load_uv_script("x" * 5000) as uv_script:
+            assert uv_script.script == "x" * 5000
+            assert uv_script.header is None
+
     def _write_script(self, tmp_path: Path, table: str) -> str:
         script_path = tmp_path / "script.py"
         script_path.write_text(f"# /// script\n# [tool.hf-jobs]\n{table}\n# ///\nprint('hello')")
@@ -4425,6 +4459,24 @@ class TestBucketTransport:
                 namespace="test-user",
                 token=None,
             )
+
+    def test_long_script_arg_is_not_checked_as_a_file(self) -> None:
+        """A script argument too long to be a file name (e.g. a JSON string) is passed through as is."""
+        from huggingface_hub.hf_api import HfApi
+
+        long_arg = json.dumps({"key": "x" * 300})
+        command, _, _, extra_volumes = HfApi()._create_uv_command_env_and_secrets(
+            script="https://example.com/script.py",
+            script_args=["--config-json", long_arg],
+            dependencies=None,
+            python=None,
+            env=None,
+            secrets=None,
+            namespace="test-user",
+            token=None,
+        )
+        assert command == ["uv", "run", "https://example.com/script.py", "--config-json", long_arg]
+        assert extra_volumes == []
 
     def test_raises_when_mount_path_taken(self, tmp_path: Path) -> None:
         """If a user volume already uses the reserved artifacts mount path, raise instead of silently falling back."""
@@ -4838,6 +4890,17 @@ class TestVolume:
             )
 
 
+class TestJobSpecTimeout:
+    @pytest.mark.parametrize("timeout, expected", [(5400, 5400), ("5400", 5400), ("90m", 5400), ("1.5h", 5400)])
+    def test_valid_timeout(self, timeout: int | str, expected: int) -> None:
+        spec = _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout=timeout)
+        assert spec["timeoutSeconds"] == expected
+
+    def test_invalid_timeout_lists_valid_formats(self) -> None:
+        with pytest.raises(ValueError, match=r"Could not parse timeout '1h30m'.*'90m'"):
+            _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout="1h30m")
+
+
 class TestWebhooksCommand:
     def _make_webhook(self, **kwargs):
         from huggingface_hub.hf_api import WebhookInfo, WebhookWatchedItem
@@ -5030,12 +5093,24 @@ class TestWebhooksCommand:
         assert result.exit_code != 0
 
     def test_update(self, runner: CliRunner) -> None:
+        from huggingface_hub.hf_api import WebhookWatchedItem
+
         webhook = self._make_webhook(url="https://new.example.com/hook")
         with patch("huggingface_hub.cli.webhooks.get_hf_api") as api_cls:
             api_cls.return_value.update_webhook.return_value = webhook
             result = runner.invoke(
                 app,
-                ["webhooks", "update", "wh-abc123", "--url", "https://new.example.com/hook"],
+                [
+                    "webhooks",
+                    "update",
+                    "wh-abc123",
+                    "--url",
+                    "https://new.example.com/hook",
+                    "--watch",
+                    "user:me",
+                    "--domain",
+                    "repo",
+                ],
             )
         assert result.exit_code == 0, result.output
         assert "wh-abc123" in result.output
@@ -5044,11 +5119,25 @@ class TestWebhooksCommand:
             "wh-abc123",
             url="https://new.example.com/hook",
             job_id=None,
-            watched=None,
-            domains=None,
+            watched=[WebhookWatchedItem(type="user", name="me")],
+            domains=["repo"],
             secret=None,
             secrets=None,
         )
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            ["--url", "https://example.com", "--domain", "repo"],
+            ["--url", "https://example.com", "--watch", "user:me"],
+            ["--watch", "user:me", "--domain", "repo"],
+        ],
+    )
+    def test_update_requires_complete_configuration(self, runner: CliRunner, options: list[str]) -> None:
+        with patch("huggingface_hub.cli.webhooks.get_hf_api") as api_cls:
+            result = runner.invoke(app, ["webhooks", "update", "wh-abc123", *options])
+        assert result.exit_code != 0
+        api_cls.assert_not_called()
 
     def test_update_with_job_secrets(self, runner: CliRunner) -> None:
         webhook = self._make_webhook(url=None)
@@ -5056,7 +5145,19 @@ class TestWebhooksCommand:
             api_cls.return_value.update_webhook.return_value = webhook
             result = runner.invoke(
                 app,
-                ["webhooks", "update", "wh-abc123", "--job-id", "687f911eaea852de79c4a50a", "--secrets", "A=b"],
+                [
+                    "webhooks",
+                    "update",
+                    "wh-abc123",
+                    "--job-id",
+                    "687f911eaea852de79c4a50a",
+                    "--watch",
+                    "user:me",
+                    "--domain",
+                    "repo",
+                    "--secrets",
+                    "A=b",
+                ],
             )
         assert result.exit_code == 0, result.output
         kwargs = api_cls.return_value.update_webhook.call_args.kwargs
@@ -5064,7 +5165,22 @@ class TestWebhooksCommand:
         assert kwargs["secrets"] == {"A": "b"}
 
     def test_update_secrets_require_job_id(self, runner: CliRunner) -> None:
-        result = runner.invoke(app, ["webhooks", "update", "wh-abc123", "--secrets", "A=b"])
+        result = runner.invoke(
+            app,
+            [
+                "webhooks",
+                "update",
+                "wh-abc123",
+                "--url",
+                "https://example.com",
+                "--watch",
+                "user:me",
+                "--domain",
+                "repo",
+                "--secrets",
+                "A=b",
+            ],
+        )
         assert result.exit_code != 0
 
     def test_enable(self, runner: CliRunner) -> None:
@@ -5109,6 +5225,22 @@ class TestWebhooksCommand:
             result = runner.invoke(app, ["webhooks", "delete", "wh-abc123"], input="n\n")
         assert result.exit_code != 0
         api_cls.return_value.delete_webhook.assert_not_called()
+
+
+class TestSandboxCreateNetwork:
+    def test_network_none_is_case_insensitive_and_shown(self, runner: CliRunner) -> None:
+        result, sandbox_cls = TestSecretHygiene._create_sandbox(runner, "--network", "None", "--format", "human")
+        assert result.exit_code == 0, result.output
+        assert sandbox_cls.create.call_args.kwargs["network"] == "none"
+        assert "network: none" in result.stdout
+
+    def test_allowlist_is_shown(self, runner: CliRunner) -> None:
+        result, sandbox_cls = TestSecretHygiene._create_sandbox(
+            runner, "--network", "10.0.0.0/8, huggingface.co:443", "--format", "human"
+        )
+        assert result.exit_code == 0, result.output
+        assert sandbox_cls.create.call_args.kwargs["network"] == {"allow": ["10.0.0.0/8", "huggingface.co:443"]}
+        assert "network: 10.0.0.0/8,huggingface.co:443" in result.stdout
 
 
 class TestSecretHygiene:
@@ -5424,7 +5556,8 @@ class TestSkillGeneration:
         # Common flags appear inline, except --token (kept in common-options glossary)
         assert "--token" not in download_line
         # Enum options render their choices inline rather than a generic CHOICE/VALUE hint
-        assert "--format [auto|human|agent|json|quiet]" in download_line
+        assert "--type [model|dataset|space|kernel]" in download_line
+        assert "--format" not in download_line
 
     def test_format_params_distinguishes_options_from_arguments(self) -> None:
         """Required options must render with --prefix, positional args as UPPER_CASE."""
@@ -5683,7 +5816,7 @@ def _fake_install_extension(root: Path, *short_names: str) -> None:
 
 BINARY_URL = "raw.githubusercontent.com/huggingface/hf-demo/HEAD/hf-demo"
 REPO_PAGE_URL = "https://github.com/huggingface/hf-demo"
-COMMITS_URL = "https://api.github.com/repos/huggingface/hf-demo/commits/HEAD"
+REFS_URL = "https://github.com/huggingface/hf-demo.git/info/refs"
 
 
 class TestExtensionsGitHubAccess:
@@ -5712,15 +5845,15 @@ class TestExtensionsGitHubAccess:
         ],
     )
     @pytest.mark.skipif(os.name == "nt", reason="Shell-script extensions are not supported on Windows.")
-    def test_install_uses_head_refs_and_a_single_api_call(
+    def test_install_uses_head_refs_and_no_api_call(
         self, github: _FakeGitHubSession, about: str, expected_description: str | None
     ) -> None:
         # Shell-script extensions ship neither manifest.json nor pyproject.toml, so the repo's "About"
         # field is their only description. It is served by github.com, off the REST API quota.
         github.responses = {
             BINARY_URL: httpx2.Response(200, content=b"#!/bin/sh"),
+            REFS_URL: httpx2.Response(200, text=f"{'a' * 40} HEAD\x00symref=HEAD:refs/heads/main\n"),
             REPO_PAGE_URL: httpx2.Response(200, text=f'<meta name="description" content="{about}">'),
-            COMMITS_URL: httpx2.Response(200, text="a" * 40),
         }
         manifest = extensions._install_extension(owner="huggingface", repo_name="hf-demo", short_name="demo")
 
@@ -5728,18 +5861,18 @@ class TestExtensionsGitHubAccess:
         assert manifest.commit_sha == "a" * 40
         assert manifest.description == expected_description
         # The default branch is addressed as `HEAD`, so no `GET /repos/{owner}/{repo}` lookup is needed.
-        assert github.api_urls == [COMMITS_URL]
+        assert github.api_urls == []
         raw_prefix = "https://raw.githubusercontent.com/huggingface/hf-demo/"
         raw_urls = [url for url in github.urls if url.startswith(raw_prefix)]
         assert raw_urls and all(url.removeprefix(raw_prefix).startswith("HEAD/") for url in raw_urls)
 
     @pytest.mark.skipif(os.name == "nt", reason="Shell-script extensions are not supported on Windows.")
-    def test_install_completes_when_the_api_quota_is_exhausted(self, github: _FakeGitHubSession) -> None:
+    def test_install_completes_when_the_commit_lookup_is_rate_limited(self, github: _FakeGitHubSession) -> None:
         # The extension itself comes from the CDN, so only the optional version marker is lost.
         github.responses = {
             BINARY_URL: httpx2.Response(200, content=b"#!/bin/sh"),
             "HEAD/manifest.json": httpx2.Response(200, json={"description": "Demo extension"}),
-            "api.github.com": httpx2.Response(403, headers={"x-ratelimit-remaining": "0"}),
+            REFS_URL: httpx2.Response(429, headers={"retry-after": "60"}),
         }
         manifest = extensions._install_extension(owner="huggingface", repo_name="hf-demo", short_name="demo")
 
@@ -5765,7 +5898,7 @@ class TestExtensionsGitHubAccess:
         # A secondary limit: GitHub asks for a back-off and rides the *primary* window's reset
         # timestamp alongside it, on a quota that is not exhausted. The back-off is what applies.
         github.responses = {
-            "api.github.com": httpx2.Response(
+            ".git/info/refs": httpx2.Response(
                 429,
                 headers={"x-ratelimit-remaining": "53", "x-ratelimit-reset": "1786500000", "retry-after": "60"},
             )
@@ -5777,4 +5910,4 @@ class TestExtensionsGitHubAccess:
         assert "Retry in 60s." in str(result.exception)
         assert "It resets at" not in str(result.exception)
         # Bailed out on the first extension rather than repeating the failure for every one of them.
-        assert len(github.api_urls) == 1
+        assert len(github.urls) == 1

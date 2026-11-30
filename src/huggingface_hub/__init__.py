@@ -46,7 +46,7 @@ import sys
 from typing import TYPE_CHECKING
 
 
-__version__ = "2.3.0.dev0"
+__version__ = "2.6.0.dev0"
 
 # Alphabetical order of definitions is ensured in tests
 # WARNING: any comment added in this dictionary definition will be lost when
@@ -104,6 +104,7 @@ _SUBMOD_ATTRS = {
         "login",
         "logout",
         "notebook_login",
+        "revoke_tokens",
     ],
     "_oauth": [
         "OAuthInfo",
@@ -222,6 +223,7 @@ _SUBMOD_ATTRS = {
         "add_collection_item",
         "add_space_secret",
         "add_space_variable",
+        "assign_resource_group_item",
         "auth_check",
         "batch_bucket_files",
         "bucket_info",
@@ -283,6 +285,7 @@ _SUBMOD_ATTRS = {
         "get_paths_info",
         "get_repo_discussions",
         "get_safetensors_metadata",
+        "get_sharded_safetensors_metadata",
         "get_space_runtime",
         "get_space_secrets",
         "get_space_variables",
@@ -362,6 +365,7 @@ _SUBMOD_ATTRS = {
         "sync_bucket",
         "sync_job_volume",
         "trigger_scheduled_job",
+        "unassign_resource_group_item",
         "unlike",
         "update_bucket_settings",
         "update_collection_item",
@@ -374,6 +378,7 @@ _SUBMOD_ATTRS = {
         "update_scheduled_job_labels",
         "update_scheduled_job_schedule",
         "update_webhook",
+        "upload_attachment",
         "upload_file",
         "upload_folder",
         "verify_repo_checksums",
@@ -958,6 +963,7 @@ __all__ = [
     "add_collection_item",
     "add_space_secret",
     "add_space_variable",
+    "assign_resource_group_item",
     "attach_huggingface_oauth",
     "auth_check",
     "auth_list",
@@ -1034,6 +1040,7 @@ __all__ = [
     "get_repo_discussions",
     "get_safetensors_metadata",
     "get_session",
+    "get_sharded_safetensors_metadata",
     "get_space_runtime",
     "get_space_secrets",
     "get_space_variables",
@@ -1124,6 +1131,7 @@ __all__ = [
     "resume_inference_endpoint",
     "resume_scheduled_job",
     "revision_exists",
+    "revoke_tokens",
     "run_as_future",
     "run_job",
     "run_uv_job",
@@ -1147,6 +1155,7 @@ __all__ = [
     "trigger_scheduled_job",
     "try_to_load_from_cache",
     "typer_factory",
+    "unassign_resource_group_item",
     "unlike",
     "update_bucket_settings",
     "update_collection_item",
@@ -1159,6 +1168,7 @@ __all__ = [
     "update_scheduled_job_labels",
     "update_scheduled_job_schedule",
     "update_webhook",
+    "upload_attachment",
     "upload_file",
     "upload_folder",
     "verify_repo_checksums",
@@ -1320,6 +1330,7 @@ if TYPE_CHECKING:  # pragma: no cover
         login,  # noqa: F401
         logout,  # noqa: F401
         notebook_login,  # noqa: F401
+        revoke_tokens,  # noqa: F401
     )
     from ._oauth import (
         OAuthInfo,  # noqa: F401
@@ -1434,6 +1445,7 @@ if TYPE_CHECKING:  # pragma: no cover
         add_collection_item,  # noqa: F401
         add_space_secret,  # noqa: F401
         add_space_variable,  # noqa: F401
+        assign_resource_group_item,  # noqa: F401
         auth_check,  # noqa: F401
         batch_bucket_files,  # noqa: F401
         bucket_info,  # noqa: F401
@@ -1495,6 +1507,7 @@ if TYPE_CHECKING:  # pragma: no cover
         get_paths_info,  # noqa: F401
         get_repo_discussions,  # noqa: F401
         get_safetensors_metadata,  # noqa: F401
+        get_sharded_safetensors_metadata,  # noqa: F401
         get_space_runtime,  # noqa: F401
         get_space_secrets,  # noqa: F401
         get_space_variables,  # noqa: F401
@@ -1574,6 +1587,7 @@ if TYPE_CHECKING:  # pragma: no cover
         sync_bucket,  # noqa: F401
         sync_job_volume,  # noqa: F401
         trigger_scheduled_job,  # noqa: F401
+        unassign_resource_group_item,  # noqa: F401
         unlike,  # noqa: F401
         update_bucket_settings,  # noqa: F401
         update_collection_item,  # noqa: F401
@@ -1586,6 +1600,7 @@ if TYPE_CHECKING:  # pragma: no cover
         update_scheduled_job_labels,  # noqa: F401
         update_scheduled_job_schedule,  # noqa: F401
         update_webhook,  # noqa: F401
+        upload_attachment,  # noqa: F401
         upload_file,  # noqa: F401
         upload_folder,  # noqa: F401
         verify_repo_checksums,  # noqa: F401

@@ -45,6 +45,79 @@ The optional `revision` argument can be passed to run an operation from a specif
 
 Unlike Python's built-in `open`, `fsspec`'s `open` defaults to binary mode, `"rb"`. This means you must explicitly set mode as `"r"` for reading and `"w"` for writing in text mode. Appending to a file (modes `"a"` and `"ab"`) is not supported yet.
 
+## Listing large repositories
+
+Operations listing files recursively, such as `find` and `glob`, need to fetch the whole
+content of the repository. The Hub returns those entries page by page, and a page can only be requested once the
+previous one has been received: listing a repository holding 800k files requires ~800 sequential requests, and
+therefore about 30 minutes.
+
+To avoid that, [`HfFileSystem`] lists large repositories directory by directory, in parallel:
+
+```python
+>>> from huggingface_hub import hffs
+
+>>> # Takes ~30s on a repository holding 800k files
+>>> files = hffs.glob("datasets/allenai/objaverse/**/*.glb", maxdepth=3)
+```
+
+The number of concurrent requests is controlled by the `max_workers` argument of [`HfFileSystem`]. It defaults to 16
+and can be set to 1 to disable parallel listings.
+Note that passing a `maxdepth` also significantly speeds listings up, since the Hub then only returns the entries
+that are actually requested.
+
+## Keep listings fresh
+
+Directories are listed once and their content is cached, so a directory that someone else just changed is not
+picked up automatically. [`HfFileSystem.invalidate_cache`] drops cached listings, either for one path (and its
+parents) or everywhere when called without argument:
+
+```python
+>>> hffs.ls("buckets/my-username/my-bucket/data", detail=False)  # listing is cached
+>>> # ... another process uploads a file to the bucket ...
+>>> hffs.invalidate_cache("buckets/my-username/my-bucket/data")
+>>> hffs.ls("buckets/my-username/my-bucket/data", detail=False)  # listed again
+['buckets/my-username/my-bucket/data/train.csv', 'buckets/my-username/my-bucket/data/new-file.csv']
+```
+
+For buckets, `huggingface_hub` can do that for you: the Hub streams the file changes of a bucket as they happen
+and [`HfFileSystem`] drops the listings affected by a change as soon as it arrives. Enable it with
+`live_follow=True`:
+
+```python
+>>> from huggingface_hub import HfFileSystem
+>>> hffs = HfFileSystem(live_follow=True)
+>>> hffs.ls("buckets/my-username/my-bucket/data", detail=False)  # starts following that bucket
+>>> # ... another process uploads a file to the bucket ...
+>>> hffs.ls("buckets/my-username/my-bucket/data", detail=False)  # refreshed as changes arrive
+['buckets/my-username/my-bucket/data/train.csv', 'buckets/my-username/my-bucket/data/new-file.csv']
+```
+
+It can also be passed through fsspec, with `fsspec.filesystem("hf", live_follow=True)` or through the
+`storage_options` argument of the libraries accepting one (pandas, arrow, ...).
+
+A few things to know about it:
+
+- **Buckets only.** Model, dataset and space repositories are git repositories and the Hub does not stream their
+  changes: pass `refresh=True` to [`HfFileSystem.ls`] (or use [`HfApi.list_repo_tree`]) to see a new commit.
+- **Only listings and the metadata they carry are refreshed.** Reading a file always requests its content from
+  the Hub, so live following only affects what `ls`, `info`, `exists`, `glob`, ... report.
+- Following starts as soon as a bucket is listed, and one background connection is kept open per followed
+  bucket, shared by all [`HfFileSystem`] instances. That is why the option is opt-in.
+
+## Transactions
+
+[`HfFileSystem`] supports [fsspec transactions](https://filesystem-spec.readthedocs.io/en/latest/features.html#transactions) for buckets only.
+Files written inside a transaction are uploaded when the block ends. If the block raises an error, nothing is uploaded:
+
+```python
+>>> with hffs.transaction:
+...     with hffs.open("buckets/my-username/my-bucket/checkpoints/last.ckpt", "wb") as f:
+...         f.write(data)
+...     # not uploaded yet
+>>> # uploaded now
+```
+
 ## Integrations
 
 The [`HfFileSystem`] can be used with any library that integrates `fsspec`, provided the URL follows the scheme:
@@ -81,7 +154,7 @@ Some interesting integrations where [`HfFileSystem`] simplifies interacting with
   >>> df.to_csv("hf://buckets/my-username/my-bucket/test.csv")
   ```
 
-The same workflow can also be used for [Dask](https://docs.dask.org/en/stable/how-to/connect-to-remote-data.html) and [Polars](https://pola-rs.github.io/polars/py-polars/html/reference/io.html) DataFrames.
+The same workflow can also be used for [Dask](https://docs.dask.org/en/stable/how-to/connect-to-remote-data.html) and [Polars](https://docs.pola.rs/api/python/stable/reference/io.html) DataFrames.
 
 * Querying (remote) Hub files with [DuckDB](https://duckdb.org/docs/guides/python/filesystems):
 
@@ -96,7 +169,7 @@ The same workflow can also be used for [Dask](https://docs.dask.org/en/stable/ho
   >>> df = duckdb.query(f"SELECT * FROM '{fs_query_file}' LIMIT 10").df()
   ```
 
-* Using the Hub as an array store with [Zarr](https://zarr.readthedocs.io/en/stable/tutorial.html#io-with-fsspec):
+* Using the Hub as an array store with [Zarr](https://zarr.readthedocs.io/en/stable/user-guide/storage/#remote-store):
 
   ```python
   >>> import numpy as np

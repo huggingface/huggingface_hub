@@ -14,6 +14,7 @@
 # limitations under the License.
 """Contains tests for the OAuth integration."""
 
+import re
 import time
 from dataclasses import asdict
 from unittest.mock import patch
@@ -98,9 +99,19 @@ def test_oauth_workflow(client: TestClient):
     # Make call to HF Hub
     assert location.startswith("https://hub-ci.huggingface.co/oauth/authorize")
     location_authorize = location
-    response_authorize = httpx2.get(
-        location_authorize, headers={"cookie": "token=huggingface-hub.js-cookie"}, follow_redirects=False
-    )
+    hub_cookie = {"cookie": "token=huggingface-hub.js-cookie"}
+    response_authorize = httpx2.get(location_authorize, headers=hub_cookie, follow_redirects=False)
+    if response_authorize.status_code == 200:
+        # No stored consent for "dummy-app" yet (e.g. hub-ci was reseeded): submit the consent form ("Authorize")
+        csrf = re.search(r'name="csrf" value="([^"]+)"', response_authorize.text)
+        assert csrf is not None
+        response_authorize = httpx2.post(
+            location_authorize,
+            data={"csrf": csrf.group(1)},
+            # same-origin form post: the Hub answers 403 without these headers
+            headers={**hub_cookie, "origin": "https://hub-ci.huggingface.co", "referer": location_authorize},
+            follow_redirects=False,
+        )
     assert response_authorize.status_code == 303
     assert "location" in response_authorize.headers
 
@@ -122,19 +133,40 @@ def test_oauth_workflow(client: TestClient):
     assert data["msg"] == "Hello, hub.js!"
     assert data["oauth_info"]["access_token"] is not None
     assert data["oauth_info"]["scope"] == "openid profile email"
-    assert data["oauth_info"]["user_info"] == {
+    user_info = data["oauth_info"]["user_info"]
+    assert user_info.pop("picture").startswith("https://hub-ci.huggingface.co/avatars/")
+    assert user_info == {
         "sub": "62f264b9f3c90f4b6514a269",
         "name": "@huggingface/hub CI bot",
         "preferred_username": "hub.js",
         "email_verified": True,
         "email": "eliott@huggingface.co",
-        "picture": "https://hub-ci.huggingface.co/avatars/934b830e9fdaa879487852f79eef7165.svg",
         "profile": "https://hub-ci.huggingface.co/hub.js",
         "website": "https://github.com/huggingface/hub.js",
         "is_pro": None,
         "can_pay": None,
         "orgs": None,
     }
+
+
+def _session_secret_key(signing_secret: str | None) -> str:
+    app = FastAPI()
+    with (
+        patch("huggingface_hub.constants.SPACE_SIGNING_SECRET", signing_secret),
+        patch("huggingface_hub._oauth._add_mocked_oauth_routes"),
+    ):
+        attach_huggingface_oauth(app)
+    return app.user_middleware[0].kwargs["secret_key"]
+
+
+def test_session_secret_key_derived_from_space_signing_secret():
+    # Stable across restarts/replicas when SPACE_SIGNING_SECRET is set
+    assert _session_secret_key("space-secret") == _session_secret_key("space-secret")
+    assert _session_secret_key("space-secret") != _session_secret_key("other-secret")
+
+
+def test_session_secret_key_random_without_space_signing_secret():
+    assert _session_secret_key(None) != _session_secret_key(None)
 
 
 def test_get_oauth_uris_default():

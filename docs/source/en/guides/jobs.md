@@ -543,10 +543,18 @@ Inside the job container, the following environment variables are automatically 
 
 | Variable | Description |
 |----------|-------------|
-| `JOB_ID` | The unique identifier of the current job. Use this to reference the job programmatically, for example to store outputs in a dataset with a unique name. |
-| `ACCELERATOR` | The type of accelerator available (e.g., `t4-medium`, `a10g-small`, `a100x4`). Empty if no accelerator. |
+| `HF_JOB_ID` | The unique identifier of the current job. Use this to reference the job programmatically, for example to store outputs in a dataset with a unique name. |
+| `HF_JOB_OWNER` | The user or organization the job runs under. |
+| `HF_JOB_FLAVOR` | The hardware flavor of the job (e.g., `a10g-small`). |
+| `HF_JOB_GPU_COUNT` | The number of GPUs available to the job: `0` on CPU and Neuron flavors. |
+| `HF_JOB_DISK_GB` | The disk space available to the job, in GB (e.g., `110`). Unset when the flavor has no disk limit. |
+| `HF_JOB_TIMEOUT` | The job's timeout in seconds, set with `timeout` (see [Configure Job Timeout](#configure-job-timeout)). It applies to each attempt (see [Retry and rerun a Job](#retry-and-rerun-a-job)) and counts from the start of the attempt, image pull and volume mounts included. For information only: changing the variable doesn't change the timeout. |
+| `HF_JOB_IMAGE` | The Docker image of the job, as submitted (e.g., `python:3.12`). Only set for jobs that run a Docker image. |
+| `HF_JOB_SPACE_ID` | The ID of the Space whose image the job runs (e.g., `username/my-space`). Only set for jobs started from a Space (`hf.co/spaces/...`). |
+| `ACCELERATOR` | The type of device: `cpu` for CPU flavors, `gpu` for GPU flavors, `neuron` for Neuron flavors. |
 | `CPU_CORES` | The number of CPU cores available to the job (e.g., `2`, `4`, `8`). |
-| `MEMORY` | The amount of memory available to the job (e.g., `16Gi`, `32Gi`). |
+| `MEMORY` | The amount of memory available to the job (e.g., `16.0G`, `32.0G`). |
+
 
 ```python
 # Access job environment information
@@ -555,7 +563,8 @@ Inside the job container, the following environment variables are automatically 
 ...     image="python:3.12",
 ...     command=["python", "-c", """
 ... import os
-... print(f"Job ID: {os.environ.get('JOB_ID')}")
+... print(f"Job ID: {os.environ.get('HF_JOB_ID')}")
+... print(f"Flavor: {os.environ.get('HF_JOB_FLAVOR')}")
 ... print(f"Accelerator: {os.environ.get('ACCELERATOR', 'none')}")
 ... print(f"CPU cores: {os.environ.get('CPU_CORES')}")
 ... print(f"Memory: {os.environ.get('MEMORY')}")
@@ -594,7 +603,7 @@ From the CLI, pass `--name` when creating a Job, or name an existing Job through
 >>> from huggingface_hub import run_job
 >>> run_job(
 ...     image="python:3.12",
-...     command=["python", "-c", "import os; print(os.environ['MY_SECRET'])"],
+...     command=["python", "--version"],
 ...     labels={"my-label": "my-value", "foo": "bar"},
 ... )
 ```
@@ -607,14 +616,14 @@ Use [`update_job_labels`] to replace labels on an existing job. This replaces al
 
 ```python
 >>> from huggingface_hub import update_job_labels
->>> update_job_labels(job_id, labels={"env": "prod", "team": "ml"})
+>>> update_job_labels(job_id=job_id, labels={"env": "prod", "team": "ml"})
 ```
 
 This also works for scheduled jobs with [`update_scheduled_job_labels`]:
 
 ```python
 >>> from huggingface_hub import update_scheduled_job_labels
->>> update_scheduled_job_labels(scheduled_job_id, labels={"env": "staging"})
+>>> update_scheduled_job_labels(scheduled_job_id=scheduled_job_id, labels={"env": "staging"})
 ```
 
 From the CLI:
@@ -638,12 +647,12 @@ To remove all labels, pass `--clear`:
 Run UV scripts (Python scripts with inline dependencies) on HF infrastructure:
 
 ```python
-# Run a UV script (creates temporary repo)
+# Run a local UV script (uploaded to your `jobs-artifacts` bucket)
 >>> from huggingface_hub import run_uv_job
 >>> run_uv_job("my_script.py")
 
 # Run with GPU
->>> run_uv_job("ml_training.py", flavor="gpu-t4-small")
+>>> run_uv_job("ml_training.py", flavor="t4-small")
 
 # Run with dependencies
 >>> run_uv_job("inference.py", dependencies=["transformers", "torch"])
@@ -749,15 +758,15 @@ Manage scheduled jobs using [`list_scheduled_jobs`], [`inspect_scheduled_job`], 
 
 # Inspect the status of a job
 >>> from huggingface_hub import inspect_scheduled_job
->>> inspect_scheduled_job(scheduled_job_id)
+>>> inspect_scheduled_job(scheduled_job_id=scheduled_job_id)
 
 # Suspend (pause) a scheduled job
 >>> from huggingface_hub import suspend_scheduled_job
->>> suspend_scheduled_job(scheduled_job_id)
+>>> suspend_scheduled_job(scheduled_job_id=scheduled_job_id)
 
 # Resume a scheduled job
 >>> from huggingface_hub import resume_scheduled_job
->>> resume_scheduled_job(scheduled_job_id)
+>>> resume_scheduled_job(scheduled_job_id=scheduled_job_id)
 
 # Change future run times without recreating the scheduled job
 >>> from huggingface_hub import update_scheduled_job_schedule
@@ -767,12 +776,12 @@ Manage scheduled jobs using [`list_scheduled_jobs`], [`inspect_scheduled_job`], 
 
 # Trigger a scheduled job to run right now (does not change the schedule)
 >>> from huggingface_hub import trigger_scheduled_job
->>> job = trigger_scheduled_job(scheduled_job_id)
+>>> job = trigger_scheduled_job(scheduled_job_id=scheduled_job_id)
 >>> job.url
 
 # Delete a scheduled job
 >>> from huggingface_hub import delete_scheduled_job
->>> delete_scheduled_job(scheduled_job_id)
+>>> delete_scheduled_job(scheduled_job_id=scheduled_job_id)
 ```
 
 ### Trigger Jobs with webhooks
