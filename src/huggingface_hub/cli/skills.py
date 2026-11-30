@@ -82,13 +82,13 @@ Some command examples:
 
 ## Uploading agent session traces
 
-The Hub natively renders raw `.jsonl` session traces in its trace viewer (no conversion needed) when uploaded to a bucket or dataset.
+The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a bucket or dataset.
 
 Common local trace locations:
-- Claude Code: `~/.claude/projects/`
-- Codex: `~/.codex/sessions/` (and `~/.codex/archived_sessions/`)
 - Pi: `~/.pi/agent/sessions/`
-- Factory Droid: `~/.factory/sessions/`
+- OpenCode: export with `opencode export <id> > session.json`
+- Codex: `~/.codex/sessions/` (and `~/.codex/archived_sessions/`)
+- Claude Code: `~/.claude/projects/`
 - Hermes: export with `hermes sessions export session.jsonl --session-id <id>`
 
 Examples:
