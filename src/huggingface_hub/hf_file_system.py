@@ -1334,6 +1334,8 @@ class HfFileSystemFile(fsspec.spec.AbstractBufferedFile):
 
 
 class HfFileSystemStreamFile(fsspec.spec.AbstractBufferedFile):
+    size: int | None
+
     def __init__(
         self,
         fs: HfFileSystem,
@@ -1354,7 +1356,7 @@ class HfFileSystemStreamFile(fsspec.spec.AbstractBufferedFile):
         # `HfFileSystemFile` does) instead of an AttributeError on `self.resolved_path` below.
         self.resolved_path = fs.resolve_path(path, revision=revision)
         # avoid an unnecessary .info() call to instantiate .details
-        self.details = {"name": self.resolved_path.unresolve(), "size": None}
+        self.details: dict[str, Any] = {"name": self.resolved_path.unresolve(), "size": None}
         super().__init__(
             fs, self.resolved_path.unresolve(), mode=mode, block_size=block_size, cache_type=cache_type, **kwargs
         )
@@ -1464,6 +1466,7 @@ class HfFileSystemStreamFile(fsspec.spec.AbstractBufferedFile):
         self._stream_iterator = None
 
         if self._xet_file_data is not None:
+            assert self.size is not None
             if self.loc < self.size:
                 self._stream_iterator = self.fs._read_xet(self._xet_file_data, self.size, start=self.loc)
             return
