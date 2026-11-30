@@ -82,21 +82,23 @@ class HFInferenceBinaryInputTask(HFInferenceTask):
         provider_mapping_info: InferenceProviderMapping,
         extra_payload: dict | None,
     ) -> MimeBytes | None:
+        if inputs is None:
+            raise ValueError("Expected binary inputs or a local path or a URL. Got None")
+
         parameters = filter_none(parameters)
         extra_payload = extra_payload or {}
         has_parameters = len(parameters) > 0 or len(extra_payload) > 0
 
-        # Raise if not a binary object or a local path or a URL.
-        if not isinstance(inputs, (bytes, Path)) and not isinstance(inputs, str):
-            raise ValueError(f"Expected binary inputs or a local path or a URL. Got {inputs}")
+        try:
+            if not has_parameters:
+                return _open_as_mime_bytes(inputs)
+            encoded = _b64_encode(inputs)
+        except TypeError as error:
+            # Preserve the provider's error type for invalid binary inputs.
+            raise ValueError(str(error)) from error
 
-        # Send inputs as raw content when no parameters are provided
-        if not has_parameters:
-            return _open_as_mime_bytes(inputs)
-
-        # Otherwise encode as b64
         return MimeBytes(
-            json.dumps({"inputs": _b64_encode(inputs), "parameters": parameters, **extra_payload}).encode("utf-8"),
+            json.dumps({"inputs": encoded, "parameters": parameters, **extra_payload}).encode("utf-8"),
             mime_type="application/json",
         )
 

@@ -1,8 +1,11 @@
 import base64
+import json
 import logging
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
+from PIL import Image
 from pytest import LogCaptureFixture
 
 from huggingface_hub import constants
@@ -940,6 +943,50 @@ class TestHFInferenceProvider:
             == b'{"inputs": "ZHVtbXkgYmluYXJ5IGlucHV0", "parameters": {"a": 1}, "extra": "payload"}'
             # base64.b64encode(b"dummy binary input")
         )
+
+    @pytest.mark.parametrize("parameters", [{}, {"a": 1}], ids=["raw", "json"])
+    @pytest.mark.parametrize(
+        ("make_input", "mime_type"),
+        [
+            pytest.param(bytearray, None, id="bytearray"),
+            pytest.param(memoryview, None, id="memoryview"),
+            pytest.param(BytesIO, None, id="stream"),
+            pytest.param(lambda content: Image.open(BytesIO(content)), "image/png", id="image"),
+        ],
+    )
+    def test_prepare_request_accepts_binary_inputs(self, parameters, make_input, mime_type):
+        png = BytesIO()
+        Image.new("RGB", (8, 8)).save(png, format="PNG")
+        content = png.getvalue()
+
+        request = HFInferenceBinaryInputTask("image-classification").prepare_request(
+            inputs=make_input(content),
+            parameters=parameters,
+            headers={},
+            model="https://example.invalid/classify",
+            api_key="dummy",
+        )
+        if parameters:
+            assert json.loads(request.data) == {
+                "inputs": base64.b64encode(content).decode(),
+                "parameters": parameters,
+            }
+            assert request.headers["content-type"] == "application/json"
+        else:
+            assert request.data == content
+            assert request.headers.get("content-type") == mime_type
+
+    @pytest.mark.parametrize("parameters", [{}, {"a": 1}], ids=["raw", "json"])
+    @pytest.mark.parametrize("inputs", [None, 42], ids=["missing", "unsupported"])
+    def test_prepare_request_rejects_invalid_binary_input(self, parameters, inputs):
+        with pytest.raises(ValueError):
+            HFInferenceBinaryInputTask("image-classification").prepare_request(
+                inputs=inputs,
+                parameters=parameters,
+                headers={},
+                model="https://example.invalid/classify",
+                api_key="dummy",
+            )
 
     def test_conversational_url(self):
         helper = HFInferenceConversational()
