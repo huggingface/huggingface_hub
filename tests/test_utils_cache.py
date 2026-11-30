@@ -1,6 +1,5 @@
 import logging
 import os
-import time
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -384,8 +383,6 @@ class TestCorruptedCacheUtils:
     @pytest.mark.skipif(os.name == "nt", reason="Last modified/last accessed work a bit differently on Windows.")
     def test_scan_cache_last_modified_and_last_accessed(self, tmp_path) -> None:
         """Scan the last_modified and last_accessed properties when scanning."""
-        TIME_GAP = 0.1
-
         # Make a first scan
         report_1 = scan_cache_dir(tmp_path)
 
@@ -400,17 +397,14 @@ class TestCorruptedCacheUtils:
         assert readme_file_1.blob_last_modified <= repo_1.last_modified
         assert revision_1.last_modified == repo_1.last_modified
 
-        # Sleep and write new readme
-        time.sleep(TIME_GAP)
+        # Write new readme, then set its timestamps explicitly: sleeping and relying on the
+        # filesystem's (coarse) clock is flaky on CI
         readme_file_1.file_path.write_text("modified readme")
+        new_last_modified = int(readme_file_1.blob_last_modified) + 10
+        new_last_accessed = new_last_modified + 10
+        os.utime(readme_file_1.file_path, (new_last_accessed, new_last_modified))
 
-        # Sleep and read content from readme
-        time.sleep(TIME_GAP)
-        with readme_file_1.file_path.open("r") as f:
-            _ = f.read()
-
-        # Sleep and re-scan
-        time.sleep(TIME_GAP)
+        # Re-scan
         report_2 = scan_cache_dir(tmp_path)
 
         # Values from second report
@@ -427,15 +421,8 @@ class TestCorruptedCacheUtils:
         assert another_file_1 == another_file_2
 
         # Readme.md has been modified and then accessed more recently
-        assert (
-            readme_file_2.blob_last_modified - readme_file_1.blob_last_modified >= TIME_GAP * 0.9
-        )  # 0.9 factor because not exactly precise
-        assert (
-            readme_file_2.blob_last_accessed - readme_file_1.blob_last_accessed >= 2 * TIME_GAP * 0.9
-        )  # 0.9 factor because not exactly precise
-        assert (
-            readme_file_2.blob_last_accessed - readme_file_2.blob_last_modified >= TIME_GAP * 0.9
-        )  # 0.9 factor because not exactly precise
+        assert readme_file_2.blob_last_modified == new_last_modified
+        assert readme_file_2.blob_last_accessed == new_last_accessed
 
         # Comparison of last_accessed/last_modified between file and repo
         assert readme_file_2.blob_last_accessed == repo_2.last_accessed
