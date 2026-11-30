@@ -345,6 +345,12 @@ class TestCorruptedCacheUtils:
         rmtree_with_retry(self.snapshots_path)
         self.snapshots_path.mkdir()
 
+        # Snapshot the repo folder stats before scanning. On Python 3.12,
+        # `scan_cache_dir` globs `*/blobs/*.incomplete`, which reads the
+        # repo folder and updates its `st_atime`; capturing it before the
+        # scan matches the atime `scan_cache_dir` records internally.
+        pre_scan_stat = self.repo_path.stat()
+
         # Scan
         report = scan_cache_dir(tmp_path)
 
@@ -356,8 +362,8 @@ class TestCorruptedCacheUtils:
         # No revisions in repos so last_modified is the one from the repo folder
         assert repo_report.size_on_disk == 0
         assert len(repo_report.revisions) == 0
-        assert repo_report.last_modified == self.repo_path.stat().st_mtime
-        assert repo_report.last_accessed == self.repo_path.stat().st_atime
+        assert repo_report.last_modified == pre_scan_stat.st_mtime
+        assert repo_report.last_accessed == pre_scan_stat.st_atime
 
     def test_ref_to_missing_revision(self, tmp_path) -> None:
         """Test if a `refs` points to a missing revision."""
