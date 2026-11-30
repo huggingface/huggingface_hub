@@ -6,7 +6,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 
+from huggingface_hub import constants
+from huggingface_hub._commit_api import CommitOperationAdd, _upload_xet_files
+from huggingface_hub.file_download import xet_get
 from huggingface_hub.utils._xet import (
+    XetConnectionInfo,
+    XetFileData,
     XetSessionHolder,
     XetTokenType,
     is_valid_xet_hash,
@@ -141,7 +146,9 @@ def test_xet_session_holder_fork_safety_unit():
 
     holder = XetSessionHolder()
 
-    with patch("hf_xet.XetSession", side_effect=sessions):
+    # `XetConfig` is mocked too: these tests cover the holder's PID logic, and calling into the real
+    # hf_xet extension from a forked child crashes it on macOS.
+    with patch("hf_xet.XetConfig"), patch("hf_xet.XetSession", side_effect=sessions):
         # Create session in the parent.
         parent_session = holder.get()
         assert parent_session is mock_parent
@@ -179,7 +186,7 @@ def test_xet_session_holder_fork_safety_unit():
 def _worker_get_session_pid(_):
     """Multiprocessing worker: create a XetSessionHolder and return its session PID."""
     holder = XetSessionHolder()
-    with patch("hf_xet.XetSession", return_value=MagicMock(name="worker_session")):
+    with patch("hf_xet.XetConfig"), patch("hf_xet.XetSession", return_value=MagicMock(name="worker_session")):
         holder.get()
         return holder._session_pid
 
@@ -193,7 +200,7 @@ def test_xet_session_holder_fork_safety_multiprocessing():
     """
     holder = XetSessionHolder()
 
-    with patch("hf_xet.XetSession", return_value=MagicMock(name="parent_session")):
+    with patch("hf_xet.XetConfig"), patch("hf_xet.XetSession", return_value=MagicMock(name="parent_session")):
         holder.get()
         parent_pid = os.getpid()
         assert holder._session_pid == parent_pid
@@ -206,6 +213,52 @@ def test_xet_session_holder_fork_safety_multiprocessing():
     for wpid in worker_pids:
         assert wpid != parent_pid, f"Worker used parent's session PID {parent_pid}"
         assert wpid is not None
+
+
+@pytest.mark.parametrize(
+    ("disable_telemetry", "offline", "telemetry_off"),
+    [
+        (False, False, False),
+        (True, False, True),  # HF_HUB_DISABLE_TELEMETRY / DISABLE_TELEMETRY / DO_NOT_TRACK
+        (False, True, True),  # HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE
+    ],
+)
+def test_xet_telemetry_follows_hub_opt_out(tmp_path, monkeypatch, disable_telemetry, offline, telemetry_off):
+    """Uploads and downloads use a XetSession whose telemetry is off whenever huggingface_hub's telemetry is off."""
+    monkeypatch.setattr(constants, "HF_HUB_DISABLE_TELEMETRY", disable_telemetry)
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", offline)
+    monkeypatch.setattr("huggingface_hub.utils._xet._GLOBAL_XET_HOLDER", XetSessionHolder())
+    connection_info = XetConnectionInfo(access_token="token", expiration_unix_epoch=9999999999, endpoint="https://cas")
+
+    with (
+        patch("hf_xet.XetConfig") as mock_config_cls,
+        patch("hf_xet.XetSession") as mock_session_cls,
+        patch("huggingface_hub.utils._xet.refresh_xet_connection_info", return_value=connection_info),
+        patch("huggingface_hub.utils.are_progress_bars_disabled", return_value=True),
+    ):
+        _upload_xet_files(
+            additions=[CommitOperationAdd(path_in_repo="file.bin", path_or_fileobj=b"content")],
+            repo_type="model",
+            repo_id="user/repo",
+            headers={},
+        )
+        xet_get(
+            incomplete_path=tmp_path / "file.bin.incomplete",
+            xet_file_data=XetFileData(file_hash="0" * 64, refresh_route="https://hub/xet-read-token"),
+            headers={},
+            expected_size=7,
+        )
+
+    default_config = mock_config_cls.return_value
+    if telemetry_off:
+        default_config.with_config.assert_called_once_with("telemetry.enabled", False)
+        mock_session_cls.assert_called_once_with(config=default_config.with_config.return_value)
+    else:
+        # Never force telemetry on: that would override hf_xet's own `HF_XET_TELEMETRY_ENABLED=0`.
+        default_config.with_config.assert_not_called()
+        mock_session_cls.assert_called_once_with(config=default_config)
+    mock_session_cls.return_value.new_upload_commit.assert_called_once()
+    mock_session_cls.return_value.new_file_download_group.assert_called_once()
 
 
 @pytest.mark.parametrize(
