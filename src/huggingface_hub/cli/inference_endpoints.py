@@ -590,9 +590,11 @@ def list_catalog(
     items = [
         {
             "repo_id": model.repo_id,
+            "label": recipe.label,
             "task": model.task,
             "license": model.license,
             "accelerator": recipe.accelerator,
+            "default_instance": recipe.default_instance,
             "engine": recipe.engine,
             "gguf_file": recipe.gguf_file,
             "recipe_id": recipe.id,

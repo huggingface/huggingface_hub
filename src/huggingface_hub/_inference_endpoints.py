@@ -623,6 +623,10 @@ class InferenceCatalogRecipe:
             The GGUF file deployed by the recipe. Only set for `"llamacpp"` recipes.
         revision (`str`, *optional*):
             The model revision the recipe is pinned to, if any.
+        label (`str`, *optional*):
+            A short label telling recipes of the same model apart, e.g. `"Low latency"` or `"Long context"`.
+        default_instance (`str`, *optional*):
+            The instance the recipe deploys on by default, e.g. `"nvidia-l4-x1"`.
     """
 
     id: str
@@ -630,6 +634,8 @@ class InferenceCatalogRecipe:
     engine: str
     gguf_file: str | None
     revision: str | None
+    label: str | None = None
+    default_instance: str | None = None
 
     @classmethod
     def from_raw(cls, raw: dict) -> "InferenceCatalogRecipe":
@@ -640,6 +646,8 @@ class InferenceCatalogRecipe:
             engine=raw["engineType"],
             gguf_file=raw.get("ggufFile"),
             revision=raw.get("revision"),
+            label=raw.get("customLabel"),
+            default_instance=raw.get("defaultInstance"),
         )
 
 
