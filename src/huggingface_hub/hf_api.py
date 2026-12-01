@@ -565,9 +565,9 @@ class RepoUrl(str):
     RepoUrl('https://hub-ci.huggingface.co/datasets/dummy_user/dummy_dataset', endpoint='https://hub-ci.huggingface.co', repo_type='dataset', repo_id='dummy_user/dummy_dataset')
 
     >>> RepoUrl('hf://datasets/my-user/my-dataset')
-    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='user/dataset')
+    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='my-user/my-dataset')
 
-    >>> HfApi.create_repo("dummy_model")
+    >>> HfApi().create_repo("dummy_model")
     RepoUrl('https://huggingface.co/Wauplin/dummy_model', endpoint='https://huggingface.co', repo_type='model', repo_id='Wauplin/dummy_model')
     ```
 
@@ -2761,9 +2761,9 @@ class HfApi:
         Example:
             ```python
             >>> from huggingface_hub import list_dataset_parquet_files
-            >>> list_dataset_parquet_files("lhoestq/demo1")
+            >>> entries = list_dataset_parquet_files("lhoestq/demo1")
             >>> entries[0]
-            DatasetParquetEntry(config='default', split='train', url='https://huggingface.co/...', size=5038)
+            DatasetParquetEntry(config='default', split='test', url='https://huggingface.co/...', size=4415)
             ```
         """
 
@@ -6061,7 +6061,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     ignore_patterns="**/logs/*.txt",
         ... )
@@ -6072,7 +6072,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     delete_patterns="**/logs/*.txt",
         ... )
@@ -6082,7 +6082,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     create_pr=True,
         ... )

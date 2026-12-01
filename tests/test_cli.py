@@ -5573,6 +5573,7 @@ class TestSkillGeneration:
         assert md.startswith("---\nname: hf-cli")
         assert "## Commands" in md
         assert "## Common options" in md
+        assert "## Uploading agent session traces" in md
         assert "## Tips" in md
         assert "Use `hf <command> --help` for full options, descriptions, usage, and real-world examples" in md
 

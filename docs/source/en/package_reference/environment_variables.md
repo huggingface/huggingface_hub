@@ -175,7 +175,7 @@ If you are using an experimental feature, please let us know! Your feedback can 
 By default, some data is collected by HF libraries (`transformers`, `datasets`, `gradio`,..) to monitor usage, debug issues and help prioritize features.
 Each library defines its own policy (i.e. which usage to monitor) but the core implementation happens in `huggingface_hub` (see [`send_telemetry`]).
 
-You can set `HF_HUB_DISABLE_TELEMETRY=1` as environment variable to globally disable telemetry.
+You can set `HF_HUB_DISABLE_TELEMETRY=1` as environment variable to globally disable telemetry. This also disables the transfer performance reports that `hf_xet` sends to the Xet storage service.
 
 ### HF_HUB_DISABLE_UPDATE_CHECK
 
