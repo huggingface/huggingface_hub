@@ -1204,7 +1204,7 @@ def jobs_hardware() -> None:
                 "availability": hw.availability,
             }
         )
-    out.table(items)
+    out.table(items, keep_id=True)
     out.hint("Use `hf jobs run --flavor <name> ...` to request a specific hardware flavor.")
 
 

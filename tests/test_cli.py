@@ -4160,6 +4160,19 @@ class TestJobsCommand:
         assert "AVAILABILITY" not in run(older, "human")
         assert json.loads(run(older, "json"))[0]["availability"] is None
 
+        # At 80 columns the other columns shrink, never the flavor names
+        names = ["cpu-performance", "a10g-largex4", "h200x8"]
+        with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
+            api_cls.return_value.list_jobs_hardware.return_value = [
+                hardware(name, availability="low_availability") for name in names
+            ]
+            result = runner.invoke(app, ["jobs", "hardware", "--format", "human"], env={"COLUMNS": "80"})
+        assert result.exit_code == 0
+        lines = result.stdout.splitlines()
+        assert "AVAILABILITY" in lines[0]
+        assert [line.split(" ", 1)[0] for line in lines[2 : 2 + len(names)]] == names
+        assert "..." in result.stdout
+
 
 class TestJobsWaitCommand:
     def _job(self, job_id: str, stage: str) -> Mock:
