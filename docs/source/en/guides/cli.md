@@ -231,7 +231,7 @@ If you want to know if you are logged in, you can use `hf auth whoami`. It print
   orgs: huggingface,hf-internal-testing,templates
 ```
 
-Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`):
+Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`) when applicable:
 
 ```bash
 >>> hf auth whoami --raw
