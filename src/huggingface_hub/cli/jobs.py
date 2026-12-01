@@ -815,9 +815,9 @@ def _follow_sidecar_orchestrator(api: HfApi, orch_job: JobInfo, *, detach: bool)
                 pass
             _print_orchestrator_error_logs()
             raise
-        # Wait for the orchestrator to finish sidecar teardown and surface any cleanup failure.
+        # Wait for the orchestrator to finish sidecar teardown (allowing for Hub retry budgets) and surface any cleanup failure.
         try:
-            orch_final = api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name, timeout=60)
+            orch_final = api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name, timeout=300)
         except Exception as exc:
             out.hint(
                 f"Could not confirm sidecar teardown ({orch_ref}): {exc}. "

@@ -479,7 +479,7 @@ def run_orchestrator(
                 # unique group label (catches any untracked/ghost jobs) plus any tracked jobs
                 # not yet visible in list.
                 try:
-                    live = client.list_group_jobs(group_label_key, group_id)
+                    live = client.list_group_jobs(group_label_key, group_id, timeout=15.0, max_retries=2)
                     with tracked_jobs_lock:
                         skip_live = exclude | cancelled_ids
                     tracked_set = set(tracked)
@@ -683,17 +683,18 @@ def run_orchestrator(
                     continue
 
                 if stage != "RUNNING":
-                    startup_timeout = float(sc.get("startup_timeout_secs", 300.0))
-                    elapsed = now - submit_time
-                    if elapsed > startup_timeout:
-                        _log(
-                            f"ERROR: sidecar '{name}' ({jid}) timed out waiting to start "
-                            f"(still '{stage}' after {int(elapsed)}s > startup_timeout={int(startup_timeout)}s)."
-                        )
-                        cancelled, failed = cleanup_all()
-                        _log(f"Canceled {cancelled} sidecar(s).")
-                        _log_cleanup_failures(failed)
-                        return 1
+                    if name not in running_since:
+                        startup_timeout = float(sc.get("startup_timeout_secs", 300.0))
+                        elapsed = now - submit_time
+                        if elapsed > startup_timeout:
+                            _log(
+                                f"ERROR: sidecar '{name}' ({jid}) timed out waiting to start "
+                                f"(still '{stage}' after {int(elapsed)}s > startup_timeout={int(startup_timeout)}s)."
+                            )
+                            cancelled, failed = cleanup_all()
+                            _log(f"Canceled {cancelled} sidecar(s).")
+                            _log_cleanup_failures(failed)
+                            return 1
                     continue
 
                 # Sidecar is RUNNING.
