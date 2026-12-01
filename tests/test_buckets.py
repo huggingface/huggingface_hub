@@ -813,7 +813,7 @@ def test_sync_bucket_quiet_restores_enabled_progress_bars(tmp_path, use_apply: b
 def test_sync_bucket_quiet_no_warning_when_env_disables_progress_bars(tmp_path, use_apply: bool):
     """sync_bucket(quiet=True) must not warn when HF_HUB_DISABLE_PROGRESS_BARS=1."""
     with (
-        patch("huggingface_hub.utils.tqdm.HF_HUB_DISABLE_PROGRESS_BARS", True),
+        patch("huggingface_hub.utils._tqdm.HF_HUB_DISABLE_PROGRESS_BARS", True),
         warnings.catch_warnings(record=True) as recorded,
     ):
         warnings.simplefilter("always")
