@@ -300,7 +300,7 @@ Or via CLI:
 ### Change a repository's resource group
 
 > [!WARNING]
-> Resource groups are a paid feature, available to organizations on the [Team & Enterprise plans](https://huggingface.co/enterprise). For more details, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+> Resource groups are a paid feature, available to organizations on the Team & Enterprise plans. For more details, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
 
 Use [`assign_resource_group_item`] to assign an existing organization-owned repository to a resource group, or to move it to another one, and [`unassign_resource_group_item`] to remove it from its group. The same methods work for collections and blog posts (`item_type="collection"` or `item_type="blog"`).
 

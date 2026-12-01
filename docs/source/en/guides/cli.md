@@ -1573,7 +1573,7 @@ Use `hf repos branch` to create and delete branches for repositories on the Hub.
 Resource groups let organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
 
 > [!WARNING]
-> Resource groups are a paid feature, available to organizations on the [Team & Enterprise plans](https://huggingface.co/enterprise).
+> Resource groups are a paid feature, available to organizations on the Team & Enterprise plans. See the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
 
 ### Assign an item to a resource group
 
