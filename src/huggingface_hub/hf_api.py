@@ -161,6 +161,15 @@ ResourceGroupRole_T = Literal["admin", "write", "contributor", "read", "no_acces
 ResourceGroupAutoJoinScope_T = Literal["all", "read_plus"]
 ResourceGroupSpendLimit_T = Literal["total", "inferenceProviders", "spaces", "jobs", "endpoints"]
 ResourceGroupItemType_T = Literal["model", "dataset", "space", "bucket", "container", "collection", "blog"]
+_RESOURCE_GROUP_ITEM_PATHS: dict[str, str] = {
+    "model": "models",
+    "dataset": "datasets",
+    "space": "spaces",
+    "bucket": "buckets",
+    "container": "containers",
+    "collection": "collections",
+    "blog": "blog",
+}
 
 ExpandModelProperty_T = Literal[
     "author",
@@ -558,9 +567,9 @@ class RepoUrl(str):
     RepoUrl('https://hub-ci.huggingface.co/datasets/dummy_user/dummy_dataset', endpoint='https://hub-ci.huggingface.co', repo_type='dataset', repo_id='dummy_user/dummy_dataset')
 
     >>> RepoUrl('hf://datasets/my-user/my-dataset')
-    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='user/dataset')
+    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='my-user/my-dataset')
 
-    >>> HfApi.create_repo("dummy_model")
+    >>> HfApi().create_repo("dummy_model")
     RepoUrl('https://huggingface.co/Wauplin/dummy_model', endpoint='https://huggingface.co', repo_type='model', repo_id='Wauplin/dummy_model')
     ```
 
@@ -2809,9 +2818,9 @@ class HfApi:
         Example:
             ```python
             >>> from huggingface_hub import list_dataset_parquet_files
-            >>> list_dataset_parquet_files("lhoestq/demo1")
+            >>> entries = list_dataset_parquet_files("lhoestq/demo1")
             >>> entries[0]
-            DatasetParquetEntry(config='default', split='train', url='https://huggingface.co/...', size=5038)
+            DatasetParquetEntry(config='default', split='test', url='https://huggingface.co/...', size=4415)
             ```
         """
 
@@ -3692,6 +3701,7 @@ class HfApi:
         from .file_download import (
             REGEX_COMMIT_HASH,
             _cache_commit_hash_for_specific_revision,
+            _detach_tracebacks,
             _validate_commit_hash,
             repo_folder_name,
         )
@@ -3737,6 +3747,9 @@ class HfApi:
                 if e.response.status_code < 500:
                     raise  # the Hub answered: repo/revision not found, missing permissions, ... => raise as is
                 error = e  # Hub is down => fallback on cache
+            # `error` outlives its `except` block => break the error -> traceback -> frame -> error cycle
+            if error is not None:
+                _detach_tracebacks(error)
 
         ref_path = Path(storage_folder) / "refs" / (revision or constants.DEFAULT_REVISION)
         if ref_path.is_file():
@@ -5081,9 +5094,9 @@ class HfApi:
         item_type: ResourceGroupItemType_T,
         token: bool | str | None,
     ) -> None:
-        if item_type not in get_args(ResourceGroupItemType_T):
-            raise ValueError(f"Invalid item type, must be one of {get_args(ResourceGroupItemType_T)}")
-        path = {"collection": "collections", "blog": "blog"}.get(item_type, f"{item_type}s")
+        if item_type not in _RESOURCE_GROUP_ITEM_PATHS:
+            raise ValueError(f"Invalid item type, must be one of {list(_RESOURCE_GROUP_ITEM_PATHS)}")
+        path = _RESOURCE_GROUP_ITEM_PATHS[item_type]
         r = get_session().post(
             f"{self.endpoint}/api/{path}/{item_id}/resource-group",
             headers=self._build_hf_headers(token=token),
@@ -6105,7 +6118,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     ignore_patterns="**/logs/*.txt",
         ... )
@@ -6116,7 +6129,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     delete_patterns="**/logs/*.txt",
         ... )
@@ -6126,7 +6139,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     create_pr=True,
         ... )
@@ -14247,7 +14260,7 @@ class HfApi:
             for remote_name, local_path in remote_to_local_file_names.items()
         ]
         self.batch_bucket_files(bucket_id=bucket_id, add=add_ops, token=token)
-        print(f"Your script and Job artifacts will be saved in this bucket: {bucket_url.url}")
+        logger.info(f"Your script and Job artifacts will be saved in this bucket: {bucket_url.url}")
 
         volume = Volume(
             type="bucket",

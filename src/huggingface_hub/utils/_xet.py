@@ -281,9 +281,14 @@ class XetSessionHolder:
                 self._session = None
 
             if self._session is None:
-                from hf_xet import XetSession
+                from hf_xet import XetConfig, XetSession
 
-                self._session = XetSession()
+                config = XetConfig()
+                # Same opt-outs as `send_telemetry`. Only ever switch telemetry off: `XetConfig()` already
+                # applies hf_xet's own settings (e.g. `HF_XET_TELEMETRY_ENABLED=0`), which forcing it on would override.
+                if constants.is_offline_mode() or constants.HF_HUB_DISABLE_TELEMETRY:
+                    config = config.with_config("telemetry.enabled", False)
+                self._session = XetSession(config=config)
                 self._session_pid = current_pid
 
             return self._session
