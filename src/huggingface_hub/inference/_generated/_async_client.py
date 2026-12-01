@@ -43,6 +43,7 @@ from huggingface_hub.inference._common import (
     _bytes_to_list,
     _get_unsupported_text_generation_kwargs,
     _import_numpy,
+    _open_as_mime_bytes,
     _set_unsupported_text_generation_kwargs,
     raise_text_generation_error,
 )
@@ -3107,6 +3108,8 @@ class AsyncInferenceClient:
         ```
         """
         model_id = model or self.model
+        # Read the image once: it is sent twice and a stream cannot be read again.
+        image = _open_as_mime_bytes(image)
         provider_helper = get_provider_helper(self.provider, task="visual-question-answering", model=model_id)
         request_parameters = provider_helper.prepare_request(
             inputs=image,

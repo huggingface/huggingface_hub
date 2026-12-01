@@ -203,6 +203,18 @@ def test_feature_extraction_accepts_list_inputs():
     np.testing.assert_array_equal(embedding, np.array([[1.0, 2.0], [3.0, 4.0]], dtype="float32"))
 
 
+def test_visual_question_answering_reads_image_stream_once():
+    content = b"dummy image content"
+    client = InferenceClient(model="https://example.invalid/vqa", provider="hf-inference")
+
+    with patch.object(InferenceClient, "_inner_post", return_value=b"[]") as mock_inner_post:
+        client.visual_question_answering(image=io.BytesIO(content), question="What is it?")
+
+    payload = json.loads(mock_inner_post.call_args[0][0].data)
+    assert payload["inputs"] == base64.b64encode(content).decode()
+    assert payload["image"] == base64.b64encode(content).decode()
+
+
 def list_clients(task: str) -> list[pytest.param]:
     """Get list of clients for a specific task, with proper skip handling."""
     clients = []
