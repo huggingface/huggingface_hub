@@ -171,14 +171,16 @@ def auth_token() -> None:
     out.hint("Run `hf auth whoami` to see which account this token belongs to.")
 
 
-@auth_cli.command("whoami", examples=["hf auth whoami", "hf auth whoami --format json", "hf auth whoami --full"])
+@auth_cli.command("whoami", examples=["hf auth whoami", "hf auth whoami --format json", "hf auth whoami --raw"])
 def auth_whoami(
-    full: Annotated[
+    raw: Annotated[
         bool,
-        Option(help="Print the full whoami response as JSON (token role and fine-grained permissions, orgs, etc.)."),
+        Option(
+            help="Print the raw whoami response from the Hub as JSON (token role and fine-grained permissions, orgs, etc.)."
+        ),
     ] = False,
 ) -> None:
-    """Find out which huggingface.co account you are logged in as. Use `--full` to see the token's permissions."""
+    """Find out which huggingface.co account you are logged in as. Use `--raw` to see the token's permissions."""
 
     token = get_token()
     if token is None:
@@ -186,7 +188,7 @@ def auth_whoami(
         raise click.exceptions.Exit(code=1)
 
     info = whoami(token)
-    if full:
+    if raw:
         out.dict(info)
         return
     orgs = ",".join(org["name"] for org in info["orgs"]) or None
