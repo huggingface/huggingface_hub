@@ -10197,18 +10197,35 @@ class HfApi:
         """Call a billing route of the authenticated user (`/settings`) or of an organization (`/organizations`).
 
         The server has no route that accepts both. When `namespace` is set, the organization route is tried first
-        (most common case). It answers 404 for a username: in that case only, and if `namespace` is the
-        authenticated user, the request is retried on the user route.
+        (most common case). It answers a plain 404 for anything that is not an organization (a username or a missing
+        org). Only in that case, and only if `namespace` is the authenticated user, the request is retried on the
+        user route. Any other error, or a 404 for a namespace that cannot be confirmed as the user's own, is raised
+        as-is.
         """
         headers = self._build_hf_headers(token=token)
         user_url = f"{self.endpoint}/api/settings/billing/{path}"
         if namespace is None:
             r = get_session().request(method, user_url, headers=headers, **kwargs)
-        else:
-            org_url = f"{self.endpoint}/api/organizations/{namespace}/billing/{path}"
-            r = get_session().request(method, org_url, headers=headers, **kwargs)
-            if r.status_code == 404 and namespace == self.whoami(token=token, cache=True)["name"]:
-                r = get_session().request(method, user_url, headers=headers, **kwargs)
+            hf_raise_for_status(r)
+            return r
+
+        r = get_session().request(
+            method, f"{self.endpoint}/api/organizations/{namespace}/billing/{path}", headers=headers, **kwargs
+        )
+        try:
+            hf_raise_for_status(r)
+            return r
+        except HfHubHTTPError as org_error:
+            if r.status_code != 404:
+                raise
+            try:
+                is_own_namespace = namespace == self.whoami(token=token, cache=True)["name"]
+            except Exception as whoami_error:
+                raise org_error from whoami_error
+            if not is_own_namespace:
+                raise
+
+        r = get_session().request(method, user_url, headers=headers, **kwargs)
         hf_raise_for_status(r)
         return r
 

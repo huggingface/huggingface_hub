@@ -295,6 +295,8 @@ $ hf billing credits info [OPTIONS]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
+Also accepts the global [formatting options](#formatting-options).
+
 Examples
   $ hf billing credits info
   $ hf billing credits info --namespace my-org
@@ -328,6 +330,8 @@ $ hf billing credits purchase-link [OPTIONS] AMOUNT_USD
 * `--wait`: Block until the credits balance increases (checked every 10s, for up to 15 minutes). Exits with a non-zero code on timeout.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf billing credits purchase-link 50
