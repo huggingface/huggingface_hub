@@ -22,9 +22,18 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from huggingface_hub import HfApi
-from huggingface_hub._buckets import BucketFile, BucketInfo, FilterMatcher, SyncOperation, SyncPlan, _execute_plan
+from huggingface_hub._buckets import (
+    BucketFile,
+    BucketInfo,
+    FilterMatcher,
+    SyncOperation,
+    SyncPlan,
+    _execute_plan,
+    sync_bucket_internal,
+)
 from huggingface_hub._jobs_api import _derive_job_volume_name
 from huggingface_hub.errors import BucketBatchError, BucketNotFoundError, EntryNotFoundError, HfHubHTTPError
+from huggingface_hub.utils import are_progress_bars_disabled, disable_progress_bars, enable_progress_bars
 
 from .testing_constants import ENDPOINT_STAGING, ENTERPRISE_ORG, ENTERPRISE_TOKEN, OTHER_TOKEN, TOKEN, USER
 from .testing_utils import repo_name
@@ -731,3 +740,83 @@ def test_batch_bucket_files_raises_on_failed_operations(api: HfApi, bucket_write
         api.batch_bucket_files(bucket_write, copy=[bogus_copy, ("bucket", bucket_write, xet_hash, "copy2.txt")])
     assert [failure["path"] for failure in exc_info.value.failures] == ["bogus.txt"]
     assert {file.path for file in api.list_bucket_tree(bucket_write)} == {"file.txt", "copy.txt", "copy2.txt"}
+
+
+def _run_quiet_sync(tmp_path, *, use_apply: bool, side_effect=None) -> None:
+    plan = SyncPlan(
+        source=str(tmp_path),
+        dest="hf://buckets/user/bucket",
+        timestamp="2026-01-01T00:00:00+00:00",
+        operations=[SyncOperation(action="upload", path="file.txt", size=2)],
+    )
+    mock_api = MagicMock()
+    with (
+        patch("huggingface_hub._buckets._load_plan", return_value=plan),
+        patch("huggingface_hub._buckets._compute_sync_plan", return_value=plan),
+        patch("huggingface_hub._buckets._execute_plan", side_effect=side_effect),
+    ):
+        if use_apply:
+            sync_bucket_internal(apply=str(tmp_path / "plan.jsonl"), api=mock_api, quiet=True)
+        else:
+            sync_bucket_internal(str(tmp_path), "hf://buckets/user/bucket", api=mock_api, quiet=True)
+
+
+@pytest.mark.parametrize("use_apply", [False, True])
+def test_sync_bucket_quiet_preserves_disabled_progress_bars(tmp_path, use_apply: bool):
+    """sync_bucket(quiet=True) must not re-enable globally disabled progress bars."""
+    observed_during_exec: list[bool] = []
+
+    try:
+        disable_progress_bars()
+        assert are_progress_bars_disabled()
+
+        _run_quiet_sync(
+            tmp_path,
+            use_apply=use_apply,
+            side_effect=lambda *args, **kwargs: observed_during_exec.append(are_progress_bars_disabled()),
+        )
+
+        assert observed_during_exec == [True]
+        assert are_progress_bars_disabled() is True
+    finally:
+        enable_progress_bars()
+
+
+@pytest.mark.parametrize("use_apply", [False, True])
+@pytest.mark.parametrize("should_raise", [False, True])
+def test_sync_bucket_quiet_restores_enabled_progress_bars(tmp_path, use_apply: bool, should_raise: bool):
+    """sync_bucket(quiet=True) disables bars during execution and re-enables them if previously enabled."""
+    observed_during_exec: list[bool] = []
+
+    def fake_execute(*args, **kwargs):
+        observed_during_exec.append(are_progress_bars_disabled())
+        if should_raise:
+            raise RuntimeError("boom")
+
+    try:
+        enable_progress_bars()
+        assert not are_progress_bars_disabled()
+
+        if should_raise:
+            with pytest.raises(RuntimeError, match="boom"):
+                _run_quiet_sync(tmp_path, use_apply=use_apply, side_effect=fake_execute)
+        else:
+            _run_quiet_sync(tmp_path, use_apply=use_apply, side_effect=fake_execute)
+
+        assert observed_during_exec == [True]
+        assert are_progress_bars_disabled() is False
+    finally:
+        enable_progress_bars()
+
+
+@pytest.mark.parametrize("use_apply", [False, True])
+def test_sync_bucket_quiet_no_warning_when_env_disables_progress_bars(tmp_path, use_apply: bool):
+    """sync_bucket(quiet=True) must not warn when HF_HUB_DISABLE_PROGRESS_BARS=1."""
+    with (
+        patch("huggingface_hub.utils.tqdm.HF_HUB_DISABLE_PROGRESS_BARS", True),
+        warnings.catch_warnings(record=True) as recorded,
+    ):
+        warnings.simplefilter("always")
+        _run_quiet_sync(tmp_path, use_apply=use_apply)
+
+    assert not recorded
