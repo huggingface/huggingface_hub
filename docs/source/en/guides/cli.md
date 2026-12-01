@@ -2093,6 +2093,8 @@ Available `--flavor` options:
 
 (updated in 07/2025 from Hugging Face [suggested_hardware docs](https://huggingface.co/docs/hub/en/spaces-config-reference))
 
+Run `hf jobs hardware` to list the current flavors with their specs and price. When the Hub reports it, an `availability` column says whether a Job submitted now would get that hardware soon: `available`, `low_availability` or `not_available`.
+
 ## Volumes
 
 Mount a volume on the Job's disk using `-v` or `--volume`.

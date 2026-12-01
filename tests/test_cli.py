@@ -4138,23 +4138,27 @@ class TestJobsCommand:
                 **extra,
             )
 
-        with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
-            api_cls.return_value.list_jobs_hardware.return_value = [
-                hardware("cpu-basic", availability="available"),
-                hardware("t4-small", availability="low_availability"),
-                hardware("cpu-xl"),
-            ]
-            result = runner.invoke(app, ["jobs", "hardware", "--format", "json"])
-        assert result.exit_code == 0
-        assert [hw["availability"] for hw in json.loads(result.stdout)] == ["available", "low_availability", None]
+        def run(hardware_list: list[JobHardwareInfo], output_format: str) -> str:
+            with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
+                api_cls.return_value.list_jobs_hardware.return_value = hardware_list
+                result = runner.invoke(app, ["jobs", "hardware", "--format", output_format, "--no-truncate"])
+            assert result.exit_code == 0
+            return result.stdout
 
-        # A Hub that does not report availability: no column
-        with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
-            api_cls.return_value.list_jobs_hardware.return_value = [hardware("cpu-basic")]
-            result = runner.invoke(app, ["jobs", "hardware", "--format", "human"])
-        assert result.exit_code == 0
-        assert "cpu-basic" in result.stdout
-        assert "AVAILABILITY" not in result.stdout
+        mixed = [
+            hardware("cpu-basic", availability="available"),
+            hardware("t4-small", availability="low_availability"),
+            hardware("cpu-xl"),
+        ]
+        assert [hw["availability"] for hw in json.loads(run(mixed, "json"))] == ["available", "low_availability", None]
+        human = run(mixed, "human")
+        assert "AVAILABILITY" in human
+        assert "low_availability" in human
+
+        # A Hub that does not report availability: no column in the table, a null key in JSON
+        older = [hardware("cpu-basic")]
+        assert "AVAILABILITY" not in run(older, "human")
+        assert json.loads(run(older, "json"))[0]["availability"] is None
 
 
 class TestJobsWaitCommand:

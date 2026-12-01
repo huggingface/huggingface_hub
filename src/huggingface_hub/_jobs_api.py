@@ -519,9 +519,10 @@ class JobHardwareInfo:
             Cost in USD per unit, e.g. `0.000167`.
         unit_label (`str`):
             Cost unit period, e.g. `"minute"`.
-        availability (`str`, *optional*):
-            Whether a Job submitted now would get this hardware soon: `"available"`, `"low_availability"` or
-            `"not_available"`. `None` when the Hub does not report it.
+        availability (`str` or `None`):
+            Whether a Job submitted now would get this hardware soon, e.g. `"available"`, `"low_availability"` or
+            `"not_available"`. Other values may be added and are passed through as-is. `None` when the Hub does not
+            report it.
 
     Example:
 
