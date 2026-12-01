@@ -88,10 +88,7 @@ def credits_purchase_link(
         bool,
         Option(
             "--wait",
-            help=(
-                "Block until the credits balance increases (checked every 10s, for up to 15 minutes)."
-                " Exits with a non-zero code on timeout."
-            ),
+            help="Block until credits are purchased (polls every 10s for up to 15 minutes).",
         ),
     ] = False,
     token: TokenOpt = None,

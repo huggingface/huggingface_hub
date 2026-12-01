@@ -358,7 +358,7 @@ $ hf billing credits purchase-link [OPTIONS] AMOUNT_USD
 **Options**:
 
 * `--namespace TEXT`: The user or organization to use. Defaults to the authenticated user.
-* `--wait`: Block until the credits balance increases (checked every 10s, for up to 15 minutes). Exits with a non-zero code on timeout.
+* `--wait`: Block until credits are purchased (polls every 10s for up to 15 minutes).
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
