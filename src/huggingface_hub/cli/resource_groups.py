@@ -137,6 +137,7 @@ def info(resource_group_id: GroupIdArg, organization: OrgOpt, token: TokenOpt = 
     Requires being an admin of the group or of the organization.
     """
     out.dict(get_hf_api(token=token).get_resource_group(organization, resource_group_id))
+    _assign_hint(resource_group_id, organization)
 
 
 @resource_groups_cli.command(
@@ -193,6 +194,7 @@ def create(
         auto_join_scope=auto_join_scope.value if auto_join_scope is not None else None,
     )
     out.result("Resource group created", id=group.id, name=group.name, organization=organization)
+    _assign_hint(group.id, organization)
 
 
 @resource_groups_cli.command(
@@ -253,6 +255,13 @@ def delete(
     out.confirm(f"Delete resource group {resource_group_id} of '{organization}'?", yes=yes)
     get_hf_api(token=token).delete_resource_group(organization, resource_group_id)
     out.result("Resource group deleted", id=resource_group_id, organization=organization)
+
+
+def _assign_hint(resource_group_id: str, organization: str) -> None:
+    out.hint(
+        f"Run `hf resource-groups assign {resource_group_id} {organization}/my-model` to add an item to this group"
+        " (use `--type` for a dataset, Space, bucket, container, collection or blog post)."
+    )
 
 
 def _parse_users(values: list[str] | None) -> dict[str, ResourceGroupRole_T] | None:
