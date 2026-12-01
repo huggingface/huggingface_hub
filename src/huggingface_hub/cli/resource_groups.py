@@ -181,8 +181,6 @@ def create(
     token: TokenOpt = None,
 ) -> None:
     """Create a resource group in an organization."""
-    if auto_join_scope is not None and auto_join is None:
-        raise CLIError("--auto-join-scope requires --auto-join.")
     api = get_hf_api(token=token)
     group = api.create_resource_group(
         organization,
@@ -291,7 +289,5 @@ def _parse_spend_limits(
     for key in removed or []:
         if key not in _SPEND_LIMIT_KEYS:
             raise click.BadParameter(f"Invalid spend limit '{key}', expected one of {', '.join(_SPEND_LIMIT_KEYS)}.")
-        if key in limits:
-            raise click.BadParameter(f"Spend limit '{key}' is both set and removed.")
         limits[cast(ResourceGroupSpendLimit_T, key)] = None
     return limits

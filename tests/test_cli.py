@@ -1957,7 +1957,6 @@ class TestResourceGroupsCommand:
             (["gpu=10"], None, "Expected `key=cents`"),
             (["jobs=-1"], None, "Expected `key=cents`"),
             (None, ["gpu"], "Invalid spend limit 'gpu'"),
-            (["jobs=1"], ["jobs"], "both set and removed"),
         ]:
             with pytest.raises(click.BadParameter, match=match):
                 _parse_spend_limits(values, removed)
