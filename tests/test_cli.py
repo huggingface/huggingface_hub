@@ -4,7 +4,7 @@ import re
 import sys
 import warnings
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Generator, Optional
@@ -22,7 +22,7 @@ from huggingface_hub._space_api import Volume
 from huggingface_hub.cli import _skills, extensions, system
 from huggingface_hub.cli._cli_utils import RepoType, _get_huggingface_hub_update_command, parse_volumes
 from huggingface_hub.cli._output import OutputFormat, out
-from huggingface_hub.cli._uv_script_header import UvScriptHeader, parse_uv_script_header
+from huggingface_hub.cli._uv_script_header import UvScriptHeader, load_uv_script, parse_uv_script_header
 from huggingface_hub.cli.cache import CacheDeletionCounts
 from huggingface_hub.cli.download import download
 from huggingface_hub.cli.hf import app
@@ -43,7 +43,7 @@ from huggingface_hub.utils import (
 from huggingface_hub.utils._verification import FolderVerification
 
 from .conftest import RepoFactory
-from .testing_constants import DUMMY_MODEL_ID, TOKEN
+from .testing_constants import DUMMY_MODEL_ID, ENTERPRISE_ORG, ENTERPRISE_RESOURCE_GROUP_ID, ENTERPRISE_TOKEN, TOKEN
 from .testing_utils import repo_name
 
 
@@ -1913,6 +1913,34 @@ class TestRepoSettingsCommand:
         assert kwargs["gated"] == "manual"
 
 
+class TestResourceGroupsCommand:
+    def test_assign_unassign(self, runner: CliRunner, repo_factory: RepoFactory) -> None:
+        api = HfApi(token=ENTERPRISE_TOKEN)
+        repo_id = repo_factory("dataset", repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+
+        def current_group() -> str | None:
+            info = api.dataset_info(repo_id, expand=["resourceGroup"])
+            return info.resource_group["id"] if info.resource_group else None
+
+        with patch("huggingface_hub.cli.resource_groups.get_hf_api", return_value=api):
+            result = runner.invoke(
+                app,
+                ["resource-groups", "assign", ENTERPRISE_RESOURCE_GROUP_ID, repo_id, "--type", "dataset", "--json"],
+            )
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == {
+                "item": repo_id,
+                "type": "dataset",
+                "resource_group_id": ENTERPRISE_RESOURCE_GROUP_ID,
+            }
+            assert current_group() == ENTERPRISE_RESOURCE_GROUP_ID
+
+            result = runner.invoke(app, ["resource-groups", "unassign", repo_id, "--type", "dataset", "--json"])
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == {"item": repo_id, "type": "dataset", "resource_group_id": None}
+            assert current_group() is None
+
+
 class TestRepoListCommand:
     def test_repo_list(self, runner: CliRunner, repo_factory: RepoFactory) -> None:
         """Integration test: create repos, check `hf repos ls` with search + type filter."""
@@ -2331,6 +2359,32 @@ class TestPapersCommand:
             api = api_cls.return_value
             api.list_daily_papers.return_value = iter([])
             result = runner.invoke(app, ["papers", "ls", "--date", "2025-01-23"])
+
+        assert result.exit_code == 0, result.output
+        _, kwargs = api.list_daily_papers.call_args
+        assert kwargs["date"] == "2025-01-23"
+
+    @pytest.mark.parametrize(
+        "utc_now, local_tz",
+        [
+            # Tokyo, 07:30 on the 24th: still the 23rd in UTC, and the Hub rejects later dates
+            (datetime(2025, 1, 23, 22, 30, tzinfo=timezone.utc), timezone(timedelta(hours=9))),
+            # Los Angeles, 17:00 on the 23rd: already the 24th in UTC, the local date is kept
+            (datetime(2025, 1, 24, 1, 0, tzinfo=timezone.utc), timezone(timedelta(hours=-8))),
+        ],
+        ids=["ahead_of_utc", "behind_utc"],
+    )
+    def test_ls_with_date_today(self, runner: CliRunner, utc_now: datetime, local_tz: timezone) -> None:
+        with (
+            patch("huggingface_hub.cli.papers.get_hf_api") as api_cls,
+            patch("huggingface_hub.cli.papers.datetime") as mock_datetime,
+        ):
+            mock_datetime.timezone = timezone
+            mock_datetime.date.today.return_value = utc_now.astimezone(local_tz).date()
+            mock_datetime.datetime.now.side_effect = lambda tz=None: utc_now.astimezone(tz or local_tz)
+            api = api_cls.return_value
+            api.list_daily_papers.return_value = iter([])
+            result = runner.invoke(app, ["papers", "ls", "--date", "today"])
 
         assert result.exit_code == 0, result.output
         _, kwargs = api.list_daily_papers.call_args
@@ -3064,6 +3118,8 @@ class TestInferenceEndpointsCommands:
                         "accelerator": "gpu",
                         "engineType": "llamacpp",
                         "ggufFile": "QwQ-32B-Preview-Q8_0.gguf",
+                        "customLabel": "Low latency",
+                        "defaultInstance": "nvidia-l4-x1",
                     }
                 ],
             }
@@ -3081,6 +3137,9 @@ class TestInferenceEndpointsCommands:
         assert "bartowski/QwQ-32B-Preview-GGUF" in result.stdout
         assert "baked-orange-m863gx7d" in result.stdout
         assert "QwQ-32B-Preview-Q8_0.gguf" in result.stdout
+        # Label and default instance tell recipes of the same model apart.
+        assert "Low latency" in result.stdout
+        assert "nvidia-l4-x1" in result.stdout
 
 
 IMAGE_URL = "vllm/vllm-openai:v0.23.0"
@@ -4222,6 +4281,12 @@ print("hello")
         with pytest.raises(CLIError, match=re.escape(expected_error)):
             parse_uv_script_header(f"# /// script\n# [tool.hf-jobs]\n# {table}\n# ///")
 
+    def test_long_command_is_not_a_file(self) -> None:
+        """An argument too long to be a path is a command, not a crash (`Path.is_file` raises on Python < 3.14)."""
+        with load_uv_script("x" * 5000) as uv_script:
+            assert uv_script.script == "x" * 5000
+            assert uv_script.header is None
+
     def _write_script(self, tmp_path: Path, table: str) -> str:
         script_path = tmp_path / "script.py"
         script_path.write_text(f"# /// script\n# [tool.hf-jobs]\n{table}\n# ///\nprint('hello')")
@@ -5220,6 +5285,22 @@ class TestWebhooksCommand:
         api_cls.return_value.delete_webhook.assert_not_called()
 
 
+class TestSandboxCreateNetwork:
+    def test_network_none_is_case_insensitive_and_shown(self, runner: CliRunner) -> None:
+        result, sandbox_cls = TestSecretHygiene._create_sandbox(runner, "--network", "None", "--format", "human")
+        assert result.exit_code == 0, result.output
+        assert sandbox_cls.create.call_args.kwargs["network"] == "none"
+        assert "network: none" in result.stdout
+
+    def test_allowlist_is_shown(self, runner: CliRunner) -> None:
+        result, sandbox_cls = TestSecretHygiene._create_sandbox(
+            runner, "--network", "10.0.0.0/8, huggingface.co:443", "--format", "human"
+        )
+        assert result.exit_code == 0, result.output
+        assert sandbox_cls.create.call_args.kwargs["network"] == {"allow": ["10.0.0.0/8", "huggingface.co:443"]}
+        assert "network: 10.0.0.0/8,huggingface.co:443" in result.stdout
+
+
 class TestSecretHygiene:
     """Test the warnings that steer secret material out of argv (shared options in `_cli_utils.py`)."""
 
@@ -5514,6 +5595,7 @@ class TestSkillGeneration:
         assert md.startswith("---\nname: hf-cli")
         assert "## Commands" in md
         assert "## Common options" in md
+        assert "## Uploading agent session traces" in md
         assert "## Tips" in md
         assert "Use `hf <command> --help` for full options, descriptions, usage, and real-world examples" in md
 

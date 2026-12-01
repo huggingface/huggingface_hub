@@ -80,6 +80,18 @@ Some command examples:
 - `hf-mount start --hf-token $HF_TOKEN bucket myuser/my-bucket /tmp/data` — mount a bucket (read-write)
 - `hf-mount status` / `hf-mount stop /tmp/data` — list or unmount
 
+## Uploading agent session traces
+
+The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a dataset.
+
+Examples:
+- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`: upload a single session trace to a dataset
+- `hf upload myuser/agent-sessions <sessions-dir> . --type dataset --private`: upload a folder of session traces to a dataset
+
+Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
+
+How to pick between a dataset and a bucket? Choose a Storage Bucket for quick one-off sharing of a session trace or syncing sessions as you work, and a dataset for more structured publishing of multiple traces (for instance, to use them for model fine-tuning or RL post-training, or for statistical analysis)
+
 ## Tips
 
 - Use `hf <command> --help` for full options, descriptions, usage, and real-world examples

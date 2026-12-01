@@ -238,6 +238,18 @@ This command logs you out. In practice, it will delete all tokens stored on your
 
 This command will not log you out if you are logged in using the `HF_TOKEN` environment variable (see [reference](../package_reference/environment_variables#hftoken)). If that is the case, you must unset the environment variable in your machine configuration.
 
+## hf auth revoke
+
+If you come across a leaked token (in a repo, a log, a pasted snippet…), you can revoke it right away with `hf auth revoke`. Anyone holding the raw value of a token can revoke it: you don't need to be logged in, and the owner of the token gets an email. Your own token is never sent with this request.
+
+```bash
+>>> hf auth revoke hf_xxx hf_yyy
+✓ Revocation requested for 2 token(s)
+  count: 2
+```
+
+The Hub doesn't say whether a token existed: any valid token passed to the command is revoked. The same is available in Python with [`revoke_tokens`].
+
 ## hf download
 
 Use the `hf download` command to download files from the Hub directly. Internally, it uses the same [`hf_hub_download`] and [`snapshot_download`] helpers described in the [Download](./download) guide and prints the returned path to the terminal. In the examples below, we will walk through the most common use cases. For a full list of available options, you can run:
@@ -1556,6 +1568,24 @@ Use `hf repos branch` to create and delete branches for repositories on the Hub.
 > [!TIP]
 > All commands accept `--repo-type` (one of `model`, `dataset`, `space`) and `--token` if you need to authenticate explicitly. Use `--help` on any command to see all options.
 
+## hf resource-groups
+
+Resource groups let Enterprise organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
+### Assign an item to a resource group
+
+Use `hf resource-groups assign` to assign an item (a repo, a collection or a blog post) to a resource group, one item per call. The group ID is the last part of the group's URL in your organization settings (e.g. `https://huggingface.co/organizations/my-org/settings/resource-groups/66980ecfc1e12a49c8f0e42d`). An item belongs to at most one resource group: an item that is already in another group is moved to this one. Use `hf resource-groups unassign` to remove an item from its group.
+
+```bash
+>>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model
+>>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
+>>> hf resource-groups unassign my-org/my-data --type dataset
+```
+
+The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`). Each item is updated with its own API call and gets its own result line. If an item fails, the command still processes the others, then exits with code 1.
+
+Taking an item out of a group (unassigning or moving it) requires being an admin of that group or of the organization. Adding it requires the admin, write or contributor role in the target group. Fine-grained tokens need the "Write to resource groups" permission on the organization.
+
 ## hf cache
 
 Use `hf cache` to manage your local Hugging Face cache directory. The cache stores models, datasets, Spaces and kernels downloaded from the Hub.
@@ -2417,6 +2447,20 @@ There are two separate channels, with different storage properties:
 warns about it on stderr, including in quiet mode. Pooled sandboxes reject `--secrets` outright: a pool has no
 encrypted-secrets channel, and `hf sandbox create --pool <id> -s KEY=value` errors out with a pointer to
 `--env`.
+
+### Restrict network access
+
+Pass `--network none` to block all outbound connections from the sandbox, or a comma-separated allowlist to allow only some destinations. Entries can be IP ranges, IPs and hostnames, with an optional port. Mounted volumes keep working. It works for pooled sandboxes too.
+
+```bash
+# No internet access
+>>> hf sandbox create --network none
+
+# Only an internal network range and the Hub
+>>> hf sandbox create --network 10.0.0.0/8,huggingface.co:443
+```
+
+See [Sandboxes without internet access](./sandbox#sandboxes-without-internet-access) for details.
 
 ## hf webhooks
 

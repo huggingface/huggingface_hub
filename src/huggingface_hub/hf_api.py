@@ -156,6 +156,16 @@ R = TypeVar("R")  # Return type
 CollectionItemType_T = Literal["model", "dataset", "space", "paper", "collection", "bucket"]
 CollectionSort_T = Literal["lastModified", "trending", "upvotes"]
 RepoVisibility_T = Literal["public", "private", "protected"]
+ResourceGroupItemType_T = Literal["model", "dataset", "space", "bucket", "container", "collection", "blog"]
+_RESOURCE_GROUP_ITEM_PATHS: dict[str, str] = {
+    "model": "models",
+    "dataset": "datasets",
+    "space": "spaces",
+    "bucket": "buckets",
+    "container": "containers",
+    "collection": "collections",
+    "blog": "blog",
+}
 
 ExpandModelProperty_T = Literal[
     "author",
@@ -553,9 +563,9 @@ class RepoUrl(str):
     RepoUrl('https://hub-ci.huggingface.co/datasets/dummy_user/dummy_dataset', endpoint='https://hub-ci.huggingface.co', repo_type='dataset', repo_id='dummy_user/dummy_dataset')
 
     >>> RepoUrl('hf://datasets/my-user/my-dataset')
-    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='user/dataset')
+    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='my-user/my-dataset')
 
-    >>> HfApi.create_repo("dummy_model")
+    >>> HfApi().create_repo("dummy_model")
     RepoUrl('https://huggingface.co/Wauplin/dummy_model', endpoint='https://huggingface.co', repo_type='model', repo_id='Wauplin/dummy_model')
     ```
 
@@ -2498,8 +2508,8 @@ class HfApi:
         # List models from the KerasHub library
         >>> api.list_models(filter="keras-hub")
 
-        # List models served by Cohere
-        >>> api.list_models(inference_provider="cohere")
+        # List models served by fal
+        >>> api.list_models(inference_provider="fal-ai")
 
         # List models with "bert" in their name
         >>> api.list_models(search="bert")
@@ -2823,9 +2833,9 @@ class HfApi:
         Example:
             ```python
             >>> from huggingface_hub import list_dataset_parquet_files
-            >>> list_dataset_parquet_files("lhoestq/demo1")
+            >>> entries = list_dataset_parquet_files("lhoestq/demo1")
             >>> entries[0]
-            DatasetParquetEntry(config='default', split='train', url='https://huggingface.co/...', size=5038)
+            DatasetParquetEntry(config='default', split='test', url='https://huggingface.co/...', size=4415)
             ```
         """
 
@@ -3703,7 +3713,13 @@ class HfApi:
             ```
         """
 
-        from .file_download import REGEX_COMMIT_HASH, _cache_commit_hash_for_specific_revision, repo_folder_name
+        from .file_download import (
+            REGEX_COMMIT_HASH,
+            _cache_commit_hash_for_specific_revision,
+            _detach_tracebacks,
+            _validate_commit_hash,
+            repo_folder_name,
+        )
 
         if repo_type is None:
             repo_type = constants.REPO_TYPE_MODEL
@@ -3728,6 +3744,7 @@ class HfApi:
             try:
                 sha = self.repo_info(repo_id=repo_id, repo_type=repo_type, revision=revision, token=token).sha
                 assert sha is not None, "Repo info returned from server must have a revision sha."
+                _validate_commit_hash(sha)
                 try:  # best-effort caching, e.g. cache folder might be read-only
                     _cache_commit_hash_for_specific_revision(
                         storage_folder, revision or constants.DEFAULT_REVISION, sha
@@ -3745,6 +3762,9 @@ class HfApi:
                 if e.response.status_code < 500:
                     raise  # the Hub answered: repo/revision not found, missing permissions, ... => raise as is
                 error = e  # Hub is down => fallback on cache
+            # `error` outlives its `except` block => break the error -> traceback -> frame -> error cycle
+            if error is not None:
+                _detach_tracebacks(error)
 
         ref_path = Path(storage_folder) / "refs" / (revision or constants.DEFAULT_REVISION)
         if ref_path.is_file():
@@ -5005,6 +5025,100 @@ class HfApi:
         )
         hf_raise_for_status(r)
 
+    def assign_resource_group_item(
+        self,
+        resource_group_id: str,
+        item_id: str,
+        *,
+        item_type: ResourceGroupItemType_T = "model",
+        token: bool | str | None = None,
+    ) -> None:
+        """Assign an organization-owned item to a resource group.
+
+        An item belongs to at most one resource group: assigning an item that is already in a group moves it to this
+        one. Adding an item to a group requires the admin, write or contributor role in that group. Moving it out of
+        its current group requires being an admin of that group or of the organization. Fine-grained tokens need the
+        "Write to resource groups" permission on the organization.
+
+        To learn more about resource groups, see https://huggingface.co/docs/hub/en/security-resource-groups.
+
+        Args:
+            resource_group_id (`str`):
+                ID of the resource group, as a 24-character hexadecimal string.
+            item_id (`str`):
+                ID of the item: a repo ID (`"my-org/my-model"`), a collection slug
+                (`"my-org/my-collection-64f9a55bb3115b4f513ec026"`) or a blog post ID (`"my-org/my-post"`).
+            item_type (`str`, *optional*):
+                Type of the item. One of `"model"` (default), `"dataset"`, `"space"`, `"bucket"`, `"container"`,
+                `"collection"` or `"blog"`.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Example:
+
+        ```py
+        >>> from huggingface_hub import assign_resource_group_item
+        >>> assign_resource_group_item("66980ecfc1e12a49c8f0e42d", "my-org/my-model")
+        >>> assign_resource_group_item("66980ecfc1e12a49c8f0e42d", "my-org/my-data", item_type="dataset")
+        ```
+        """
+        self._update_resource_group_item(item_id, resource_group_id, item_type=item_type, token=token)
+
+    def unassign_resource_group_item(
+        self,
+        item_id: str,
+        *,
+        item_type: ResourceGroupItemType_T = "model",
+        token: bool | str | None = None,
+    ) -> None:
+        """Remove an organization-owned item from its resource group.
+
+        An item belongs to at most one resource group, so no group is needed. Requires being an admin of the item's
+        group or of the organization. Fails if the item is not in a resource group.
+
+        Args:
+            item_id (`str`):
+                ID of the item: a repo ID (`"my-org/my-model"`), a collection slug
+                (`"my-org/my-collection-64f9a55bb3115b4f513ec026"`) or a blog post ID (`"my-org/my-post"`).
+            item_type (`str`, *optional*):
+                Type of the item. One of `"model"` (default), `"dataset"`, `"space"`, `"bucket"`, `"container"`,
+                `"collection"` or `"blog"`.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Example:
+
+        ```py
+        >>> from huggingface_hub import unassign_resource_group_item
+        >>> unassign_resource_group_item("my-org/my-model")
+        ```
+        """
+        self._update_resource_group_item(item_id, None, item_type=item_type, token=token)
+
+    def _update_resource_group_item(
+        self,
+        item_id: str,
+        resource_group_id: str | None,
+        *,
+        item_type: ResourceGroupItemType_T,
+        token: bool | str | None,
+    ) -> None:
+        if item_type not in _RESOURCE_GROUP_ITEM_PATHS:
+            raise ValueError(f"Invalid item type, must be one of {list(_RESOURCE_GROUP_ITEM_PATHS)}")
+        path = _RESOURCE_GROUP_ITEM_PATHS[item_type]
+        r = get_session().post(
+            f"{self.endpoint}/api/{path}/{item_id}/resource-group",
+            headers=self._build_hf_headers(token=token),
+            json={"resourceGroupId": resource_group_id},
+        )
+        hf_raise_for_status(r)
+
     def move_repo(
         self,
         from_id: str,
@@ -6019,7 +6133,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     ignore_patterns="**/logs/*.txt",
         ... )
@@ -6030,7 +6144,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     delete_patterns="**/logs/*.txt",
         ... )
@@ -6040,7 +6154,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     create_pr=True,
         ... )
@@ -14049,7 +14163,7 @@ class HfApi:
             for remote_name, local_path in remote_to_local_file_names.items()
         ]
         self.batch_bucket_files(bucket_id=bucket_id, add=add_ops, token=token)
-        print(f"Your script and Job artifacts will be saved in this bucket: {bucket_url.url}")
+        logger.info(f"Your script and Job artifacts will be saved in this bucket: {bucket_url.url}")
 
         volume = Volume(
             type="bucket",
@@ -15752,6 +15866,8 @@ create_commit = api.create_commit
 create_repo = api.create_repo
 delete_repo = api.delete_repo
 update_repo_settings = api.update_repo_settings
+assign_resource_group_item = api.assign_resource_group_item
+unassign_resource_group_item = api.unassign_resource_group_item
 move_repo = api.move_repo
 upload_file = api.upload_file
 upload_folder = api.upload_folder

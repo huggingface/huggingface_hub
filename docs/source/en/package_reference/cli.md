@@ -42,6 +42,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 * `models`: Interact with models on the Hub.
 * `papers`: Interact with papers on the Hub.
 * `repos`: Manage repos on the Hub.
+* `resource-groups`: Manage resource groups of an organization on the Hub.
 * `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs.
 * `skills`: Manage skills for AI assistants.
 * `spaces`: Interact with spaces on the Hub.
@@ -79,6 +80,7 @@ $ hf auth [OPTIONS] COMMAND [ARGS]...
 * `list`: List all stored access tokens. [alias: ls]
 * `login`: Login from your browser, or using a token from huggingface.co/settings/tokens.
 * `logout`: Logout from a specific token.
+* `revoke`: Revoke access tokens, e.g. leaked ones.
 * `switch`: Switch between access tokens.
 * `token`: Print the current access token to stdout.
 * `whoami`: Find out which huggingface.co account you are logged in as.
@@ -157,6 +159,35 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf auth logout
   $ hf auth logout --token-name my-token
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf auth revoke`
+
+Revoke access tokens, e.g. leaked ones. No authentication needed: the owner of each token is notified by email.
+
+**Usage**:
+
+```console
+$ hf auth revoke [OPTIONS] TOKENS...
+```
+
+**Arguments**:
+
+* `TOKENS...`: The token(s) to revoke.  [required]
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf auth revoke hf_xxx
+  $ hf auth revoke hf_xxx hf_yyy
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -3626,7 +3657,7 @@ $ hf models list [OPTIONS] [REPO_ID]
 * `--gated / --no-gated`: Filter by gated status. '--gated' for gated only, '--no-gated' for non-gated only.
 * `--apps TEXT`: Filter by app(s) that can run the model, e.g. 'ollama' or 'vllm'.
 * `--num-parameters TEXT`: Filter by parameter count, e.g. 'min:6B,max:128B'.
-* `--inference-provider [baseten|cerebras|cohere|deepinfra|fal-ai|featherless-ai|fireworks-ai|groq|hf-inference|novita|nscale|openai|ovhcloud|publicai|replicate|scaleway|together|wavespeed|zai-org]`: Filter by inference provider(s) serving the model, e.g. 'fireworks-ai'.
+* `--inference-provider [deepinfra|fal-ai|hf-inference|openai|replicate|wavespeed]`: Filter by inference provider(s) serving the model, e.g. 'fal-ai'.
 * `--warm`: Only list models currently served by at least one inference provider.
 * `--sort [created_at|downloads|last_modified|likes|trending_score]`: Sort results.
 * `--limit INTEGER`: Limit the number of results.  [default: 30]
@@ -3647,7 +3678,7 @@ Examples
   $ hf models ls --num-parameters min:6B,max:128B --sort likes
   $ hf models ls --no-gated --author google
   $ hf models ls --apps llama.cpp --apps vllm
-  $ hf models ls --inference-provider fireworks-ai --sort downloads
+  $ hf models ls --inference-provider fal-ai --sort downloads
   $ hf models ls --warm --search llama
   $ hf models ls meta-llama/Llama-3.2-1B-Instruct
   $ hf models ls meta-llama/Llama-3.2-1B-Instruct -R
@@ -4339,6 +4370,89 @@ Learn more
   Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
 
 
+## `hf resource-groups`
+
+Manage resource groups of an organization on the Hub.
+
+**Usage**:
+
+```console
+$ hf resource-groups [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `assign`: Assign an item to a resource group.
+* `unassign`: Remove an item from its resource group.
+
+### `hf resource-groups assign`
+
+Assign an item to a resource group. An item already in another group is moved to this one.
+
+**Usage**:
+
+```console
+$ hf resource-groups assign [OPTIONS] RESOURCE_GROUP_ID ITEM
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+* `ITEM`: The item to update: a repo ID (e.g. `my-org/my-model`), a collection slug or a blog ID (`my-org/my-post`).  [required]
+
+**Options**:
+
+* `--type [model|dataset|space|bucket|container|collection|blog]`: The type of the item.  [default: model]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model
+  $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
+  $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-collection-64f9a55bb3115b4f513ec026 --type collection
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups unassign`
+
+Remove an item from its resource group. An item belongs to at most one group, so no group is needed.
+
+**Usage**:
+
+```console
+$ hf resource-groups unassign [OPTIONS] ITEM
+```
+
+**Arguments**:
+
+* `ITEM`: The item to update: a repo ID (e.g. `my-org/my-model`), a collection slug or a blog ID (`my-org/my-post`).  [required]
+
+**Options**:
+
+* `--type [model|dataset|space|bucket|container|collection|blog]`: The type of the item.  [default: model]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups unassign my-org/my-model
+  $ hf resource-groups unassign my-org/my-data --type dataset
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
 ## `hf sandbox`
 
 Run and manage experimental sandboxes on Hugging Face Jobs.
@@ -4427,6 +4541,7 @@ $ hf sandbox create [OPTIONS] [IMAGE]
 * `-v, --volume TEXT`: Mount one or more volumes. Format: hf://[TYPE/]SOURCE:/MOUNT_PATH[:ro]. TYPE is one of: models, datasets, spaces, buckets. TYPE defaults to models if omitted. models, datasets and spaces are always mounted read-only. buckets are read+write by default. E.g. -v hf://org/m:/data or -v hf://datasets/org/ds:/data or -v hf://buckets/org/b:/mnt:ro
 * `--namespace TEXT`: The namespace where the job will be running. Defaults to the current user's namespace.
 * `--forward-hf-token`: Inject your HF token as HF_TOKEN in the sandbox.
+* `--network TEXT`: Restrict outbound access: 'none' (no network), or a comma-separated allowlist of IP ranges, IPs and hostnames with optional ports (e.g. '10.0.0.0/8,203.0.113.10:443,huggingface.co'). Only TCP is allowed.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -4437,6 +4552,8 @@ Examples
   $ hf sandbox create ubuntu:24.04
   $ hf sandbox create --flavor a10g-small
   $ hf sandbox create --label controller-run=run-42
+  $ hf sandbox create --network none
+  $ hf sandbox create --network 10.0.0.0/8,huggingface.co
   $ hf sandbox create --pool pool-ab12cd34ef56 --env LOG_LEVEL=debug
 
 Learn more

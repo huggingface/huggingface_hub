@@ -39,6 +39,7 @@ from ..errors import (
     BadRequestError,
     BucketNotFoundError,
     DisabledRepoError,
+    EgressLimitError,
     GatedRepoError,
     HfHubHTTPError,
     JobNotFoundError,
@@ -502,6 +503,7 @@ def _http_backoff_base(
         # Fetched on each attempt: a previous attempt may have closed the shared client (see `close_session` below),
         # and closed `httpx2.Client` objects cannot be reused.
         client = get_session()
+        response_yielded = False
         try:
             # If `data` is used and is a file object (or any IO), set back cursor to
             # initial position.
@@ -539,15 +541,19 @@ def _http_backoff_base(
             if stream:
                 with client.stream(method=method, url=url, **kwargs) as response:
                     if not _should_retry(response):
+                        response_yielded = True
                         yield response
                         return
             else:
                 response = client.request(method=method, url=url, **kwargs)
                 if not _should_retry(response):
+                    response_yielded = True
                     yield response
                     return
 
         except retry_on_exceptions as err:
+            if response_yielded:
+                raise
             logger.warning(f"'{err}' thrown while requesting {method} {url}")
 
             if isinstance(err, httpx2.ConnectError):
@@ -851,6 +857,8 @@ def hf_raise_for_status(response: httpx2.Response, endpoint_name: str | None = N
     >     - [`~utils.EntryNotFoundError`]
     >         If the repository exists but the entry (e.g. the requested file) couldn't be
     >         find.
+    >     - [`~utils.EgressLimitError`]
+    >         If the account reached its egress (download) allowance.
     >     - [`~utils.BadRequestError`]
     >         If request failed with a HTTP 400 BadRequest error.
     >     - [`~utils.HfHubHTTPError`]
@@ -890,6 +898,12 @@ def hf_raise_for_status(response: httpx2.Response, endpoint_name: str | None = N
                 f"{response.status_code} Client Error." + "\n\n" + f"Cannot access gated repo for url {response.url}."
             )
             raise _format(GatedRepoError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+
+        elif error_code == "EgressLimitReached":
+            message = (
+                f"{response.status_code} Client Error." + "\n\n" + f"Egress limit reached for url: {response.url}."
+            )
+            raise _format(EgressLimitError, message, response) from e
 
         elif error_message == "Access to this resource is disabled.":
             message = (
