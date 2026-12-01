@@ -105,14 +105,11 @@ def credits_purchase_link(
     # Read the balance before creating the link so that a fast purchase isn't missed.
     initial_balance = api.get_credits(namespace=namespace).balance_usd if wait else 0.0
     link = api.create_credits_purchase_link(amount_usd, namespace=namespace)
-    out.result("Purchase link created. Nothing was charged and the link was also sent by email.", url=link.url)
+    out.result("Open this link in a browser to confirm the purchase. Nothing is charged until then.", url=link.url)
 
     namespace_opt = f" --namespace {namespace}" if namespace else ""
     if not wait:
-        out.hint(
-            "Open the link in a browser to confirm the purchase."
-            f" Run `hf billing credits info{namespace_opt}` to check the balance once confirmed."
-        )
+        out.hint(f"Run `hf billing credits info{namespace_opt}` to check the balance once confirmed.")
         return
 
     # Any increase means credits were added (usage only lowers the balance): this also catches credits added
