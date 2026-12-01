@@ -1201,6 +1201,7 @@ def jobs_hardware() -> None:
                 "accelerator": accelerator_info,
                 "cost/min": cost_min,
                 "cost/hour": cost_hour,
+                "availability": hw.availability,
             }
         )
     out.table(items)

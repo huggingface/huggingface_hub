@@ -17,7 +17,7 @@ from click.testing import CliRunner, Result
 
 from huggingface_hub import HfApi, InferenceCatalogModel, InferenceEndpointHardware, constants
 from huggingface_hub._dataset_viewer import DatasetParquetEntry
-from huggingface_hub._jobs_api import JobInfo, JobOwner, _create_job_spec, _derive_job_volume_name
+from huggingface_hub._jobs_api import JobHardwareInfo, JobInfo, JobOwner, _create_job_spec, _derive_job_volume_name
 from huggingface_hub._space_api import Volume
 from huggingface_hub.cli import _skills, extensions, system
 from huggingface_hub.cli._cli_utils import RepoType, _get_huggingface_hub_update_command, parse_volumes
@@ -4122,6 +4122,39 @@ class TestJobsCommand:
         assert len(rows) == num_gpus
         assert all(len(row) == len(headers) for row in rows)
         assert [row[headers.index("GPU UTIL %")] for row in rows] == [f"{10 * (i + 1)}%" for i in range(num_gpus)]
+
+    def test_hardware_availability(self, runner: CliRunner) -> None:
+        def hardware(name: str, **extra: str) -> JobHardwareInfo:
+            return JobHardwareInfo(
+                name=name,
+                prettyName=name,
+                cpu="2 vCPU",
+                ram="16 GB",
+                ephemeralStorage="50 GB",
+                accelerator=None,
+                unitCostMicroUSD=167,
+                unitCostUSD=0.000167,
+                unitLabel="minute",
+                **extra,
+            )
+
+        with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
+            api_cls.return_value.list_jobs_hardware.return_value = [
+                hardware("cpu-basic", availability="available"),
+                hardware("t4-small", availability="low_availability"),
+                hardware("cpu-xl"),
+            ]
+            result = runner.invoke(app, ["jobs", "hardware", "--format", "json"])
+        assert result.exit_code == 0
+        assert [hw["availability"] for hw in json.loads(result.stdout)] == ["available", "low_availability", None]
+
+        # A Hub that does not report availability: no column
+        with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
+            api_cls.return_value.list_jobs_hardware.return_value = [hardware("cpu-basic")]
+            result = runner.invoke(app, ["jobs", "hardware", "--format", "human"])
+        assert result.exit_code == 0
+        assert "cpu-basic" in result.stdout
+        assert "AVAILABILITY" not in result.stdout
 
 
 class TestJobsWaitCommand:

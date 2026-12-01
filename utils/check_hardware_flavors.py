@@ -178,14 +178,15 @@ def _build_hardware_table() -> str:
         print(f"Error running `hf jobs hardware`:\n{result.stderr}")
         sys.exit(1)
     items: list[dict[str, str]] = json.loads(result.stdout)
-    headers = list(items[0].keys())
+    # Live state: in the guide it would be stale and churn the table every day
+    headers = [k for k in items[0] if k != "availability"]
     lines = [
         HARDWARE_TABLE_START,
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join("---" for _ in headers) + " |",
     ]
     for item in items:
-        row = [f"`{v}`" if k == "name" else (v or "-") for k, v in item.items()]
+        row = [f"`{item[k]}`" if k == "name" else (item[k] or "-") for k in headers]
         lines.append("| " + " | ".join(row) + " |")
     lines.append(HARDWARE_TABLE_END)
     return "\n".join(lines)
