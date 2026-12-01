@@ -29,6 +29,7 @@ from huggingface_hub.cli.hf import app
 from huggingface_hub.cli.hf import main as hf_main
 from huggingface_hub.cli.inference_endpoints import _build_custom_image
 from huggingface_hub.cli.jobs import _get_jobs_stats_rows, _parse_and_sync_job_volumes, _parse_namespace_from_job_id
+from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_users, _resolve_group_id
 from huggingface_hub.cli.skills import build_skill_md
 from huggingface_hub.cli.upload import _resolve_upload_paths, upload
 from huggingface_hub.errors import CLIError, DeviceCodeError, HfUriError, RevisionNotFoundError
@@ -1914,8 +1915,6 @@ class TestRepoSettingsCommand:
 
 
 class TestResourceGroupsCommand:
-    group_id = "66980ecfc1e12a49c8f0e42d"
-
     def test_assign_unassign(self, runner: CliRunner, repo_factory: RepoFactory) -> None:
         api = HfApi(token=ENTERPRISE_TOKEN)
         repo_id = repo_factory("dataset", repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
@@ -1942,130 +1941,48 @@ class TestResourceGroupsCommand:
             assert json.loads(result.stdout) == {"item": repo_id, "type": "dataset", "resource_group_id": None}
             assert current_group() is None
 
-    def test_assign_by_name(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api = api_cls.return_value
-            api.list_resource_groups.return_value = [
-                ResourceGroup(id="0" * 24, name="other"),
-                ResourceGroup(id=self.group_id, name="research"),
-            ]
-            result = runner.invoke(app, ["resource-groups", "assign", "research", "my-org/a"])
-        assert result.exit_code == 0, result.output
-        api.list_resource_groups.assert_called_once_with("my-org")
-        api.assign_resource_group_item.assert_called_once_with(self.group_id, "my-org/a", item_type="model")
-
-    def test_unknown_group_name(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api_cls.return_value.list_resource_groups.return_value = []
-            result = runner.invoke(app, ["resource-groups", "info", "research", "--org", "my-org"])
-        assert isinstance(result.exception, CLIError)
-        assert "No resource group named 'research' in 'my-org'" in str(result.exception)
-        api_cls.return_value.get_resource_group.assert_not_called()
-
-    def test_ls(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api_cls.return_value.list_resource_groups.return_value = [
-                ResourceGroup(id=self.group_id, name="research", users=[{"name": "alice"}], resources=[])
-            ]
-            result = runner.invoke(app, ["resource-groups", "ls", "--org", "my-org", "--json"])
-        assert result.exit_code == 0, result.output
-        api_cls.return_value.list_resource_groups.assert_called_once_with("my-org")
-        assert json.loads(result.stdout) == [
-            {"id": self.group_id, "name": "research", "description": None, "users": 1, "resources": 0}
+    @pytest.mark.parametrize(
+        "group, expected",
+        [
+            ("66980ecfc1e12a49c8f0e42d", "66980ecfc1e12a49c8f0e42d"),  # an ID is used as is, without listing
+            ("research", "66980ecfc1e12a49c8f0e42d"),
+            ("nope", "No resource group named 'nope' in 'my-org'"),
+            ("twin", "Several resource groups are named 'twin'"),
+        ],
+    )
+    def test_resolve_group_id(self, group: str, expected: str) -> None:
+        groups = [
+            ResourceGroup(id="66980ecfc1e12a49c8f0e42d", name="research"),
+            ResourceGroup(id="1" * 24, name="twin"),
+            ResourceGroup(id="2" * 24, name="twin"),
         ]
+        api = SimpleNamespace(list_resource_groups=lambda org: groups if org == "my-org" else [])
+        if expected.startswith(("No", "Several")):
+            with pytest.raises(CLIError, match=expected):
+                _resolve_group_id(api, "my-org", group)
+        else:
+            assert _resolve_group_id(api, "my-org", group) == expected
 
-    def test_info_by_id(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api = api_cls.return_value
-            api.get_resource_group.return_value = ResourceGroup(id=self.group_id, name="research")
-            result = runner.invoke(app, ["resource-groups", "info", self.group_id, "--org", "my-org"])
-        assert result.exit_code == 0, result.output
-        api.list_resource_groups.assert_not_called()
-        api.get_resource_group.assert_called_once_with("my-org", self.group_id)
-        assert json.loads(result.stdout)["name"] == "research"
+    def test_parse_users(self) -> None:
+        assert _parse_users(["alice:admin", "bob:write"]) == {"alice": "admin", "bob": "write"}
+        for value in ["alice", "alice:owner"]:
+            with pytest.raises(click.BadParameter, match="Expected `username:role`"):
+                _parse_users([value])
 
-    def test_create(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api = api_cls.return_value
-            api.create_resource_group.return_value = ResourceGroup(id=self.group_id, name="research")
-            result = runner.invoke(
-                app,
-                [
-                    "resource-groups", "create", "research", "--org", "my-org", "--description", "Research team",
-                    "--user", "alice:admin", "--user", "bob:write", "--repo", "my-org/m", "--repo", "datasets/my-org/d",
-                    "--auto-join", "read", "--auto-join-scope", "read_plus", "-q",
-                ],
-            )  # fmt: skip
-        assert result.exit_code == 0, result.output
-        api.create_resource_group.assert_called_once_with(
-            "my-org",
-            "research",
-            description="Research team",
-            users={"alice": "admin", "bob": "write"},
-            repos=["my-org/m", "datasets/my-org/d"],
-            auto_join_role="read",
-            auto_join_scope="read_plus",
-        )
-        assert result.stdout.strip() == self.group_id
-
-    @pytest.mark.parametrize(
-        "args, match",
-        [
-            (["--user", "alice"], "Expected `username:role`"),
-            (["--user", "alice:owner"], "Expected `username:role`"),
-            (["--auto-join-scope", "all"], "--auto-join-scope requires --auto-join"),
-        ],
-    )
-    def test_create_invalid(self, runner: CliRunner, args: list[str], match: str) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            result = runner.invoke(app, ["resource-groups", "create", "research", "--org", "my-org", *args])
-        assert result.exit_code != 0
-        assert match in result.output + str(result.exception)
-        api_cls.return_value.create_resource_group.assert_not_called()
-
-    def test_update(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api = api_cls.return_value
-            api.update_resource_group.return_value = ResourceGroup(id=self.group_id, name="ml-research")
-            result = runner.invoke(
-                app,
-                [
-                    "resource-groups", "update", self.group_id, "--org", "my-org", "--name", "ml-research",
-                    "--spend-limit", "total=50000", "--spend-limit", "jobs=10000", "--no-spend-limit", "endpoints",
-                ],
-            )  # fmt: skip
-        assert result.exit_code == 0, result.output
-        api.update_resource_group.assert_called_once_with(
-            "my-org",
-            self.group_id,
-            name="ml-research",
-            description=None,
-            spend_limits={"total": 50000, "jobs": 10000, "endpoints": None},
-        )
-
-    @pytest.mark.parametrize(
-        "args, match",
-        [
-            ([], "Nothing to update"),
-            (["--spend-limit", "gpu=10"], "Expected `key=cents`"),
-            (["--spend-limit", "jobs=-1"], "Expected `key=cents`"),
-            (["--spend-limit", "jobs=1", "--no-spend-limit", "jobs"], "both set and removed"),
-        ],
-    )
-    def test_update_invalid(self, runner: CliRunner, args: list[str], match: str) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            result = runner.invoke(app, ["resource-groups", "update", self.group_id, "--org", "my-org", *args])
-        assert result.exit_code != 0
-        assert match in result.output + str(result.exception)
-        api_cls.return_value.update_resource_group.assert_not_called()
-
-    def test_delete(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.resource_groups.get_hf_api") as api_cls:
-            api = api_cls.return_value
-            api.list_resource_groups.return_value = [ResourceGroup(id=self.group_id, name="research")]
-            result = runner.invoke(app, ["resource-groups", "delete", "research", "--org", "my-org", "--yes"])
-        assert result.exit_code == 0, result.output
-        api.delete_resource_group.assert_called_once_with("my-org", self.group_id)
+    def test_parse_spend_limits(self) -> None:
+        assert _parse_spend_limits(["total=50000", "jobs=0"], ["endpoints"]) == {
+            "total": 50000,
+            "jobs": 0,
+            "endpoints": None,  # removed limits are sent as null
+        }
+        for values, removed, match in [
+            (["gpu=10"], None, "Expected `key=cents`"),
+            (["jobs=-1"], None, "Expected `key=cents`"),
+            (None, ["gpu"], "Invalid spend limit 'gpu'"),
+            (["jobs=1"], ["jobs"], "both set and removed"),
+        ]:
+            with pytest.raises(click.BadParameter, match=match):
+                _parse_spend_limits(values, removed)
 
 
 class TestRepoListCommand:

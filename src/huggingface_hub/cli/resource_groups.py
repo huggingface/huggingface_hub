@@ -58,7 +58,9 @@ ItemTypeOpt = Annotated[ResourceGroupItemType, Option("--type", help="The type o
 GroupArg = Annotated[str, Argument(help="Name or 24-character hexadecimal ID of the resource group.")]
 OrgOpt = Annotated[str, Option("--org", help="Name of the organization.")]
 
-resource_groups_cli = typer_factory(help="Manage resource groups of an organization on the Hub.")
+resource_groups_cli = typer_factory(
+    help="Manage resource groups of an organization on the Hub (paid feature: Team & Enterprise plans)."
+)
 
 
 @resource_groups_cli.command(

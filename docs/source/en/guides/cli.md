@@ -1570,7 +1570,10 @@ Use `hf repos branch` to create and delete branches for repositories on the Hub.
 
 ## hf resource-groups
 
-Resource groups let Enterprise organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+Resource groups let organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
+> [!WARNING]
+> Resource groups are a paid feature, available to organizations on the [Team & Enterprise plans](https://huggingface.co/enterprise).
 
 ### Assign an item to a resource group
 
@@ -1582,7 +1585,7 @@ Use `hf resource-groups assign` to assign an item (a repo, a collection or a blo
 >>> hf resource-groups unassign my-org/my-data --type dataset
 ```
 
-The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`). Each item is updated with its own API call and gets its own result line. If an item fails, the command still processes the others, then exits with code 1.
+The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`).
 
 Taking an item out of a group (unassigning or moving it) requires being an admin of that group or of the organization. Adding it requires the admin, write or contributor role in the target group. Fine-grained tokens need the "Write to resource groups" permission on the organization.
 

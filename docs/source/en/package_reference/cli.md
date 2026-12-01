@@ -41,7 +41,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 * `models`: Interact with models on the Hub.
 * `papers`: Interact with papers on the Hub.
 * `repos`: Manage repos on the Hub.
-* `resource-groups`: Manage resource groups of an organization on the Hub.
+* `resource-groups`: Manage resource groups of an organization on the Hub (paid feature: Team & Enterprise plans).
 * `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs.
 * `skills`: Manage skills for AI assistants.
 * `spaces`: Interact with spaces on the Hub.
@@ -4268,7 +4268,7 @@ Learn more
 
 ## `hf resource-groups`
 
-Manage resource groups of an organization on the Hub.
+Manage resource groups of an organization on the Hub (paid feature: Team & Enterprise plans).
 
 **Usage**:
 
