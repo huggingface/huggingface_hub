@@ -180,7 +180,7 @@ def auth_whoami(
         ),
     ] = False,
 ) -> None:
-    """Find out which huggingface.co account you are logged in as. Use `--raw` to see the token's permissions."""
+    """Find out which huggingface.co account you are logged in as. Use `--raw` to see the raw whoami response including token's permissions."""
 
     token = get_token()
     if token is None:
