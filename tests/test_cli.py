@@ -316,6 +316,35 @@ class TestCacheCommand:
         hf_cache_info.delete_revisions.assert_called_once_with(revision.commit_hash)
         strategy.execute.assert_not_called()
 
+    @pytest.mark.skipif(os.name == "nt", reason="Permissions are handled differently on Windows.")
+    def test_rm_permission_error_fails_nonzero(self, runner: CliRunner, tmp_path: Path) -> None:
+        repo_dir = tmp_path / "models--user--readonly-model"
+        blobs_dir = repo_dir / "blobs"
+        refs_dir = repo_dir / "refs"
+        snapshot_dir = repo_dir / "snapshots" / ("a" * 40)
+        blobs_dir.mkdir(parents=True)
+        refs_dir.mkdir(parents=True)
+        snapshot_dir.mkdir(parents=True)
+        blob = blobs_dir / "deadbeef"
+        blob.write_bytes(b"hello")
+        (refs_dir / "main").write_text("a" * 40)
+        (snapshot_dir / "config.json").symlink_to(blob)
+
+        # Make repo_dir and blobs_dir read-only so deletion fails with PermissionError
+        blobs_dir.chmod(0o555)
+        repo_dir.chmod(0o555)
+        try:
+            result = runner.invoke(
+                app,
+                ["cache", "rm", "model/user/readonly-model", "--cache-dir", str(tmp_path), "--yes"],
+            )
+            assert result.exit_code != 0
+            assert "Deleted" not in result.output
+            assert repo_dir.exists()
+        finally:
+            repo_dir.chmod(0o755)
+            blobs_dir.chmod(0o755)
+
     def test_prune_dry_run(self, runner: CliRunner) -> None:
         referenced = _make_revision("e" * 40, refs={"main"})
         detached = _make_revision("f" * 40, refs=set())

@@ -589,6 +589,23 @@ def ls(
         )
 
 
+def _execute_delete_strategy(strategy) -> None:
+    """Execute a deletion strategy and raise CLIError if any target paths remain."""
+    try:
+        strategy.execute()
+    except OSError as exc:
+        raise CLIError(f"Failed to delete cached files: {exc}") from exc
+
+    remaining = []
+    for attr in ("files", "repos", "snapshots", "refs", "blobs"):
+        paths = getattr(strategy, attr, None)
+        if isinstance(paths, (frozenset, set, list, tuple)):
+            remaining.extend(path for path in paths if path.exists())
+    if remaining:
+        details = "\n".join(f"  - {path}" for path in sorted(set(remaining)))
+        raise CLIError(f"Failed to delete some cached files (check permissions):\n{details}")
+
+
 @cache_cli.command(
     examples=[
         "hf cache rm model/gpt2",
@@ -653,7 +670,7 @@ def rm(
             )
             return
         out.confirm("Proceed with deletion?", yes=yes)
-        strategy.execute()
+        _execute_delete_strategy(strategy)
         out.result(
             f"Deleted {len(resolution.files)} file(s); freed {strategy.expected_freed_size_str}.",
             files_deleted=len(resolution.files),
@@ -692,7 +709,7 @@ def rm(
 
     out.confirm("Proceed with deletion?", yes=yes)
 
-    strategy.execute()
+    _execute_delete_strategy(strategy)
     counts = summarize_deletions(resolution.selected)
     out.result(
         f"Deleted {counts.repo_count} repo(s) and {counts.total_revision_count} revision(s);"
