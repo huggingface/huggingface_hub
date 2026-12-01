@@ -141,7 +141,7 @@ def test_xet_session_holder_fork_safety_unit():
 
     holder = XetSessionHolder()
 
-    with patch("hf_xet.XetSession", side_effect=sessions):
+    with patch("hf_xet.XetConfig"), patch("hf_xet.XetSession", side_effect=sessions):
         # Create session in the parent.
         parent_session = holder.get()
         assert parent_session is mock_parent
@@ -179,7 +179,7 @@ def test_xet_session_holder_fork_safety_unit():
 def _worker_get_session_pid(_):
     """Multiprocessing worker: create a XetSessionHolder and return its session PID."""
     holder = XetSessionHolder()
-    with patch("hf_xet.XetSession", return_value=MagicMock(name="worker_session")):
+    with patch("hf_xet.XetConfig"), patch("hf_xet.XetSession", return_value=MagicMock(name="worker_session")):
         holder.get()
         return holder._session_pid
 
@@ -193,7 +193,7 @@ def test_xet_session_holder_fork_safety_multiprocessing():
     """
     holder = XetSessionHolder()
 
-    with patch("hf_xet.XetSession", return_value=MagicMock(name="parent_session")):
+    with patch("hf_xet.XetConfig"), patch("hf_xet.XetSession", return_value=MagicMock(name="parent_session")):
         holder.get()
         parent_pid = os.getpid()
         assert holder._session_pid == parent_pid
