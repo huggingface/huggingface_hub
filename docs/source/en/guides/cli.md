@@ -1591,14 +1591,14 @@ Taking an item out of a group (unassigning or moving it) requires being an admin
 
 ### Manage resource groups
 
-Use `hf resource-groups ls`, `info`, `create`, `update` and `delete` to manage the resource groups of an organization. Groups can be passed by name or by ID.
+Use `hf resource-groups ls`, `info`, `create`, `update` and `delete` to manage the resource groups of an organization. Groups are passed by their 24-character hexadecimal ID, shown by `hf resource-groups ls`.
 
 ```bash
 # List the groups you administer (all groups if you are an organization admin)
 >>> hf resource-groups ls --org my-org
 
 # Show a group: description, auto-join, spend limits, members and resources
->>> hf resource-groups info research --org my-org
+>>> hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
 
 # Create a group with members, repos and auto-join
 >>> hf resource-groups create research --org my-org --description "Research team" \
@@ -1607,14 +1607,14 @@ Use `hf resource-groups ls`, `info`, `create`, `update` and `delete` to manage t
     --auto-join read --auto-join-scope read_plus
 
 # Rename it and set spend limits (in cents), or remove one
->>> hf resource-groups update research --org my-org --name ml-research --spend-limit total=50000 --spend-limit jobs=10000
->>> hf resource-groups update ml-research --org my-org --no-spend-limit jobs
+>>> hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --spend-limit total=50000 --spend-limit jobs=10000
+>>> hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
 
 # Delete it (its items stay in the organization, without a group)
->>> hf resource-groups delete ml-research --org my-org --yes
+>>> hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
 ```
 
-`hf resource-groups assign` also accepts a group name: it is looked up in the organization that owns the item. Members, invitations and per-group settings are not supported by the CLI yet.
+Members, invitations and per-group settings are not supported by the CLI yet.
 
 ## hf cache
 

@@ -41,7 +41,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 * `models`: Interact with models on the Hub.
 * `papers`: Interact with papers on the Hub.
 * `repos`: Manage repos on the Hub.
-* `resource-groups`: Manage resource groups of an organization on the Hub (paid feature: Team & Enterprise plans).
+* `resource-groups`: Manage resource groups of an organization on the Hub.
 * `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs.
 * `skills`: Manage skills for AI assistants.
 * `spaces`: Interact with spaces on the Hub.
@@ -4268,7 +4268,7 @@ Learn more
 
 ## `hf resource-groups`
 
-Manage resource groups of an organization on the Hub (paid feature: Team & Enterprise plans).
+Manage resource groups of an organization on the Hub.
 
 **Usage**:
 
@@ -4297,12 +4297,12 @@ Assign an item to a resource group. An item already in another group is moved to
 **Usage**:
 
 ```console
-$ hf resource-groups assign [OPTIONS] GROUP ITEM
+$ hf resource-groups assign [OPTIONS] RESOURCE_GROUP_ID ITEM
 ```
 
 **Arguments**:
 
-* `GROUP`: Name or 24-character hexadecimal ID of the resource group. A name is looked up in the organization that owns the item.  [required]
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
 * `ITEM`: The item to update: a repo ID (e.g. `my-org/my-model`), a collection slug or a blog ID (`my-org/my-post`).  [required]
 
 **Options**:
@@ -4315,7 +4315,6 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model
-  $ hf resource-groups assign research my-org/my-model
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-collection-64f9a55bb3115b4f513ec026 --type collection
 
@@ -4369,12 +4368,12 @@ Delete a resource group. Its items stay in the organization, without a group.
 **Usage**:
 
 ```console
-$ hf resource-groups delete [OPTIONS] GROUP
+$ hf resource-groups delete [OPTIONS] RESOURCE_GROUP_ID
 ```
 
 **Arguments**:
 
-* `GROUP`: Name or 24-character hexadecimal ID of the resource group.  [required]
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
 
 **Options**:
 
@@ -4386,8 +4385,8 @@ $ hf resource-groups delete [OPTIONS] GROUP
 Also accepts the global [formatting options](#formatting-options).
 
 Examples
-  $ hf resource-groups delete research --org my-org
-  $ hf resource-groups delete research --org my-org --yes
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -4404,12 +4403,12 @@ Requires being an admin of the group or of the organization.
 **Usage**:
 
 ```console
-$ hf resource-groups info [OPTIONS] GROUP
+$ hf resource-groups info [OPTIONS] RESOURCE_GROUP_ID
 ```
 
 **Arguments**:
 
-* `GROUP`: Name or 24-character hexadecimal ID of the resource group.  [required]
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
 
 **Options**:
 
@@ -4420,7 +4419,6 @@ $ hf resource-groups info [OPTIONS] GROUP
 Also accepts the global [formatting options](#formatting-options).
 
 Examples
-  $ hf resource-groups info research --org my-org
   $ hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
 
 Learn more
@@ -4495,12 +4493,12 @@ Update the name, description or spend limits of a resource group.
 **Usage**:
 
 ```console
-$ hf resource-groups update [OPTIONS] GROUP
+$ hf resource-groups update [OPTIONS] RESOURCE_GROUP_ID
 ```
 
 **Arguments**:
 
-* `GROUP`: Name or 24-character hexadecimal ID of the resource group.  [required]
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
 
 **Options**:
 
@@ -4515,9 +4513,9 @@ $ hf resource-groups update [OPTIONS] GROUP
 Also accepts the global [formatting options](#formatting-options).
 
 Examples
-  $ hf resource-groups update research --org my-org --name ml-research --description "ML research team"
-  $ hf resource-groups update research --org my-org --spend-limit total=50000 --spend-limit jobs=10000
-  $ hf resource-groups update research --org my-org --no-spend-limit jobs
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --description "ML research team"
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --spend-limit total=50000 --spend-limit jobs=10000
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
 
 Learn more
   Use `hf <command> --help` for more information about a command.

@@ -1612,7 +1612,6 @@ class ResourceGroup:
     """
     Contains information about a resource group of an organization.
 
-    Resource groups are a paid feature, available to organizations on the Team & Enterprise plans.
     See the [Hub documentation](https://huggingface.co/docs/hub/security-resource-groups) for more details.
 
     Returned by [`list_resource_groups`], [`get_resource_group`], [`create_resource_group`] and

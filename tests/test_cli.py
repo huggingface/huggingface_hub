@@ -29,11 +29,11 @@ from huggingface_hub.cli.hf import app
 from huggingface_hub.cli.hf import main as hf_main
 from huggingface_hub.cli.inference_endpoints import _build_custom_image
 from huggingface_hub.cli.jobs import _get_jobs_stats_rows, _parse_and_sync_job_volumes, _parse_namespace_from_job_id
-from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_users, _resolve_group_id
+from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_users
 from huggingface_hub.cli.skills import build_skill_md
 from huggingface_hub.cli.upload import _resolve_upload_paths, upload
 from huggingface_hub.errors import CLIError, DeviceCodeError, HfUriError, RevisionNotFoundError
-from huggingface_hub.hf_api import ModelInfo, ResourceGroup
+from huggingface_hub.hf_api import ModelInfo
 from huggingface_hub.utils import (
     CachedFileInfo,
     CachedRepoInfo,
@@ -1940,28 +1940,6 @@ class TestResourceGroupsCommand:
             assert result.exit_code == 0, result.output
             assert json.loads(result.stdout) == {"item": repo_id, "type": "dataset", "resource_group_id": None}
             assert current_group() is None
-
-    @pytest.mark.parametrize(
-        "group, expected",
-        [
-            ("66980ecfc1e12a49c8f0e42d", "66980ecfc1e12a49c8f0e42d"),  # an ID is used as is, without listing
-            ("research", "66980ecfc1e12a49c8f0e42d"),
-            ("nope", "No resource group named 'nope' in 'my-org'"),
-            ("twin", "Several resource groups are named 'twin'"),
-        ],
-    )
-    def test_resolve_group_id(self, group: str, expected: str) -> None:
-        groups = [
-            ResourceGroup(id="66980ecfc1e12a49c8f0e42d", name="research"),
-            ResourceGroup(id="1" * 24, name="twin"),
-            ResourceGroup(id="2" * 24, name="twin"),
-        ]
-        api = SimpleNamespace(list_resource_groups=lambda org: groups if org == "my-org" else [])
-        if expected.startswith(("No", "Several")):
-            with pytest.raises(CLIError, match=expected):
-                _resolve_group_id(api, "my-org", group)
-        else:
-            assert _resolve_group_id(api, "my-org", group) == expected
 
     def test_parse_users(self) -> None:
         assert _parse_users(["alice:admin", "bob:write"]) == {"alice": "admin", "bob": "write"}

@@ -28,7 +28,7 @@ from ._output import out
 
 
 if TYPE_CHECKING:
-    from huggingface_hub import HfApi
+    pass
 
 
 class ResourceGroupItemType(str, enum.Enum):
@@ -45,7 +45,6 @@ class ResourceGroupItemType(str, enum.Enum):
 ResourceGroupRole = enum.Enum("ResourceGroupRole", {r: r for r in get_args(ResourceGroupRole_T)}, type=str)  # type: ignore[misc]
 AutoJoinScope = enum.Enum("AutoJoinScope", {s: s for s in get_args(ResourceGroupAutoJoinScope_T)}, type=str)  # type: ignore[misc]
 _SPEND_LIMIT_KEYS = get_args(ResourceGroupSpendLimit_T)
-_GROUP_ID_PATTERN = re.compile(r"[0-9a-f]{24}")
 
 ItemArg = Annotated[
     str,
@@ -55,40 +54,37 @@ ItemArg = Annotated[
 ]
 ItemTypeOpt = Annotated[ResourceGroupItemType, Option("--type", help="The type of the item.")]
 
-GroupArg = Annotated[str, Argument(help="Name or 24-character hexadecimal ID of the resource group.")]
+GroupIdArg = Annotated[
+    str,
+    Argument(help="The 24-character hexadecimal ID of the resource group (last part of its settings URL)."),
+]
 OrgOpt = Annotated[str, Option("--org", help="Name of the organization.")]
 
-resource_groups_cli = typer_factory(
-    help="Manage resource groups of an organization on the Hub (paid feature: Team & Enterprise plans)."
-)
+resource_groups_cli = typer_factory(help="Manage resource groups of an organization on the Hub.")
 
 
 @resource_groups_cli.command(
     "assign",
     examples=[
         "hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model",
-        "hf resource-groups assign research my-org/my-model",
         "hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset",
         "hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-collection-64f9a55bb3115b4f513ec026 --type collection",
     ],
 )
 def assign(
-    group: Annotated[
-        str,
-        Argument(
-            help="Name or 24-character hexadecimal ID of the resource group. A name is looked up in the organization"
-            " that owns the item."
-        ),
-    ],
+    resource_group_id: GroupIdArg,
     item: ItemArg,
     item_type: ItemTypeOpt = ResourceGroupItemType.model,
     token: TokenOpt = None,
 ) -> None:
     """Assign an item to a resource group. An item already in another group is moved to this one."""
-    api = get_hf_api(token=token)
-    group_id = _resolve_group_id(api, item.split("/")[0], group)
-    api.assign_resource_group_item(group_id, item, item_type=item_type.value)
-    out.result("Assigned to resource group", item=item, type=item_type.value, resource_group_id=group_id)
+    if not re.fullmatch(r"[0-9a-f]{24}", resource_group_id):
+        raise CLIError(
+            f"Invalid resource group ID '{resource_group_id}': expected a 24-character hexadecimal ID, as found at the"
+            " end of the group's URL in your organization settings."
+        )
+    get_hf_api(token=token).assign_resource_group_item(resource_group_id, item, item_type=item_type.value)
+    out.result("Assigned to resource group", item=item, type=item_type.value, resource_group_id=resource_group_id)
 
 
 @resource_groups_cli.command(
@@ -135,18 +131,16 @@ def list_cmd(organization: OrgOpt, token: TokenOpt = None) -> None:
 @resource_groups_cli.command(
     "info",
     examples=[
-        "hf resource-groups info research --org my-org",
         "hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org",
     ],
 )
-def info(group: GroupArg, organization: OrgOpt, token: TokenOpt = None) -> None:
+def info(resource_group_id: GroupIdArg, organization: OrgOpt, token: TokenOpt = None) -> None:
     """Show a resource group.
 
     Prints its description, auto-join setting, spend limits, members and resources.
     Requires being an admin of the group or of the organization.
     """
-    api = get_hf_api(token=token)
-    out.dict(api.get_resource_group(organization, _resolve_group_id(api, organization, group)))
+    out.dict(get_hf_api(token=token).get_resource_group(organization, resource_group_id))
 
 
 @resource_groups_cli.command(
@@ -208,13 +202,13 @@ def create(
 @resource_groups_cli.command(
     "update",
     examples=[
-        'hf resource-groups update research --org my-org --name ml-research --description "ML research team"',
-        "hf resource-groups update research --org my-org --spend-limit total=50000 --spend-limit jobs=10000",
-        "hf resource-groups update research --org my-org --no-spend-limit jobs",
+        'hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --description "ML research team"',
+        "hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --spend-limit total=50000 --spend-limit jobs=10000",
+        "hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs",
     ],
 )
 def update(
-    group: GroupArg,
+    resource_group_id: GroupIdArg,
     organization: OrgOpt,
     name: Annotated[str | None, Option(help="New name of the resource group.")] = None,
     description: Annotated[str | None, Option(help="New description of the resource group.")] = None,
@@ -236,10 +230,9 @@ def update(
     limits = _parse_spend_limits(spend_limits, no_spend_limits)
     if name is None and description is None and not limits:
         raise CLIError("Nothing to update: pass --name, --description, --spend-limit or --no-spend-limit.")
-    api = get_hf_api(token=token)
-    updated = api.update_resource_group(
+    updated = get_hf_api(token=token).update_resource_group(
         organization,
-        _resolve_group_id(api, organization, group),
+        resource_group_id,
         name=name,
         description=description,
         spend_limits=limits or None,
@@ -250,39 +243,20 @@ def update(
 @resource_groups_cli.command(
     "delete",
     examples=[
-        "hf resource-groups delete research --org my-org",
-        "hf resource-groups delete research --org my-org --yes",
+        "hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org",
+        "hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes",
     ],
 )
 def delete(
-    group: GroupArg,
+    resource_group_id: GroupIdArg,
     organization: OrgOpt,
     yes: Annotated[bool, Option("--yes", "-y", help="Skip confirmation prompt.")] = False,
     token: TokenOpt = None,
 ) -> None:
     """Delete a resource group. Its items stay in the organization, without a group."""
-    api = get_hf_api(token=token)
-    group_id = _resolve_group_id(api, organization, group)
-    out.confirm(f"Delete resource group '{group}' ({group_id}) of '{organization}'?", yes=yes)
-    api.delete_resource_group(organization, group_id)
-    out.result("Resource group deleted", id=group_id, organization=organization)
-
-
-def _resolve_group_id(api: "HfApi", organization: str, group: str) -> str:
-    """Return the ID of a resource group given by name or ID (a 24-character hex string is taken as an ID)."""
-    if _GROUP_ID_PATTERN.fullmatch(group):
-        return group
-    matches = [g.id for g in api.list_resource_groups(organization) if g.name == group]
-    if len(matches) == 1:
-        return matches[0]
-    if len(matches) > 1:
-        raise CLIError(
-            f"Several resource groups are named '{group}' in '{organization}' ({', '.join(matches)}). Pass the ID instead."
-        )
-    raise CLIError(
-        f"No resource group named '{group}' in '{organization}'. Run `hf resource-groups ls --org {organization}` to"
-        " list the groups you can see (only the groups you administer, unless you are an organization admin)."
-    )
+    out.confirm(f"Delete resource group {resource_group_id} of '{organization}'?", yes=yes)
+    get_hf_api(token=token).delete_resource_group(organization, resource_group_id)
+    out.result("Resource group deleted", id=resource_group_id, organization=organization)
 
 
 def _parse_users(values: list[str] | None) -> dict[str, ResourceGroupRole_T] | None:
