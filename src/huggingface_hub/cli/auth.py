@@ -20,9 +20,10 @@ import click
 from huggingface_hub.constants import ENDPOINT
 from huggingface_hub.hf_api import whoami
 
-from .._login import _save_oauth_token, auth_list, auth_switch, login, logout, revoke_tokens
+from .._login import _list_stored_tokens, _save_oauth_token, auth_switch, login, logout, revoke_tokens
 from ..errors import CLIError
 from ..utils import get_stored_tokens, get_token, logging, select_choice
+from ..utils._auth import _get_token_from_environment
 from ..utils._oauth_device import poll_device_token, request_device_code
 from ._cli_utils import TokenOpt, typer_factory
 from ._framework import Argument, Option
@@ -157,7 +158,13 @@ def auth_switch_cmd(
 @auth_cli.command("list | ls", examples=["hf auth list"])
 def auth_list_cmd() -> None:
     """List all stored access tokens."""
-    auth_list()
+    tokens = _list_stored_tokens()
+    out.table(tokens, id_key="name")
+
+    if _get_token_from_environment():
+        out.warning("Environment variable `HF_TOKEN` is set and is used instead of the stored tokens.")
+    elif not any(token["active"] for token in tokens):
+        out.hint("No active token is set. Run `hf auth login` to log in.")
 
 
 @auth_cli.command("token", examples=["hf auth token", "hf auth token | xargs curl -H 'Authorization: Bearer {}'"])

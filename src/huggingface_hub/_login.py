@@ -21,6 +21,7 @@ import time
 from datetime import datetime
 from getpass import getpass
 from pathlib import Path
+from typing import Any
 
 from . import constants
 from .errors import DeviceCodeError
@@ -229,31 +230,23 @@ def auth_switch(token_name: str, add_to_git_credential: bool = False) -> None:
 
 def auth_list() -> None:
     """List all stored access tokens."""
-    # Resolve the current token before reading the file: `get_token()` may refresh an OAuth
-    # token and rewrite the stored tokens on the way.
-    current_token = get_token()
-    stored_tokens = _read_stored_tokens_full()
+    tokens = _list_stored_tokens()
 
-    if not stored_tokens:
+    if not tokens:
         if _get_token_from_environment():
             logger.info("No stored access tokens found.")
             logger.warning("Note: Environment variable `HF_TOKEN` is set and is the current active token.")
         else:
             logger.info("No access tokens found.")
         return
-    show_expires = any("expires_at" in fields for fields in stored_tokens.values())
+    show_expires = any(token["expires"] is not None for token in tokens)
     headers = [" ", "name", "token"] + (["expires"] if show_expires else [])
 
-    current_token_name = None
     rows: list[list[str | int]] = []
-    for token_name, fields in stored_tokens.items():
-        token = fields.get("hf_token", "<not set>")
-        if token == current_token:
-            current_token_name = token_name
-        masked_token = f"{token[:3]}****{token[-4:]}" if token != "<not set>" else token
-        row: list[str | int] = ["*" if token == current_token else "", token_name, masked_token]
+    for token in tokens:
+        row: list[str | int] = ["*" if token["active"] else "", token["name"], token["token"]]
         if show_expires:
-            row.append(_format_expiration(fields.get("expires_at")))
+            row.append(token["expires"] or "")
         rows.append(row)
     print(tabulate(rows, headers=headers))
 
@@ -261,10 +254,34 @@ def auth_list() -> None:
         logger.warning(
             "\nNote: Environment variable `HF_TOKEN` is set and is the current active token independently from the stored tokens listed above."
         )
-    elif current_token_name is None:
+    elif not any(token["active"] for token in tokens):
         logger.warning(
             "\nNote: No active token is set and no environment variable `HF_TOKEN` is found. Use `hf auth login` to log in."
         )
+
+
+def _list_stored_tokens() -> list[dict[str, Any]]:
+    """Return the stored access tokens with masked values, flagging the ones that match the current token.
+
+    `expires` is `None` for tokens saved without an expiration date.
+    """
+    # Resolve the current token before reading the file: `get_token()` may refresh an OAuth
+    # token and rewrite the stored tokens on the way.
+    current_token = get_token()
+    stored_tokens = _read_stored_tokens_full()
+
+    tokens: list[dict[str, Any]] = []
+    for token_name, fields in stored_tokens.items():
+        token = fields.get("hf_token", "<not set>")
+        tokens.append(
+            {
+                "active": token == current_token,
+                "name": token_name,
+                "token": f"{token[:3]}****{token[-4:]}" if token != "<not set>" else token,
+                "expires": _format_expiration(fields.get("expires_at")) if "expires_at" in fields else None,
+            }
+        )
+    return tokens
 
 
 ###

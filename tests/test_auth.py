@@ -14,6 +14,7 @@ from huggingface_hub._login import (
     _format_expiration,
     _set_active_token,
     _validate_and_save_token,
+    auth_list,
     auth_switch,
     logout,
 )
@@ -462,6 +463,22 @@ class TestFormatExpiration:
         past = str(int(time.time()) - 86400)
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", _format_expiration(future))
         assert _format_expiration(past).endswith(" (expired)")
+
+
+class TestAuthList:
+    def test_prints_table_with_active_marker(self, capsys, monkeypatch):
+        monkeypatch.delenv("HF_TOKEN", raising=False)
+        monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
+        _save_token(TOKEN, "work")
+        _save_token(OTHER_TOKEN, "personal")
+        _set_active_token("personal", add_to_git_credential=False)
+
+        auth_list()
+
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[0].split() == ["name", "token"]
+        assert lines[2].split() == ["*", "personal", "hf_****KgGD"]
+        assert lines[3].split() == ["work", "hf_****XXXX"]
 
 
 class TestDeviceCodeLogin:

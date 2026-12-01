@@ -18,6 +18,7 @@ from click.testing import CliRunner, Result
 from huggingface_hub import HfApi, InferenceCatalogModel, InferenceEndpointHardware, constants
 from huggingface_hub._dataset_viewer import DatasetParquetEntry
 from huggingface_hub._jobs_api import JobInfo, JobOwner, _create_job_spec, _derive_job_volume_name
+from huggingface_hub._login import _set_active_token, logout
 from huggingface_hub._space_api import Volume
 from huggingface_hub.cli import _skills, extensions, system
 from huggingface_hub.cli._cli_utils import RepoType, _get_huggingface_hub_update_command, parse_volumes
@@ -40,10 +41,18 @@ from huggingface_hub.utils import (
     HFCacheInfo,
     SoftTemporaryDirectory,
 )
+from huggingface_hub.utils._auth import _save_token
 from huggingface_hub.utils._verification import FolderVerification
 
 from .conftest import RepoFactory
-from .testing_constants import DUMMY_MODEL_ID, ENTERPRISE_ORG, ENTERPRISE_RESOURCE_GROUP_ID, ENTERPRISE_TOKEN, TOKEN
+from .testing_constants import (
+    DUMMY_MODEL_ID,
+    ENTERPRISE_ORG,
+    ENTERPRISE_RESOURCE_GROUP_ID,
+    ENTERPRISE_TOKEN,
+    OTHER_TOKEN,
+    TOKEN,
+)
 from .testing_utils import repo_name
 
 
@@ -2064,6 +2073,49 @@ class TestAuthSwitchCommand:
         assert result.exit_code != 0
         assert isinstance(result.exception, CLIError)
         assert "--token-name" in str(result.exception)
+
+
+class TestAuthListCommand:
+    @pytest.fixture(autouse=True)
+    def stored_tokens(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("HF_TOKEN", raising=False)
+        monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
+        _save_token(TOKEN, "work")
+        _save_token(OTHER_TOKEN, "personal", expires_at=1893456000)
+        _set_active_token("personal", add_to_git_credential=False)
+
+    def test_list_format_json(self, runner: CliRunner) -> None:
+        result = runner.invoke(app, ["auth", "list", "--format", "json"])
+        assert result.exit_code == 0
+        assert json.loads(result.stdout) == [
+            {"active": True, "name": "personal", "token": "hf_****KgGD", "expires": "2030-01-01"},
+            {"active": False, "name": "work", "token": "hf_****XXXX", "expires": None},
+        ]
+
+    def test_list_quiet(self, runner: CliRunner) -> None:
+        result = runner.invoke(app, ["auth", "list", "--quiet"])
+        assert result.exit_code == 0
+        assert result.stdout.splitlines() == ["personal", "work"]
+
+    def test_list_human_table(self, runner: CliRunner) -> None:
+        result = runner.invoke(app, ["auth", "list", "--format", "human"])
+        assert result.exit_code == 0
+        assert "personal" in result.stdout
+        assert "hf_****KgGD" in result.stdout
+        assert TOKEN not in result.stdout
+
+    def test_list_empty_json(self, runner: CliRunner) -> None:
+        logout()
+        result = runner.invoke(app, ["auth", "list", "--format", "json"])
+        assert result.exit_code == 0
+        assert json.loads(result.stdout) == []
+
+    def test_list_warns_when_hf_token_env_is_set(self, runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("HF_TOKEN", OTHER_TOKEN)
+        result = runner.invoke(app, ["auth", "list", "--format", "json"])
+        assert result.exit_code == 0
+        assert len(json.loads(result.stdout)) == 2
+        assert "HF_TOKEN" in result.stderr
 
 
 class TestAuthWhoamiCommand:
