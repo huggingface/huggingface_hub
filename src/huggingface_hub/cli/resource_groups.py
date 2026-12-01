@@ -15,7 +15,7 @@
 
 import enum
 import re
-from typing import TYPE_CHECKING, Annotated, cast, get_args
+from typing import Annotated, cast, get_args
 
 import click
 
@@ -25,10 +25,6 @@ from huggingface_hub.hf_api import ResourceGroupAutoJoinScope_T, ResourceGroupRo
 from ._cli_utils import TokenOpt, get_hf_api, typer_factory
 from ._framework import Argument, Option
 from ._output import out
-
-
-if TYPE_CHECKING:
-    pass
 
 
 class ResourceGroupItemType(str, enum.Enum):
