@@ -518,7 +518,7 @@ HFCacheInfo(
                     files=frozenset({
                         CachedFileInfo(
                             file_name='config.json',
-                            size_on_disk=1197
+                            size_on_disk=1197,
                             file_path=PosixPath(...),
                             blob_path=PosixPath(...),
                             blob_last_accessed=1662971707.3567169,
@@ -683,7 +683,7 @@ programmatically. Here is a simple example. See reference for details.
 >>> from huggingface_hub import scan_cache_dir
 
 >>> delete_strategy = scan_cache_dir().delete_revisions(
-...     "81fd1d6e7847c99f5862c9fb81387956d99ec7aa"
+...     "81fd1d6e7847c99f5862c9fb81387956d99ec7aa",
 ...     "e2983b237dccf3ab4937c97fa717319a9ca1a96d",
 ...     "6c0e6080953db56375760c0471a8c5f2929baf11",
 ... )
