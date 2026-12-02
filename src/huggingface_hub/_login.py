@@ -23,7 +23,7 @@ from getpass import getpass
 from pathlib import Path
 
 from . import constants
-from .errors import DeviceCodeError
+from .errors import DeviceCodeError, HfHubHTTPError
 from .utils import (
     ANSI,
     build_hf_headers,
@@ -579,7 +579,11 @@ def _store_legacy_token() -> None:
         return
     try:
         base_name = _token_name(whoami(legacy_token))
-    except Exception:  # invalid/expired token or offline: still keep it, under a generic name
+    except HfHubHTTPError as e:
+        if e.response.status_code == 401:  # invalid or expired: not worth keeping
+            return
+        base_name = "legacy-token"  # server error: still keep it, under a generic name
+    except Exception:  # offline: still keep it, under a generic name
         base_name = "legacy-token"
     token_name = base_name
     i = 1

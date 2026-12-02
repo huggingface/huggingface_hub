@@ -150,14 +150,14 @@ class TestSetActiveToken:
         _set_active_token(f"{legacy_name}-2", add_to_git_credential=False)
         assert len(get_stored_tokens()) == 3
 
-    def test_set_active_token_stores_invalid_legacy_token(self):
+    def test_set_active_token_drops_invalid_legacy_token(self):
         with open(constants.HF_TOKEN_PATH, "w") as f:
             f.write("hf_invalid_legacy_token")
         _save_token(TOKEN, "test_token")
 
         _set_active_token("test_token", add_to_git_credential=False)
 
-        assert get_stored_tokens()["legacy-token"] == "hf_invalid_legacy_token"
+        assert get_stored_tokens() == {"test_token": TOKEN}
 
     def test_set_active_token_non_existent(self):
         non_existent_token = "non_existent"
