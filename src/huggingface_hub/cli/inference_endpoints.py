@@ -74,6 +74,15 @@ EngineOpt = Annotated[
     ),
 ]
 
+GeoRegionOpt = Annotated[
+    str | None,
+    Option(
+        "--geo-region",
+        click_type=SoftChoice(["north-america", "europe"]),
+        help="Geographic region to deploy in. The platform picks a cloud provider and region there that offers the instance.",
+    ),
+]
+
 HealthRouteOpt = Annotated[
     str | None,
     Option(
@@ -300,19 +309,20 @@ def deploy(
             help="The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').",
         ),
     ],
-    region: Annotated[
-        str,
-        Option(
-            help="The cloud region in which the Inference Endpoint will be created (e.g. 'us-east-1').",
-        ),
-    ],
-    vendor: Annotated[
-        str,
-        Option(
-            help="The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. 'aws').",
-        ),
-    ],
     *,
+    geo_region: GeoRegionOpt = None,
+    region: Annotated[
+        str | None,
+        Option(
+            help="Deprecated, use --geo-region. Pins the Inference Endpoint to this cloud region (e.g. 'us-east-1'). Requires --vendor.",
+        ),
+    ] = None,
+    vendor: Annotated[
+        str | None,
+        Option(
+            help="Deprecated, use --geo-region. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'). Requires --region.",
+        ),
+    ] = None,
     namespace: NamespaceOpt = None,
     task: Annotated[
         str | None,
@@ -411,8 +421,8 @@ def deploy(
 ) -> None:
     """Deploy an Inference Endpoint from a Hub repository.
 
-    Run `hf endpoints hardware` to list the valid `--vendor`, `--region`, `--accelerator`, `--instance-type` and
-    `--instance-size` combinations.
+    Run `hf endpoints hardware` to list the valid `--accelerator`, `--instance-type` and `--instance-size`
+    combinations.
     """
     custom_image_dict = _build_custom_image(
         custom_image,
@@ -455,6 +465,7 @@ def deploy(
         accelerator=accelerator,
         instance_size=instance_size,
         instance_type=instance_type,
+        geo_region=geo_region,
         region=region,
         vendor=vendor,
         namespace=namespace,
@@ -667,6 +678,7 @@ def update(
             help="The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').",
         ),
     ] = None,
+    geo_region: GeoRegionOpt = None,
     framework: Annotated[
         str | None,
         Option(
@@ -785,6 +797,7 @@ def update(
             accelerator=accelerator,
             instance_size=instance_size,
             instance_type=instance_type,
+            geo_region=geo_region,
             min_replica=min_replica,
             max_replica=max_replica,
             scale_to_zero_timeout=scale_to_zero_timeout,

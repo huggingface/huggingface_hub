@@ -332,6 +332,7 @@ class InferenceEndpoint:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
+        geo_region: str | None = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -362,6 +363,9 @@ class InferenceEndpoint:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
+            geo_region (`str`, *optional*):
+                The geographic region to move the Inference Endpoint to: `"north-america"` or `"europe"`. The
+                platform picks a cloud provider and region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -406,6 +410,7 @@ class InferenceEndpoint:
             accelerator=accelerator,
             instance_size=instance_size,
             instance_type=instance_type,
+            geo_region=geo_region,
             min_replica=min_replica,
             max_replica=max_replica,
             scale_to_zero_timeout=scale_to_zero_timeout,
@@ -520,7 +525,7 @@ class InferenceEndpointHardware:
     """
     Contains information about a hardware configuration available for Inference Endpoints.
 
-    The `vendor`, `region`, `accelerator`, `instance_type` and `instance_size` fields are exactly the values to pass to
+    The `accelerator`, `instance_type` and `instance_size` fields are exactly the values to pass to
     [`create_inference_endpoint`] (or `hf endpoints deploy`) to deploy on this hardware.
 
     Args:

@@ -4761,6 +4761,94 @@ def test_create_inference_endpoint_private_link_payload(mocker):
 
 
 @pytest.mark.parametrize(
+    "placement, expected_geo_region, expected_provider",
+    [
+        ({}, None, None),
+        ({"geo_region": "europe"}, "europe", None),
+        ({"vendor": "aws", "region": "us-east-1"}, None, {"vendor": "aws", "region": "us-east-1"}),
+    ],
+    ids=["anywhere", "geo_region", "vendor_and_region"],
+)
+def test_create_inference_endpoint_placement_payload(
+    mocker, placement: dict, expected_geo_region: Optional[str], expected_provider: Optional[dict]
+):
+    mock_session = mocker.patch("huggingface_hub.hf_api.get_session").return_value
+    mock_session.post.return_value.json.return_value = {
+        "name": "placed-endpoint",
+        "model": {"repository": "gpt2", "framework": "pytorch", "revision": None, "task": None},
+        "status": {
+            "state": "pending",
+            "createdAt": "2025-03-07T15:30:13.949Z",
+            "updatedAt": "2025-03-07T15:30:13.949Z",
+        },
+        "healthRoute": "/health",
+        "type": "authenticated",
+    }
+
+    api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
+    api.create_inference_endpoint(
+        name="placed-endpoint",
+        repository="gpt2",
+        framework="pytorch",
+        accelerator="gpu",
+        instance_type="nvidia-l4",
+        instance_size="x1",
+        namespace="Wauplin",
+        **placement,
+    )
+
+    payload = mock_session.post.call_args.kwargs["json"]
+    assert payload["compute"].get("geoRegion") == expected_geo_region
+    assert payload.get("provider") == expected_provider
+
+
+@pytest.mark.parametrize(
+    "placement, match",
+    [
+        ({"vendor": "aws"}, "`vendor` and `region` must be set together"),
+        ({"region": "us-east-1"}, "`vendor` and `region` must be set together"),
+        ({"geo_region": "europe", "vendor": "aws", "region": "us-east-1"}, "not both"),
+    ],
+    ids=["vendor_only", "region_only", "geo_region_and_provider"],
+)
+def test_create_inference_endpoint_rejects_invalid_placement(placement: dict, match: str):
+    api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
+    with pytest.raises(ValueError, match=match):
+        api.create_inference_endpoint(
+            name="placed-endpoint",
+            repository="gpt2",
+            framework="pytorch",
+            accelerator="gpu",
+            instance_type="nvidia-l4",
+            instance_size="x1",
+            namespace="Wauplin",
+            **placement,
+        )
+
+
+def test_update_inference_endpoint_geo_region_payload(mocker):
+    mock_session = mocker.patch("huggingface_hub.hf_api.get_session").return_value
+    mock_session.put.return_value.json.return_value = {
+        "name": "placed-endpoint",
+        "model": {"repository": "gpt2", "framework": "pytorch", "revision": None, "task": None},
+        "status": {
+            "state": "pending",
+            "createdAt": "2025-03-07T15:30:13.949Z",
+            "updatedAt": "2025-03-07T15:30:13.949Z",
+        },
+        "healthRoute": "/health",
+        "type": "authenticated",
+    }
+
+    api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
+    api.update_inference_endpoint(name="placed-endpoint", namespace="Wauplin", geo_region="north-america")
+
+    payload = mock_session.put.call_args.kwargs["json"]
+    assert payload["compute"] == {"geoRegion": "north-america"}
+    assert "provider" not in payload
+
+
+@pytest.mark.parametrize(
     "custom_image, registry_credentials, match",
     [
         (None, {"container_registry_username": "user"}, "`custom_image` is required"),

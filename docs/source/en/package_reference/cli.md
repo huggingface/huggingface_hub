@@ -1930,8 +1930,8 @@ Learn more
 
 Deploy an Inference Endpoint from a Hub repository.
 
-Run `hf endpoints hardware` to list the valid `--vendor`, `--region`, `--accelerator`, `--instance-type` and
-`--instance-size` combinations.
+Run `hf endpoints hardware` to list the valid `--accelerator`, `--instance-type` and `--instance-size`
+combinations.
 
 **Usage**:
 
@@ -1950,8 +1950,9 @@ $ hf endpoints deploy [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').  [required]
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').  [required]
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').  [required]
-* `--region TEXT`: The cloud region in which the Inference Endpoint will be created (e.g. 'us-east-1').  [required]
-* `--vendor TEXT`: The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. 'aws').  [required]
+* `--geo-region [north-america|europe]`: Geographic region to deploy in. The platform picks a cloud provider and region there that offers the instance.
+* `--region TEXT`: Deprecated, use --geo-region. Pins the Inference Endpoint to this cloud region (e.g. 'us-east-1'). Requires --vendor.
+* `--vendor TEXT`: Deprecated, use --geo-region. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'). Requires --region.
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
@@ -2222,6 +2223,7 @@ $ hf endpoints update [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').
+* `--geo-region [north-america|europe]`: Geographic region to deploy in. The platform picks a cloud provider and region there that offers the instance.
 * `--framework TEXT`: The machine learning framework used for the model (e.g. 'custom').
 * `--revision TEXT`: The specific model revision to deploy on the Inference Endpoint (e.g. '6c0e6080953db56375760c0471a8c5f2929baf11').
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').

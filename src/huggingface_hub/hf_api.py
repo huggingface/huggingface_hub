@@ -9349,8 +9349,9 @@ class HfApi:
         accelerator: str,
         instance_size: str,
         instance_type: str,
-        region: str,
-        vendor: str,
+        geo_region: str | None = None,
+        region: str | None = None,
+        vendor: str | None = None,
         account_id: str | None = None,
         private_link_account_id: str | None = None,
         private_link_region: str | None = None,
@@ -9378,8 +9379,9 @@ class HfApi:
     ) -> InferenceEndpoint:
         """Create a new Inference Endpoint.
 
-        The `accelerator`, `instance_size`, `instance_type`, `region` and `vendor` values depend on each other; use
-        [`list_inference_endpoints_hardware`] to list the valid combinations.
+        Pick the hardware with `accelerator`, `instance_type` and `instance_size`, and optionally a `geo_region`: the
+        platform chooses the cloud provider and region that offer it. Use [`list_inference_endpoints_hardware`] to
+        list the valid combinations.
 
         Args:
             name (`str`):
@@ -9394,10 +9396,16 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
-            region (`str`):
-                The cloud region in which the Inference Endpoint will be created (e.g. `"us-east-1"`).
-            vendor (`str`):
-                The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. `"aws"`).
+            geo_region (`str`, *optional*):
+                The geographic region to deploy in: `"north-america"` or `"europe"`. The platform picks a cloud
+                provider and region there that offers the instance. Defaults to any region. Cannot be combined with
+                `vendor` and `region`.
+            region (`str`, *optional*):
+                Deprecated, use `geo_region` instead. Pins the Inference Endpoint to this cloud region (e.g.
+                `"us-east-1"`). Requires `vendor`.
+            vendor (`str`, *optional*):
+                Deprecated, use `geo_region` instead. Pins the Inference Endpoint to this cloud provider (e.g.
+                `"aws"`). Requires `region`.
             account_id (`str`, *optional*):
                 Deprecated and ignored. Use `private_link_account_id` and `private_link_region` to configure
                 AWS PrivateLink.
@@ -9406,7 +9414,7 @@ class HfApi:
                 `private_link_region`.
             private_link_region (`str`, *optional*):
                 The AWS region of the PrivateLink entry point (`"us-east-1"` or `"eu-west-1"`), where the VPC
-                endpoint of `private_link_account_id` will connect. Independent of the compute `region` and `vendor`.
+                endpoint of `private_link_account_id` will connect. Independent of where the compute runs.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint. To enable
                 scaling to zero, set this value to 0 and adjust `scale_to_zero_timeout` accordingly. Defaults to 1.
@@ -9478,11 +9486,10 @@ class HfApi:
             ...     framework="pytorch",
             ...     task="text-generation",
             ...     accelerator="cpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
-            ...     type="authenticated",
-            ...     instance_size="x2",
             ...     instance_type="intel-icl",
+            ...     instance_size="x2",
+            ...     geo_region="europe",
+            ...     type="authenticated",
             ... )
             >>> endpoint
             InferenceEndpoint(name='my-endpoint-name', status="pending",...)
@@ -9502,8 +9509,6 @@ class HfApi:
             ...     framework="pytorch",
             ...     task="text-generation",
             ...     accelerator="gpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
             ...     type="authenticated",
             ...     instance_size="x1",
             ...     instance_type="nvidia-a10g",
@@ -9534,8 +9539,6 @@ class HfApi:
             ...     min_replica=0,
             ...     scale_to_zero_timeout=15,
             ...     accelerator="cpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
             ...     type="authenticated",
             ...     instance_size="x2",
             ...     instance_type="intel-icl",
@@ -9554,6 +9557,10 @@ class HfApi:
                 " AWS PrivateLink.",
                 FutureWarning,
             )
+        if (vendor is None) != (region is None):
+            raise ValueError("`vendor` and `region` must be set together.")
+        if geo_region is not None and vendor is not None:
+            raise ValueError("Set either `geo_region` or `vendor` and `region`, not both.")
 
         namespace = namespace or self._get_namespace(token=token)
 
@@ -9589,12 +9596,12 @@ class HfApi:
                 "image": image,
             },
             "name": name,
-            "provider": {
-                "region": region,
-                "vendor": vendor,
-            },
             "type": type,
         }
+        if geo_region is not None:
+            payload["compute"]["geoRegion"] = geo_region
+        if vendor is not None:
+            payload["provider"] = {"region": region, "vendor": vendor}
         if private_link_account_id is not None:
             if private_link_region is None:
                 raise ValueError(
@@ -9824,7 +9831,7 @@ class HfApi:
         >>> endpoint.status
         'running'
         >>> endpoint.url
-        'https://my-text-to-image.region.vendor.endpoints.huggingface.cloud'
+        'https://68a0f3b5c6ee5c9dcc0e0a01.endpoints.huggingface.cloud'
 
         # Run inference
         >>> endpoint.client.text_to_image(...)
@@ -9848,6 +9855,7 @@ class HfApi:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
+        geo_region: str | None = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -9891,6 +9899,9 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
+            geo_region (`str`, *optional*):
+                The geographic region to move the Inference Endpoint to: `"north-america"` or `"europe"`. The
+                platform picks a cloud provider and region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -9965,6 +9976,8 @@ class HfApi:
             payload["compute"]["instanceSize"] = instance_size
         if instance_type is not None:
             payload["compute"]["instanceType"] = instance_type
+        if geo_region is not None:
+            payload["compute"]["geoRegion"] = geo_region
         if max_replica is not None:
             payload["compute"]["scaling"]["maxReplica"] = max_replica
         if min_replica is not None:
@@ -10177,8 +10190,8 @@ class HfApi:
     ) -> list[InferenceEndpointHardware]:
         """List the hardware available to deploy an Inference Endpoint on.
 
-        Each entry carries the exact `vendor`, `region`, `accelerator`, `instance_type` and `instance_size` values
-        expected by [`create_inference_endpoint`], along with the price and the accelerator quota of the namespace.
+        Each entry carries the exact `accelerator`, `instance_type` and `instance_size` values expected by
+        [`create_inference_endpoint`], along with the price and the accelerator quota of the namespace.
 
         Args:
             namespace (`str`, *optional*):
