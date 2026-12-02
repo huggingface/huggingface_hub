@@ -69,6 +69,17 @@ Use `hf --help` to view available functions. Note that auth commands are now all
 """
 
 _SKILL_TIPS = """
+## Scripting with `--json` and `jq`
+
+Every `hf` command accepts `--format json` (or `--json`) and prints structured JSON to stdout (hints and warnings go to stderr). Pipe it into `jq` to extract exactly the fields you need instead of parsing tables or reading a large dump. Use `-q` when you only need IDs.
+
+Examples:
+- `hf jobs inspect <job_id> --json | jq -r '.[0].status.stage'`: get the status of a Job (e.g. to poll it) without printing its whole spec
+- `hf jobs ps -a --json | jq -r '.[] | select(.status == "ERROR") | .id'`: list the IDs of failed Jobs
+- `hf models info openai-community/gpt2 --json | jq -r '.siblings[].rfilename'`: list the files of a repo
+- `hf models ls --search qwen --sort downloads --limit 5 --json | jq -r '.[] | "\\(.id)\\t\\(.downloads)"'`: pick a few fields from a search
+- `hf spaces info <space_id> --json | jq -r '.runtime.stage'`: check whether a Space is running
+
 ## Mounting repos as local filesystems
 
 To mount Hub repositories or buckets as local filesystems — no download, no copy, no waiting — use `hf-mount`. Files are fetched on demand. GitHub: https://github.com/huggingface/hf-mount
