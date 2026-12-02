@@ -113,10 +113,6 @@ How to pick between a dataset and a bucket? Choose a Storage Bucket for quick on
 - Use `hf <command> --help` for full options, descriptions, usage, and real-world examples
 - Authenticate with `HF_TOKEN` env var (recommended) or with `--token`
 - Update the CLI with `hf update` (uses the correct command for the detected install method)
-
-## More Hugging Face skills
-
-For workflows beyond the CLI (Gradio apps, Spaces, datasets, papers, training, tracking), run `hf skills list` and install the matching skill with `hf skills add NAME`.
 """
 
 # Flags worth explaining in the common-options glossary. Self-explanatory flags
