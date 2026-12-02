@@ -560,6 +560,16 @@ Verify a specific cached revision:
 >>> hf cache verify meta-llama/Llama-3.1-8B-Instruct --revision 0e9e39f249a16976918f6564b8830bc894c89659
 ```
 
+By default, verification warns about remote files that are missing locally. This is useful for a partial snapshot, such as one downloaded with `allow_patterns`: a successful check means the files checked match their checksums, even if the snapshot is incomplete.
+
+If a deployment needs the whole revision, verify the exact commit you downloaded and fail the check if any files are missing:
+
+```bash
+hf cache verify my-org/my-model --revision "$COMMIT_SHA" --fail-on-missing-files
+```
+
+Run this check while you still have Hub access, before using the cache offline. Verification fetches the remote file list and checksums even though it reads the file contents locally.
+
 > [!TIP]
 > Check the [`hf cache verify` CLI reference](../package_reference/cli#hf-cache-verify) for more details about the usage and a complete list of options.
 
