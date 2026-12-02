@@ -476,13 +476,12 @@ def _validate_and_save_token(
     token_info = whoami(token)
     username = token_info["name"]
 
-    access_token_info = (token_info.get("auth") or {}).get("accessToken") or {}
-    if role := access_token_info.get("role"):
+    if role := _access_token_info(token_info).get("role"):
         logger.info(f"Token is valid (permission: {role}).")
     else:
         logger.info("Token is valid.")
 
-    token_name = access_token_info.get("displayName") or f"oauth-{username}"
+    token_name = _token_name(token_info)
 
     # Store token locally
     _save_token(token=token, token_name=token_name, refresh_token=refresh_token, expires_at=expires_at)
@@ -496,6 +495,15 @@ def _validate_and_save_token(
     else:
         logger.info(f"The current active token is: `{token_name}`")
     return token_name, username
+
+
+def _access_token_info(token_info: dict) -> dict:
+    return (token_info.get("auth") or {}).get("accessToken") or {}
+
+
+def _token_name(token_info: dict) -> str:
+    """Name under which a token is saved locally: its display name on the Hub, or `oauth-<username>`."""
+    return _access_token_info(token_info).get("displayName") or f"oauth-{token_info['name']}"
 
 
 def _logout_from_token(token_name: str) -> None:
@@ -563,15 +571,21 @@ def _store_legacy_token() -> None:
 
     Happens when the token file was written by an older version of `huggingface_hub` or by hand.
     """
+    from .hf_api import whoami  # avoid circular import
+
     legacy_token = _get_token_from_file()
     stored_tokens = get_stored_tokens()
     if legacy_token is None or legacy_token in stored_tokens.values():
         return
-    token_name = "legacy-token"
+    try:
+        base_name = _token_name(whoami(legacy_token))
+    except Exception:  # invalid/expired token or offline: still keep it, under a generic name
+        base_name = "legacy-token"
+    token_name = base_name
     i = 1
     while token_name in stored_tokens:  # never overwrite a saved token
         i += 1
-        token_name = f"legacy-token-{i}"
+        token_name = f"{base_name}-{i}"
     _save_token(token=legacy_token, token_name=token_name)
     logger.info(
         f"Hint: your previous active token was not in the saved tokens: it has been saved as `{token_name}`. "

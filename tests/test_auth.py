@@ -13,11 +13,13 @@ from huggingface_hub._login import (
     _device_code_login,
     _format_expiration,
     _set_active_token,
+    _token_name,
     _validate_and_save_token,
     auth_switch,
     logout,
 )
 from huggingface_hub.errors import DeviceCodeError
+from huggingface_hub.hf_api import whoami
 from huggingface_hub.utils._auth import (
     _get_token_by_name,
     _get_token_from_file,
@@ -127,24 +129,35 @@ class TestSetActiveToken:
         assert _get_token_from_file() == TOKEN
 
     def test_set_active_token_stores_legacy_token(self):
-        # Active token written by an older version: not in the stored tokens
+        # Active token written by an older version: not in the stored tokens.
+        # Saved under its name from `whoami` (real call to hub-ci), without overwriting a saved token.
         with open(constants.HF_TOKEN_PATH, "w") as f:
             f.write(OTHER_TOKEN)
+        legacy_name = _token_name(whoami(OTHER_TOKEN))
         _save_token(TOKEN, "test_token")
-        _save_token("hf_unrelated", "legacy-token")  # name already taken: must not be overwritten
+        _save_token("hf_unrelated", legacy_name)  # name already taken
 
         _set_active_token("test_token", add_to_git_credential=False)
 
         assert _get_token_from_file() == TOKEN
         assert get_stored_tokens() == {
             "test_token": TOKEN,
-            "legacy-token": "hf_unrelated",
-            "legacy-token-2": OTHER_TOKEN,
+            legacy_name: "hf_unrelated",
+            f"{legacy_name}-2": OTHER_TOKEN,
         }
 
         # Already stored: nothing new is saved when switching again
-        _set_active_token("legacy-token-2", add_to_git_credential=False)
+        _set_active_token(f"{legacy_name}-2", add_to_git_credential=False)
         assert len(get_stored_tokens()) == 3
+
+    def test_set_active_token_stores_invalid_legacy_token(self):
+        with open(constants.HF_TOKEN_PATH, "w") as f:
+            f.write("hf_invalid_legacy_token")
+        _save_token(TOKEN, "test_token")
+
+        _set_active_token("test_token", add_to_git_credential=False)
+
+        assert get_stored_tokens()["legacy-token"] == "hf_invalid_legacy_token"
 
     def test_set_active_token_non_existent(self):
         non_existent_token = "non_existent"
