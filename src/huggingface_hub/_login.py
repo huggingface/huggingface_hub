@@ -569,7 +569,7 @@ def _set_active_token(
 def _store_legacy_token() -> None:
     """Save the active token to the stored tokens if it's not there yet, so that it's not lost when overwritten.
 
-    Happens when the token file was written by an older version of `huggingface_hub` or by hand.
+    Happens when the token file was written by an older version of `huggingface_hub`, an external tool or by hand.
     """
     from .hf_api import whoami  # avoid circular import
 
