@@ -23,7 +23,7 @@ from getpass import getpass
 from pathlib import Path
 
 from . import constants
-from .errors import DeviceCodeError, HfHubHTTPError
+from .errors import DeviceCodeError
 from .utils import (
     ANSI,
     build_hf_headers,
@@ -54,11 +54,6 @@ from .utils._oauth_device import OAuthTokenResponse, poll_device_token, request_
 
 
 _REVOKE_TOKENS_BATCH_SIZE = 1000
-
-_ALREADY_LOGGED_IN_MESSAGE = (
-    "You are already logged in. Logging in again saves one more token and makes it the active one, "
-    "without deleting the previous one. Use `hf auth switch` to switch between saved tokens."
-)
 
 
 logger = logging.get_logger(__name__)
@@ -346,13 +341,26 @@ def interpreter_login(*, skip_if_logged_in: bool = True) -> None:
         logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
-    if get_token() is not None:
-        logger.info(_ALREADY_LOGGED_IN_MESSAGE)
+    if message := _already_logged_in_message():
+        logger.info(message)
 
     if _prompt_login_method() == "token":
         _paste_token_login()
     else:
         _device_code_login()
+
+
+def _already_logged_in_message() -> str | None:
+    """Message to show before logging in again, if the active token is a saved one (it stays saved)."""
+    active_token = _get_token_from_file()
+    for token_name, token in get_stored_tokens().items():
+        if token == active_token:
+            return (
+                f"You are already logged in with token `{token_name}`. Logging in again saves one more token and "
+                "makes it the active one, without deleting the previous one. Use `hf auth switch` to switch between "
+                f"saved tokens, or `hf auth logout --token-name {token_name}` to delete it from this machine."
+            )
+    return None
 
 
 def _prompt_login_method() -> str:
@@ -476,12 +484,13 @@ def _validate_and_save_token(
     token_info = whoami(token)
     username = token_info["name"]
 
-    if role := _access_token_info(token_info).get("role"):
+    access_token_info = (token_info.get("auth") or {}).get("accessToken") or {}
+    if role := access_token_info.get("role"):
         logger.info(f"Token is valid (permission: {role}).")
     else:
         logger.info("Token is valid.")
 
-    token_name = _token_name(token_info)
+    token_name = access_token_info.get("displayName") or f"oauth-{username}"
 
     # Store token locally
     _save_token(token=token, token_name=token_name, refresh_token=refresh_token, expires_at=expires_at)
@@ -495,15 +504,6 @@ def _validate_and_save_token(
     else:
         logger.info(f"The current active token is: `{token_name}`")
     return token_name, username
-
-
-def _access_token_info(token_info: dict) -> dict:
-    return (token_info.get("auth") or {}).get("accessToken") or {}
-
-
-def _token_name(token_info: dict) -> str:
-    """Name under which a token is saved locally: its display name on the Hub, or `oauth-<username>`."""
-    return _access_token_info(token_info).get("displayName") or f"oauth-{token_info['name']}"
 
 
 def _logout_from_token(token_name: str) -> None:
@@ -551,7 +551,6 @@ def _set_active_token(
     token = _get_token_by_name(token_name)
     if not token:
         raise ValueError(f"Token {token_name} not found in {constants.HF_STORED_TOKENS_PATH}")
-    _store_legacy_token()
     if add_to_git_credential:
         if _is_git_credential_helper_configured():
             set_git_credential(token)
@@ -564,37 +563,6 @@ def _set_active_token(
     # Write token to HF_TOKEN_PATH
     _write_secret(Path(constants.HF_TOKEN_PATH), token)
     logger.info(f"Your token has been saved to {constants.HF_TOKEN_PATH}")
-
-
-def _store_legacy_token() -> None:
-    """Save the active token to the stored tokens if it's not there yet, so that it's not lost when overwritten.
-
-    Happens when the token file was written by an older version of `huggingface_hub`, an external tool or by hand.
-    """
-    from .hf_api import whoami  # avoid circular import
-
-    legacy_token = _get_token_from_file()
-    stored_tokens = get_stored_tokens()
-    if legacy_token is None or legacy_token in stored_tokens.values():
-        return
-    try:
-        base_name = _token_name(whoami(legacy_token))
-    except HfHubHTTPError as e:
-        if e.response.status_code == 401:  # invalid or expired: not worth keeping
-            return
-        base_name = "legacy-token"  # server error: still keep it, under a generic name
-    except Exception:  # offline: still keep it, under a generic name
-        base_name = "legacy-token"
-    token_name = base_name
-    i = 1
-    while token_name in stored_tokens:  # never overwrite a saved token
-        i += 1
-        token_name = f"{base_name}-{i}"
-    _save_token(token=legacy_token, token_name=token_name)
-    logger.info(
-        f"Hint: your previous active token was not in the saved tokens: it has been saved as `{token_name}`. "
-        f"Use `hf auth logout --token-name {token_name}` to delete it from this machine."
-    )
 
 
 def _is_git_credential_helper_configured() -> bool:

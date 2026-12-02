@@ -21,7 +21,7 @@ from huggingface_hub.constants import ENDPOINT
 from huggingface_hub.hf_api import whoami
 
 from .._login import (
-    _ALREADY_LOGGED_IN_MESSAGE,
+    _already_logged_in_message,
     _save_oauth_token,
     auth_list,
     auth_switch,
@@ -82,8 +82,8 @@ def auth_login(
         )
 
     # agent mode: never prompt; print instructions the agent can relay to its user.
-    if get_token() is not None:
-        out.hint(_ALREADY_LOGGED_IN_MESSAGE)
+    if message := _already_logged_in_message():
+        out.hint(message)
     device_info = request_device_code()
     out.text(
         agent=(

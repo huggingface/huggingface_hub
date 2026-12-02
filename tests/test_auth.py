@@ -10,16 +10,15 @@ import pytest
 
 from huggingface_hub import constants
 from huggingface_hub._login import (
+    _already_logged_in_message,
     _device_code_login,
     _format_expiration,
     _set_active_token,
-    _token_name,
     _validate_and_save_token,
     auth_switch,
     logout,
 )
 from huggingface_hub.errors import DeviceCodeError
-from huggingface_hub.hf_api import whoami
 from huggingface_hub.utils._auth import (
     _get_token_by_name,
     _get_token_from_file,
@@ -128,41 +127,28 @@ class TestSetActiveToken:
         _set_active_token("test_token", add_to_git_credential=False)
         assert _get_token_from_file() == TOKEN
 
-    def test_set_active_token_stores_legacy_token(self):
-        # Active token written by an older version: not in the stored tokens.
-        # Saved under its name from `whoami` (real call to hub-ci), without overwriting a saved token.
-        with open(constants.HF_TOKEN_PATH, "w") as f:
-            f.write(OTHER_TOKEN)
-        legacy_name = _token_name(whoami(OTHER_TOKEN))
-        _save_token(TOKEN, "test_token")
-        _save_token("hf_unrelated", legacy_name)  # name already taken
-
-        _set_active_token("test_token", add_to_git_credential=False)
-
-        assert _get_token_from_file() == TOKEN
-        assert get_stored_tokens() == {
-            "test_token": TOKEN,
-            legacy_name: "hf_unrelated",
-            f"{legacy_name}-2": OTHER_TOKEN,
-        }
-
-        # Already stored: nothing new is saved when switching again
-        _set_active_token(f"{legacy_name}-2", add_to_git_credential=False)
-        assert len(get_stored_tokens()) == 3
-
-    def test_set_active_token_drops_invalid_legacy_token(self):
-        with open(constants.HF_TOKEN_PATH, "w") as f:
-            f.write("hf_invalid_legacy_token")
-        _save_token(TOKEN, "test_token")
-
-        _set_active_token("test_token", add_to_git_credential=False)
-
-        assert get_stored_tokens() == {"test_token": TOKEN}
-
     def test_set_active_token_non_existent(self):
         non_existent_token = "non_existent"
         with pytest.raises(ValueError, match="Token non_existent not found in .*"):
             _set_active_token(non_existent_token, add_to_git_credential=False)
+
+
+class TestAlreadyLoggedInMessage:
+    def test_not_logged_in(self):
+        assert _already_logged_in_message() is None
+
+    def test_active_token_is_saved(self):
+        _save_token(TOKEN, "test_token")
+        _set_active_token("test_token", add_to_git_credential=False)
+        message = _already_logged_in_message()
+        assert "You are already logged in with token `test_token`" in message
+        assert "hf auth logout --token-name test_token" in message
+
+    def test_active_token_not_saved(self):
+        # Token file written outside of `hf auth login` (older version, external tool): nothing to say
+        with open(constants.HF_TOKEN_PATH, "w") as f:
+            f.write(TOKEN)
+        assert _already_logged_in_message() is None
 
 
 class TestLogin:
