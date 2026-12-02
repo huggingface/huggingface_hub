@@ -6104,7 +6104,7 @@ class HfApi:
             ignore_patterns = []
         elif isinstance(ignore_patterns, str):
             ignore_patterns = [ignore_patterns]
-        ignore_patterns += DEFAULT_IGNORE_PATTERNS
+        ignore_patterns = [*ignore_patterns, *DEFAULT_IGNORE_PATTERNS]
 
         delete_operations = self._prepare_folder_deletions(
             repo_id=repo_id,
