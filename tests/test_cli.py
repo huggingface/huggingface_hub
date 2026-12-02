@@ -29,6 +29,7 @@ from huggingface_hub.cli.hf import app
 from huggingface_hub.cli.hf import main as hf_main
 from huggingface_hub.cli.inference_endpoints import _build_custom_image
 from huggingface_hub.cli.jobs import _get_jobs_stats_rows, _parse_and_sync_job_volumes, _parse_namespace_from_job_id
+from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_users
 from huggingface_hub.cli.skills import build_skill_md
 from huggingface_hub.cli.upload import _resolve_upload_paths, upload
 from huggingface_hub.errors import CLIError, DeviceCodeError, HfUriError, RevisionNotFoundError
@@ -1939,6 +1940,26 @@ class TestResourceGroupsCommand:
             assert result.exit_code == 0, result.output
             assert json.loads(result.stdout) == {"item": repo_id, "type": "dataset", "resource_group_id": None}
             assert current_group() is None
+
+    def test_parse_users(self) -> None:
+        assert _parse_users(["alice:admin", "bob:write"]) == {"alice": "admin", "bob": "write"}
+        for value in ["alice", "alice:owner"]:
+            with pytest.raises(click.BadParameter, match="Expected `username:role`"):
+                _parse_users([value])
+
+    def test_parse_spend_limits(self) -> None:
+        assert _parse_spend_limits(["total=50000", "jobs=0"], ["endpoints"]) == {
+            "total": 50000,
+            "jobs": 0,
+            "endpoints": None,  # removed limits are sent as null
+        }
+        for values, removed, match in [
+            (["gpu=10"], None, "Expected `key=cents`"),
+            (["jobs=-1"], None, "Expected `key=cents`"),
+            (None, ["gpu"], "Invalid spend limit 'gpu'"),
+        ]:
+            with pytest.raises(click.BadParameter, match=match):
+                _parse_spend_limits(values, removed)
 
 
 class TestRepoListCommand:
