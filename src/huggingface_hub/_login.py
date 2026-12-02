@@ -56,8 +56,8 @@ from .utils._oauth_device import OAuthTokenResponse, poll_device_token, request_
 _REVOKE_TOKENS_BATCH_SIZE = 1000
 
 _ALREADY_LOGGED_IN_MESSAGE = (
-    "You are already logged in. Logging in again saves one more token and makes it the active one. "
-    "Use `hf auth switch` to switch between saved tokens."
+    "You are already logged in. Logging in again saves one more token and makes it the active one, "
+    "without revoking the previous one. Use `hf auth switch` to switch between saved tokens."
 )
 
 
