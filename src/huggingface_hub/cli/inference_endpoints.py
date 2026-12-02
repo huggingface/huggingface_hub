@@ -1,6 +1,7 @@
 """CLI commands for Hugging Face Inference Endpoints."""
 
 import shlex
+import warnings
 from typing import Annotated
 
 import click
@@ -133,7 +134,6 @@ def ls(
         status = raw.get("status", {})
         model = raw.get("model", {})
         compute = raw.get("compute", {})
-        provider = raw.get("provider", {})
         results.append(
             {
                 "name": raw.get("name", ""),
@@ -142,8 +142,7 @@ def ls(
                 "task": model.get("task", "") if isinstance(model, dict) else "",
                 "framework": model.get("framework", "") if isinstance(model, dict) else "",
                 "instance": compute.get("instanceType", "") if isinstance(compute, dict) else "",
-                "vendor": provider.get("vendor", "") if isinstance(provider, dict) else "",
-                "region": provider.get("region", "") if isinstance(provider, dict) else "",
+                "geo_region": (compute.get("geoRegion") or "") if isinstance(compute, dict) else "",
             }
         )
     out.table(results, id_key="name")
@@ -488,28 +487,37 @@ def deploy(
     if secrets_map:
         params["secrets"] = secrets_map
 
+    if vendor is not None or region is not None:
+        out.warning(
+            "--vendor and --region are deprecated, use --geo-region: the platform picks a cloud provider and region"
+            " there that offers the instance."
+        )
+
     api = get_hf_api(token=token)
-    endpoint = api.create_inference_endpoint(
-        name=name,
-        repository=repo,
-        framework=framework,
-        accelerator=accelerator,
-        instance_size=instance_size,
-        instance_type=instance_type,
-        geo_region=geo_region,
-        region=region,
-        vendor=vendor,
-        namespace=namespace,
-        task=task,
-        token=token,
-        min_replica=min_replica,
-        max_replica=max_replica,
-        scaling_metric=scaling_metric,
-        scaling_threshold=scaling_threshold,
-        scale_to_zero_timeout=scale_to_zero_timeout,
-        revision=revision,
-        **params,
-    )
+    with warnings.catch_warnings():
+        # Already reported above in CLI terms.
+        warnings.filterwarnings("ignore", message="`vendor` and `region` are deprecated", category=FutureWarning)
+        endpoint = api.create_inference_endpoint(
+            name=name,
+            repository=repo,
+            framework=framework,
+            accelerator=accelerator,
+            instance_size=instance_size,
+            instance_type=instance_type,
+            geo_region=geo_region,
+            region=region,
+            vendor=vendor,
+            namespace=namespace,
+            task=task,
+            token=token,
+            min_replica=min_replica,
+            max_replica=max_replica,
+            scaling_metric=scaling_metric,
+            scaling_threshold=scaling_threshold,
+            scale_to_zero_timeout=scale_to_zero_timeout,
+            revision=revision,
+            **params,
+        )
     out.dict(endpoint.raw)
     out.hint(f"Use 'hf endpoints describe {name}' to check the deployment status.")
 

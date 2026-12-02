@@ -2673,6 +2673,17 @@ class TestInferenceEndpointsCommands:
         output = json.loads(result.stdout)
         assert output[0]["name"] == "demo"
 
+    def test_list_shows_geo_region(self, runner: CliRunner) -> None:
+        placed = Mock(raw={"name": "placed", "compute": {"geoRegion": "europe"}, "provider": {"vendor": "aws"}})
+        pinned = Mock(raw={"name": "pinned", "compute": {"geoRegion": None}, "provider": {"vendor": "aws"}})
+        with patch("huggingface_hub.cli.inference_endpoints.get_hf_api") as api_cls:
+            api_cls.return_value.list_inference_endpoints.return_value = [placed, pinned]
+            result = runner.invoke(app, ["endpoints", "ls", "--format", "json"])
+        assert result.exit_code == 0
+        output = json.loads(result.stdout)
+        assert [row["geo_region"] for row in output] == ["europe", ""]
+        assert not {"vendor", "region"} & output[0].keys()
+
     def test_list_with_format_and_quiet(self, runner: CliRunner) -> None:
         endpoint = Mock(raw={"name": "demo", "status": {"state": "running"}, "model": {"repository": "user/model"}})
         with patch("huggingface_hub.cli.inference_endpoints.get_hf_api") as api_cls:
@@ -2750,6 +2761,39 @@ class TestInferenceEndpointsCommands:
             revision=None,
         )
         assert '"name": "hub"' in result.stdout
+
+    def test_deploy_with_vendor_and_region_warns_in_cli_terms(self, runner: CliRunner) -> None:
+        api = HfApi(token="hf_fake")
+        with (
+            patch("huggingface_hub.cli.inference_endpoints.get_hf_api", return_value=api),
+            patch("huggingface_hub.hf_api.get_session") as get_session,
+        ):
+            get_session.return_value.post.return_value.json.return_value = {
+                "name": "pinned",
+                "model": {"repository": "gpt2", "framework": "pytorch", "revision": None, "task": None},
+                "status": {
+                    "state": "pending",
+                    "createdAt": "2025-03-07T15:30:13Z",
+                    "updatedAt": "2025-03-07T15:30:13Z",
+                },
+                "healthRoute": "/health",
+                "type": "authenticated",
+            }
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                result = runner.invoke(
+                    app,
+                    ["endpoints", "deploy", "pinned", "--namespace", "me", "--repo", "gpt2", "--framework", "pytorch"]
+                    + ["--accelerator", "cpu", "--instance-type", "intel-spr", "--instance-size", "x1"]
+                    + ["--vendor", "aws", "--region", "us-east-1"],
+                )
+        assert result.exit_code == 0, result.output
+        assert "Warning: --vendor and --region are deprecated, use --geo-region" in result.stderr
+        assert not [w for w in caught if issubclass(w.category, FutureWarning)]  # the library's, already reported
+        assert get_session.return_value.post.call_args.kwargs["json"]["provider"] == {
+            "vendor": "aws",
+            "region": "us-east-1",
+        }
 
     def test_deploy_custom_image(self, runner: CliRunner) -> None:
         endpoint = Mock(raw={"name": "custom"})
