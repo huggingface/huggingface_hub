@@ -543,11 +543,12 @@ class InferenceEndpointHardware:
         num_accelerators (`int`):
             Number of accelerator units per replica.
         num_cpus (`int`, *optional*):
-            Number of vCPUs per replica, the lowest across the cloud providers offering it.
-        memory_gb (`float`):
-            RAM per replica, in GB, the lowest across the cloud providers offering it.
+            Number of vCPUs per replica. CPU instances only, `None` otherwise.
+        memory_gb (`float`, *optional*):
+            RAM per replica, in GB. CPU instances only, `None` otherwise.
         gpu_memory_gb (`int`, *optional*):
-            Total GPU memory per replica, in GB (i.e. summed over `num_accelerators`). `None` for non-GPU hardware.
+            Total accelerator memory per replica, in GB (i.e. summed over `num_accelerators`). `None` for CPU
+            instances.
         price_per_hour (`float`):
             Cost per replica per hour, in USD, the highest across the cloud providers offering it.
         geo_regions (`dict[str, str]`):
@@ -578,7 +579,7 @@ class InferenceEndpointHardware:
     architecture: str
     num_accelerators: int
     num_cpus: int | None
-    memory_gb: float
+    memory_gb: float | None
     gpu_memory_gb: int | None
     price_per_hour: float
     geo_regions: dict[str, str]
@@ -591,6 +592,8 @@ class InferenceEndpointHardware:
     def from_raw(cls, raw: dict) -> "InferenceEndpointHardware":
         """Initialize object from a raw compute dictionary of the API response."""
         quota = raw["quota"]
+        # The host's vCPUs and RAM are only meaningful to customers on CPU instances.
+        is_cpu = raw["accelerator"] == "cpu"
         return cls(
             id=f"{raw['instanceType']}-{raw['instanceSize']}",
             accelerator=raw["accelerator"],
@@ -598,8 +601,8 @@ class InferenceEndpointHardware:
             instance_size=raw["instanceSize"],
             architecture=raw["architecture"],
             num_accelerators=raw["numAccelerators"],
-            num_cpus=raw.get("numCpus"),
-            memory_gb=raw["memoryGb"],
+            num_cpus=raw.get("numCpus") if is_cpu else None,
+            memory_gb=raw["memoryGb"] if is_cpu else None,
             gpu_memory_gb=raw.get("gpuMemoryGb"),
             price_per_hour=raw["pricePerHour"],
             geo_regions={geo["geoRegionName"]: geo["computeStatus"] for geo in raw["geoRegions"]},

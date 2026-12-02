@@ -27,7 +27,7 @@ from ._cli_utils import (
     typer_factory,
 )
 from ._framework import Argument, Option
-from ._output import _dataclass_to_dict, out
+from ._output import OutputFormat, _dataclass_to_dict, out
 
 
 ie_cli = typer_factory(help="Manage Hugging Face Inference Endpoints.")
@@ -184,6 +184,11 @@ def _availability(hw: InferenceEndpointHardware) -> str:
     return ", ".join(regions) or "not available"
 
 
+def _memory_gb(hw: InferenceEndpointHardware) -> float | None:
+    """The memory that matters on this hardware, for the table: RAM on CPU instances, accelerator memory otherwise."""
+    return hw.memory_gb if hw.accelerator == "cpu" else hw.gpu_memory_gb
+
+
 @ie_cli.command(
     "hardware",
     examples=[
@@ -247,6 +252,8 @@ def hardware(
     items = [
         _dataclass_to_dict(hw)
         | {"quota": f"{hw.used_accelerators}/{hw.max_accelerators}", "availability": _availability(hw)}
+        # One memory column in the table; JSON keeps `memory_gb` and `gpu_memory_gb` as the dataclass has them.
+        | ({} if out.mode == OutputFormat.json else {"memory_gb": _memory_gb(hw)})
         for hw in visible
     ]
     out.table(
@@ -257,7 +264,6 @@ def hardware(
             "instance_type",
             "instance_size",
             "memory_gb",
-            "gpu_memory_gb",
             "price_per_hour",
             "quota",
             "availability",

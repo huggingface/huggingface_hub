@@ -176,6 +176,7 @@ MOCK_COMPUTES = {
             "instanceType": "intel-spr",
             "instanceSize": "x1",
             "numAccelerators": 1,
+            "numCpus": 1,
             "memoryGb": 2.0,
             "gpuMemoryGb": None,
             "pricePerHour": 0.033,
@@ -215,13 +216,13 @@ def test_list_hardware(mock_get_session: Mock):
 
     gpu, cpu, deprecated = hardware
     assert (gpu.accelerator, gpu.instance_type, gpu.instance_size) == ("gpu", "nvidia-l4", "x1")
-    assert (gpu.gpu_memory_gb, gpu.num_cpus, gpu.price_per_hour) == (24, 7, 0.8)
+    assert (gpu.gpu_memory_gb, gpu.price_per_hour) == (24, 0.8)
     assert (gpu.used_accelerators, gpu.max_accelerators) == (1, 16)
     assert gpu.geo_regions == {"north-america": "available", "europe": "low_availability"}
 
-    # 'gpuMemoryGb' is null and 'numCpus' is missing on CPU hardware.
-    assert cpu.gpu_memory_gb is None
-    assert cpu.num_cpus is None
+    # The host's vCPUs and RAM are dropped on accelerator instances, and accelerator memory on CPU ones.
+    assert (gpu.num_cpus, gpu.memory_gb) == (None, None)
+    assert (cpu.num_cpus, cpu.memory_gb, cpu.gpu_memory_gb) == (1, 2.0, None)
 
     # Hardware that cannot be deployed on right now is returned as well.
     assert (deprecated.deprecated, deprecated.reserved) == (True, True)

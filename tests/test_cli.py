@@ -3218,8 +3218,8 @@ def _hardware(instance_type: str, **kwargs) -> InferenceEndpointHardware:
         "instance_size": "x1",
         "architecture": instance_type.title(),
         "num_accelerators": 1,
-        "num_cpus": 7,
-        "memory_gb": 30.0,
+        "num_cpus": None,
+        "memory_gb": None,
         "gpu_memory_gb": 24,
         "price_per_hour": 0.8,
         "geo_regions": {"north-america": "available"},
@@ -3238,11 +3238,12 @@ class TestInferenceEndpointsHardwareCommand:
     HARDWARE = [
         _hardware("nvidia-h200", price_per_hour=5.0, deprecated=True),
         _hardware("nvidia-h100", price_per_hour=10.0, max_accelerators=0, used_accelerators=0),
-        _hardware("intel-spr", accelerator="cpu", price_per_hour=0.033, gpu_memory_gb=None, num_cpus=None),
+        _hardware("intel-spr", accelerator="cpu", price_per_hour=0.033, num_cpus=1, memory_gb=2.0, gpu_memory_gb=None),
         _hardware("nvidia-l4"),
         _hardware(
             "nvidia-a100",
             price_per_hour=3.6,
+            gpu_memory_gb=80,
             geo_regions={"europe": "available", "north-america": "low_availability"},
         ),
     ]
@@ -3262,6 +3263,9 @@ class TestInferenceEndpointsHardwareCommand:
         assert [hw["id"] for hw in listed] == ["intel-spr-x1", "nvidia-a100-x1", "nvidia-l4-x1"]
         assert listed[0]["price_per_hour"] == 0.033  # a number, not "$0.033"
         assert listed[1]["geo_regions"] == {"europe": "available", "north-america": "low_availability"}
+        # JSON keeps the dataclass fields: host RAM on CPU rows only, accelerator memory on GPU rows.
+        assert (listed[0]["memory_gb"], "gpu_memory_gb" in listed[0]) == (2.0, False)
+        assert ("memory_gb" in listed[1], "num_cpus" in listed[1], listed[1]["gpu_memory_gb"]) == (False, False, 80)
 
     def test_all_includes_hardware_that_cannot_be_deployed_on(self, runner: CliRunner, api: Mock) -> None:
         result = runner.invoke(app, ["endpoints", "hardware", "--all", "--format", "json"])
@@ -3320,7 +3324,11 @@ class TestInferenceEndpointsHardwareCommand:
     def test_human_output_reports_quota_availability_and_a_deploy_command(self, runner: CliRunner, api: Mock) -> None:
         result = runner.invoke(app, ["endpoints", "hardware", "--geo-region", "europe", "--format", "human"])
         assert result.exit_code == 0
-        assert {"MEMORY_GB", "GPU_MEMORY_GB", "AVAILABILITY"} <= set(result.stdout.splitlines()[0].split())
+        headers = result.stdout.splitlines()[0].split()
+        assert {"MEMORY_GB", "AVAILABILITY"} <= set(headers)
+        assert "GPU_MEMORY_GB" not in headers
+        row = result.stdout.splitlines()[2].split()
+        assert row[headers.index("MEMORY_GB")] == "80"  # accelerator memory on a GPU row
         assert "3.6" in result.stdout  # price, as a bare number
         assert "1/16" in result.stdout  # quota, as used/max
         assert "europe, north-america (low)" in result.stdout
