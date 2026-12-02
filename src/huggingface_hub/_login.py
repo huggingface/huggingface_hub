@@ -55,6 +55,11 @@ from .utils._oauth_device import OAuthTokenResponse, poll_device_token, request_
 
 _REVOKE_TOKENS_BATCH_SIZE = 1000
 
+_ALREADY_LOGGED_IN_MESSAGE = (
+    "You are already logged in. Logging in again saves one more token and makes it the active one. "
+    "Use `hf auth switch` to switch between saved tokens."
+)
+
 
 logger = logging.get_logger(__name__)
 
@@ -91,7 +96,8 @@ def login(
             is provided; ignored by the browser-based flow.
         skip_if_logged_in (`bool`, defaults to `True`):
             If `True`, do not prompt for token if user is already logged in.
-            Set to `False` to force re-login. In CLI, use `--force` instead.
+            Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
+            the active one. `hf auth login` always logs in again.
     Raises:
         [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError)
             If an organization token is passed. Only personal account tokens are valid
@@ -333,14 +339,15 @@ def interpreter_login(*, skip_if_logged_in: bool = True) -> None:
     Args:
         skip_if_logged_in (`bool`, defaults to `True`):
             If `True`, do not prompt for token if user is already logged in.
-            Set to `False` to force re-login. In CLI, use `--force` instead.
+            Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
+            the active one. `hf auth login` always logs in again.
     """
     if skip_if_logged_in and get_token() is not None:
-        logger.info("User is already logged in. Use `hf auth login --force` to force re-login.")
+        logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
     if get_token() is not None:
-        logger.info("Note: a token is already saved on this machine. Logging in again will replace the active token.")
+        logger.info(_ALREADY_LOGGED_IN_MESSAGE)
 
     if _prompt_login_method() == "token":
         _paste_token_login()
@@ -384,10 +391,11 @@ def notebook_login(*, skip_if_logged_in: bool = True) -> None:
     Args:
         skip_if_logged_in (`bool`, defaults to `True`):
             If `True`, do not prompt for token if user is already logged in.
-            Set to `False` to force re-login. In CLI, use `--force` instead.
+            Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
+            the active one. `hf auth login` always logs in again.
     """
     if skip_if_logged_in and get_token() is not None:
-        logger.info("User is already logged in. Use `hf auth login --force` to force re-login.")
+        logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
     try:

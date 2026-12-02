@@ -2053,10 +2053,13 @@ class TestAuthLoginCommand:
         assert "Login successful: logged in as testuser" in result.stdout
 
     def test_login_agent_already_logged_in(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.auth.get_token", return_value="hf_existing"):
-            result = runner.invoke(app, ["auth", "login", "--format", "agent"])
+        """Like `gh auth login`, logging in again starts a new login instead of returning early."""
+        with self._patched_device_flow():
+            with patch("huggingface_hub.cli.auth.get_token", return_value="hf_existing"):
+                result = runner.invoke(app, ["auth", "login", "--format", "agent"])
         assert result.exit_code == 0
-        assert "Already logged in" in result.stdout
+        assert "You are already logged in" in result.stderr
+        assert "Login successful: logged in as testuser" in result.stdout
 
     @pytest.mark.parametrize("fmt", ["json", "quiet"])
     def test_login_rejects_non_interactive_formats(self, runner: CliRunner, fmt: str) -> None:
