@@ -57,7 +57,7 @@ _REVOKE_TOKENS_BATCH_SIZE = 1000
 
 _ALREADY_LOGGED_IN_MESSAGE = (
     "You are already logged in. Logging in again saves one more token and makes it the active one, "
-    "without revoking the previous one. Use `hf auth switch` to switch between saved tokens."
+    "without deleting the previous one. Use `hf auth switch` to switch between saved tokens."
 )
 
 
@@ -543,6 +543,7 @@ def _set_active_token(
     token = _get_token_by_name(token_name)
     if not token:
         raise ValueError(f"Token {token_name} not found in {constants.HF_STORED_TOKENS_PATH}")
+    _store_legacy_token()
     if add_to_git_credential:
         if _is_git_credential_helper_configured():
             set_git_credential(token)
@@ -555,6 +556,27 @@ def _set_active_token(
     # Write token to HF_TOKEN_PATH
     _write_secret(Path(constants.HF_TOKEN_PATH), token)
     logger.info(f"Your token has been saved to {constants.HF_TOKEN_PATH}")
+
+
+def _store_legacy_token() -> None:
+    """Save the active token to the stored tokens if it's not there yet, so that it's not lost when overwritten.
+
+    Happens when the token file was written by an older version of `huggingface_hub` or by hand.
+    """
+    legacy_token = _get_token_from_file()
+    stored_tokens = get_stored_tokens()
+    if legacy_token is None or legacy_token in stored_tokens.values():
+        return
+    token_name = "legacy-token"
+    i = 1
+    while token_name in stored_tokens:  # never overwrite a saved token
+        i += 1
+        token_name = f"legacy-token-{i}"
+    _save_token(token=legacy_token, token_name=token_name)
+    logger.info(
+        f"Hint: your previous active token was not in the saved tokens: it has been saved as `{token_name}`. "
+        f"Use `hf auth logout --token-name {token_name}` to delete it from this machine."
+    )
 
 
 def _is_git_credential_helper_configured() -> bool:

@@ -126,6 +126,26 @@ class TestSetActiveToken:
         _set_active_token("test_token", add_to_git_credential=False)
         assert _get_token_from_file() == TOKEN
 
+    def test_set_active_token_stores_legacy_token(self):
+        # Active token written by an older version: not in the stored tokens
+        with open(constants.HF_TOKEN_PATH, "w") as f:
+            f.write(OTHER_TOKEN)
+        _save_token(TOKEN, "test_token")
+        _save_token("hf_unrelated", "legacy-token")  # name already taken: must not be overwritten
+
+        _set_active_token("test_token", add_to_git_credential=False)
+
+        assert _get_token_from_file() == TOKEN
+        assert get_stored_tokens() == {
+            "test_token": TOKEN,
+            "legacy-token": "hf_unrelated",
+            "legacy-token-2": OTHER_TOKEN,
+        }
+
+        # Already stored: nothing new is saved when switching again
+        _set_active_token("legacy-token-2", add_to_git_credential=False)
+        assert len(get_stored_tokens()) == 3
+
     def test_set_active_token_non_existent(self):
         non_existent_token = "non_existent"
         with pytest.raises(ValueError, match="Token non_existent not found in .*"):
