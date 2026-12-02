@@ -5607,7 +5607,7 @@ class TestSkillGeneration:
         # Command-specific flags appear inline
         assert "--include TEXT" in download_line
         assert "--local-dir TEXT" in download_line
-        # Common flags appear inline, except --token (kept in common-options glossary)
+        # Common flags appear inline, except --token
         assert "--token" not in download_line
         # Enum options render their choices inline rather than a generic CHOICE/VALUE hint
         assert "--type [model|dataset|space|kernel]" in download_line
@@ -5622,8 +5622,6 @@ class TestSkillGeneration:
 
     def test_common_options_glossary(self) -> None:
         md = build_skill_md()
-        assert "`--token`" in md
-        assert "Prefer setting `HF_TOKEN` env var instead of passing `--token`." in md
         assert "`--format`" in md
         assert "`--revision`" in md
 
@@ -5638,7 +5636,7 @@ class TestSkillGeneration:
         jobs_group = click_app.get_command(ctx, "jobs")
         assert isinstance(jobs_group, Group)
         leaves = _collect_leaf_commands(jobs_group, ctx, ["jobs"])
-        leaf_paths = [" ".join(path) for path, _ in leaves]
+        leaf_paths = [" ".join(path) for path, _, _ in leaves]
         assert any("jobs scheduled run" in p for p in leaf_paths)
         assert any("jobs uv run" in p for p in leaf_paths)
 
