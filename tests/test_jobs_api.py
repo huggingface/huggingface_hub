@@ -183,7 +183,7 @@ def test_parse_timeout_seconds(value: int | float | str, expected: int) -> None:
     assert _parse_timeout_seconds(value, name="timeout") == expected
 
 
-@pytest.mark.parametrize("value", ["1h30m", "10min", "abc", "m"])
+@pytest.mark.parametrize("value", ["1h30m", "10min", "abc", "m", ""])
 def test_parse_timeout_seconds_invalid(value: str) -> None:
     with pytest.raises(ValueError, match=rf"Could not parse scheduling_timeout '{value}'"):
         _parse_timeout_seconds(value, name="scheduling_timeout")

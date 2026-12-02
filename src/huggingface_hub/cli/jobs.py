@@ -672,8 +672,11 @@ JobVolumesOpt = Annotated[
 jobs_cli = typer_factory(help="Run and manage Jobs on the Hub.")
 
 
-def _wait_while_scheduling(api: HfApi, job: JobInfo) -> None:
-    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long."""
+def _wait_while_scheduling(api: HfApi, job: JobInfo) -> JobInfo:
+    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long.
+
+    Returns the last known state of the Job.
+    """
     status = out.status()
     start = time.monotonic()
     try:
@@ -688,16 +691,19 @@ def _wait_while_scheduling(api: HfApi, job: JobInfo) -> None:
         pass  # best effort: if a poll fails, start streaming the logs right away
     finally:
         status.update("")
+    return job
 
 
 def _stream_logs_and_check_status(api: HfApi, job: JobInfo) -> None:
     """Stream Job logs until the Job ends, then fail the command if the Job did not complete successfully."""
     try:
-        _wait_while_scheduling(api, job)
-        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=True):
-            out.text(log)
-        # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
-        final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
+        final = _wait_while_scheduling(api, job)
+        # A Job can end while scheduling (e.g. scheduling timeout): its logs stream would never close.
+        if final.status.stage not in TERMINAL_JOB_STAGES:
+            for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=True):
+                out.text(log)
+            # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
+            final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
     except KeyboardInterrupt:
         job_ref = f"{job.owner.name}/{job.id}"
         out.hint(

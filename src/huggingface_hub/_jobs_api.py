@@ -657,7 +657,7 @@ def _parse_timeout_seconds(value: int | float | str, *, name: str) -> int:
     """Parse a duration given as a number of seconds or as a number followed by a unit (s, m, h or d)."""
     time_units_factors = {"s": 1, "m": 60, "h": 3600, "d": 3600 * 24}
     try:
-        if isinstance(value, str) and value[-1] in time_units_factors:
+        if isinstance(value, str) and value and value[-1] in time_units_factors:
             return int(float(value[:-1]) * time_units_factors[value[-1]])
         return int(value)
     except ValueError:
@@ -707,7 +707,7 @@ def _create_job_spec(
     # timeouts are optional
     if timeout:
         job_spec["timeoutSeconds"] = _parse_timeout_seconds(timeout, name="timeout")
-    if scheduling_timeout:
+    if scheduling_timeout is not None:
         job_spec["schedulingTimeoutSeconds"] = _parse_timeout_seconds(scheduling_timeout, name="scheduling_timeout")
     if attempts is not None:
         job_spec["attempts"] = attempts
