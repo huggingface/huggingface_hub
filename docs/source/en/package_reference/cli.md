@@ -247,7 +247,7 @@ Learn more
 
 ### `hf auth whoami`
 
-Find out which huggingface.co account you are logged in as.
+Find out which huggingface.co account you are logged in as. Use `--raw` to see the raw whoami response including token's permissions.
 
 **Usage**:
 
@@ -257,6 +257,7 @@ $ hf auth whoami [OPTIONS]
 
 **Options**:
 
+* `--raw / --no-raw`: Print the raw whoami response from the Hub as JSON (token role and fine-grained permissions, orgs, etc.).  [default: no-raw]
 * `--help`: Show this message and exit.
 
 Also accepts the global [formatting options](#formatting-options).
@@ -264,6 +265,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf auth whoami
   $ hf auth whoami --format json
+  $ hf auth whoami --raw
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -4283,7 +4285,12 @@ $ hf resource-groups [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `assign`: Assign an item to a resource group.
+* `create`: Create a resource group in an organization.
+* `delete`: Delete a resource group.
+* `info`: Show a resource group.
+* `list`: List the resource groups of an organization. [alias: ls]
 * `unassign`: Remove an item from its resource group.
+* `update`: Update the name, description or spend limits of a resource group.
 
 ### `hf resource-groups assign`
 
@@ -4318,6 +4325,138 @@ Learn more
   Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
 
 
+### `hf resource-groups create`
+
+Create a resource group in an organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups create [OPTIONS] NAME
+```
+
+**Arguments**:
+
+* `NAME`: Name of the resource group.  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--description TEXT`: Description of the resource group.
+* `--user TEXT`: Member to add, as `username:role` (role: admin, write, contributor, read, no_access or inherit). Can be used multiple times.
+* `--repo TEXT`: Repo to assign to the group. Prefix non-model repos by their type (e.g. `datasets/my-org/my-data`, `spaces/...`, `buckets/...`, `containers/...`). A repo already in another group is moved. Can be used multiple times.
+* `--auto-join [admin|write|contributor|read|no_access|inherit]`: Make organization members join the group automatically, with this role.
+* `--auto-join-scope [all|read_plus]`: Which members auto-join: all of them, or those with at least the read role (read_plus).
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups create research --org my-org
+  $ hf resource-groups create research --org my-org --description "Research team" --user alice:admin --user bob:write
+  $ hf resource-groups create research --org my-org --repo my-org/my-model --repo datasets/my-org/my-data
+  $ hf resource-groups create research --org my-org --auto-join read --auto-join-scope read_plus
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups delete`
+
+Delete a resource group. Its items stay in the organization, without a group.
+
+**Usage**:
+
+```console
+$ hf resource-groups delete [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `-y, --yes`: Skip confirmation prompt.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups info`
+
+Show a resource group.
+
+Prints its description, auto-join setting, spend limits, members and resources.
+Requires being an admin of the group or of the organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups info [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups list`
+
+List the resource groups of an organization. [alias: ls]
+
+Only the groups you administer are listed, or all of them if you are an admin of the organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups list [OPTIONS]
+```
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups ls --org my-org
+  $ hf resource-groups ls --org my-org -q
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
 ### `hf resource-groups unassign`
 
 Remove an item from its resource group. An item belongs to at most one group, so no group is needed.
@@ -4343,6 +4482,42 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf resource-groups unassign my-org/my-model
   $ hf resource-groups unassign my-org/my-data --type dataset
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups update`
+
+Update the name, description or spend limits of a resource group.
+
+**Usage**:
+
+```console
+$ hf resource-groups update [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--name TEXT`: New name of the resource group.
+* `--description TEXT`: New description of the resource group.
+* `--spend-limit TEXT`: Spend limit to set, in cents, as `key=value` (key: total, inferenceProviders, spaces, jobs, endpoints). Can be used multiple times.
+* `--no-spend-limit TEXT`: Spend limit to remove (same keys). Can be used multiple times.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --description "ML research team"
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --spend-limit total=50000 --spend-limit jobs=10000
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
 
 Learn more
   Use `hf <command> --help` for more information about a command.

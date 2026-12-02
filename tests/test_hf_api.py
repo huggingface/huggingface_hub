@@ -74,6 +74,7 @@ from huggingface_hub.hf_api import (
     User,
     WebhookInfo,
     WebhookWatchedItem,
+    _resource_group_repo_payload,
 )
 from huggingface_hub.repocard_data import DatasetCardData, ModelCardData
 from huggingface_hub.utils import (
@@ -328,6 +329,20 @@ class TestResourceGroupItems:
     def test_invalid_item_type(self, api: HfApi) -> None:
         with pytest.raises(ValueError, match="Invalid item type"):
             api.unassign_resource_group_item("my-org/my-repo", item_type="kernel")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "repo, expected",
+        [
+            ("my-org/m", {"type": "model", "name": "my-org/m"}),
+            ("datasets/my-org/d", {"type": "dataset", "name": "my-org/d"}),
+            ("spaces/my-org/s", {"type": "space", "name": "my-org/s"}),
+            ("buckets/my-org/b", {"type": "bucket", "name": "my-org/b"}),
+            ("containers/my-org/c", {"type": "container", "name": "my-org/c"}),
+            ("kernels/my-org/k", {"type": "model", "name": "kernels/my-org/k"}),  # not a resource group repo type
+        ],
+    )
+    def test_resource_group_repo_payload(self, repo: str, expected: dict) -> None:
+        assert _resource_group_repo_payload(repo) == expected
 
 
 class TestCommitApi:
