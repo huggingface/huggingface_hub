@@ -195,8 +195,10 @@ The same is available in the CLI with `hf jobs wait`, which exits with code 0 on
 # Chain on success
 hf jobs wait <job_id> && hf jobs run --detach python:3.12 python eval.py
 
-# Wait for all currently running jobs
-hf jobs ls -q | xargs hf jobs wait
+# Wait for all running or scheduling Jobs. An empty list is a no-op.
+job_ids=$(hf jobs ls -q --limit 0) && if [ -n "$job_ids" ]; then
+    printf '%s\n' "$job_ids" | xargs hf jobs wait
+fi
 ```
 
 Note that a non-detached `hf jobs run` (or `hf jobs uv run`) also exits with a non-zero code if the Job fails, so `hf jobs run ... && next-step` chains correctly without an explicit wait.

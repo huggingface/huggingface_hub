@@ -3394,7 +3394,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf jobs wait <job_id>
   $ hf jobs wait <job_id_1> <job_id_2>
-  $ hf jobs ls -q | xargs hf jobs wait
+  $ hf jobs wait --timeout 30m <job_id>
 
 Learn more
   Use `hf <command> --help` for more information about a command.

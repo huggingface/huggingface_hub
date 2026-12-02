@@ -1300,7 +1300,7 @@ def jobs_cancel(
     examples=[
         "hf jobs wait <job_id>",
         "hf jobs wait <job_id_1> <job_id_2>",
-        "hf jobs ls -q | xargs hf jobs wait",
+        "hf jobs wait --timeout 30m <job_id>",
     ],
 )
 def jobs_wait(

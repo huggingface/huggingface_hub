@@ -1987,9 +1987,11 @@ This command runs the job and shows the logs. You can pass `--detach` to run the
 # Wait until one or more jobs finish (exit code 0 only if all jobs completed successfully)
 >>> hf jobs wait <job_id> [<job_id>...]
 
-# Wait for all currently running jobs
->>> hf jobs ls -q | xargs hf jobs wait
+# For a batch, set a maximum wait time
+>>> hf jobs wait --timeout 30m <job_id> [<job_id>...]
 ```
+
+See [Wait until Jobs finish](./jobs#wait-until-jobs-finish) for an example that waits for all running or scheduling Jobs and handles an empty list.
 
 Non-detached `hf jobs run` and `hf jobs wait` exit with a non-zero code if a Job fails, so you can chain commands with `&&`:
 
