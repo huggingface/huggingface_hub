@@ -263,7 +263,8 @@ def auth_list() -> None:
 def _list_stored_tokens() -> list[dict[str, Any]]:
     """Return the stored access tokens with masked values, flagging the ones that match the current token.
 
-    `expires` is a UTC `datetime`, or `None` for tokens saved without a valid expiration date.
+    `expires` is a UTC `datetime`, or `None` for tokens saved without a valid expiration date. `expired` is `None`
+    for those tokens too.
     """
     # Resolve the current token before reading the file: `get_token()` may refresh an OAuth
     # token and rewrite the stored tokens on the way.
@@ -273,12 +274,14 @@ def _list_stored_tokens() -> list[dict[str, Any]]:
     tokens: list[dict[str, Any]] = []
     for token_name, fields in stored_tokens.items():
         token = fields.get("hf_token", "<not set>")
+        expires = _parse_expiration(fields.get("expires_at"))
         tokens.append(
             {
                 "active": token == current_token,
                 "name": token_name,
                 "token": f"{token[:3]}****{token[-4:]}" if token != "<not set>" else token,
-                "expires": _parse_expiration(fields.get("expires_at")),
+                "expires": expires,
+                "expired": expires.timestamp() < time.time() if expires is not None else None,
             }
         )
     return tokens

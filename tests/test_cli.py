@@ -2088,8 +2088,14 @@ class TestAuthListCommand:
         result = runner.invoke(app, ["auth", "list", "--format", "json"])
         assert result.exit_code == 0
         assert json.loads(result.stdout) == [
-            {"active": True, "name": "personal", "token": "hf_****KgGD", "expires": "2030-01-01 00:00:00+00:00"},
-            {"active": False, "name": "work", "token": "hf_****XXXX", "expires": None},
+            {
+                "active": True,
+                "name": "personal",
+                "token": "hf_****KgGD",
+                "expires": "2030-01-01 00:00:00+00:00",
+                "expired": False,
+            },
+            {"active": False, "name": "work", "token": "hf_****XXXX", "expires": None, "expired": None},
         ]
 
     def test_list_quiet(self, runner: CliRunner) -> None:
@@ -2104,6 +2110,18 @@ class TestAuthListCommand:
         assert "hf_****KgGD" in result.stdout
         assert "2030-01-01" in result.stdout
         assert TOKEN not in result.stdout
+
+    def test_list_marks_expired_tokens(self, runner: CliRunner) -> None:
+        _save_token(TOKEN, "work", expires_at=946684800)
+        result = runner.invoke(app, ["auth", "list", "--format", "json"])
+        assert result.exit_code == 0
+        assert {token["name"]: token["expired"] for token in json.loads(result.stdout)} == {
+            "personal": False,
+            "work": True,
+        }
+
+        result = runner.invoke(app, ["auth", "list", "--format", "human"])
+        assert "EXPIRED" in result.stdout
 
     def test_list_empty_json(self, runner: CliRunner) -> None:
         logout()
