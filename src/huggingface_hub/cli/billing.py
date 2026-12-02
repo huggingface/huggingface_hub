@@ -70,7 +70,10 @@ def credits_info(namespace: NamespaceOpt = None, token: TokenOpt = None) -> None
         ]
     )
     namespace_opt = f" --namespace {namespace}" if namespace else ""
-    out.hint(f"Use `hf billing credits purchase-link 50{namespace_opt} --wait` to ask for a $50 credits purchase.")
+    out.hint(
+        f"Use `hf billing credits purchase-link 50{namespace_opt}` to ask for a $50 credits purchase"
+        " (add `--wait` to block until the purchase is done)."
+    )
 
 
 @credits_cli.command(
