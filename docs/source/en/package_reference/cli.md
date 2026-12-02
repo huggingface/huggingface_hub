@@ -247,7 +247,7 @@ Learn more
 
 ### `hf auth whoami`
 
-Find out which huggingface.co account you are logged in as.
+Find out which huggingface.co account you are logged in as. Use `--raw` to see the raw whoami response including token's permissions.
 
 **Usage**:
 
@@ -257,6 +257,7 @@ $ hf auth whoami [OPTIONS]
 
 **Options**:
 
+* `--raw / --no-raw`: Print the raw whoami response from the Hub as JSON (token role and fine-grained permissions, orgs, etc.).  [default: no-raw]
 * `--help`: Show this message and exit.
 
 Also accepts the global [formatting options](#formatting-options).
@@ -264,6 +265,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf auth whoami
   $ hf auth whoami --format json
+  $ hf auth whoami --raw
 
 Learn more
   Use `hf <command> --help` for more information about a command.

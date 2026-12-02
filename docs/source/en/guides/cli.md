@@ -222,12 +222,32 @@ For more details about authentication, check out [this section](../quick-start#a
 
 ## hf auth whoami
 
-If you want to know if you are logged in, you can use `hf auth whoami`. This command doesn't have any options and simply prints your username and the organizations you are a part of on the Hub:
+If you want to know if you are logged in, you can use `hf auth whoami`. It prints your username and the organizations you are a part of on the Hub:
 
 ```bash
-hf auth whoami
-Wauplin
-orgs:  huggingface,eu-test,OAuthTesters,hf-accelerate,HFSmolCluster
+>>> hf auth whoami
+✓ Logged in
+  user: Wauplin
+  orgs: huggingface,hf-internal-testing,templates
+```
+
+Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`) when applicable:
+
+```bash
+>>> hf auth whoami --raw
+{
+  "type": "user",
+  "name": "Wauplin",
+  ...
+  "auth": {
+    "type": "access_token",
+    "accessToken": {
+      "displayName": "my-token",
+      "role": "fineGrained",
+      "fineGrained": {...}
+    }
+  }
+}
 ```
 
 If you are not logged in, an error message will be printed.
