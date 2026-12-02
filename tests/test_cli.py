@@ -5590,6 +5590,7 @@ class TestSkillGeneration:
         assert "## Commands" in md
         assert "## Common options" in md
         assert "## Uploading agent session traces" in md
+        assert "## Scripting with `--json` and `jq`" in md
         assert "## Tips" in md
         assert "Use `hf <command> --help` for full options, descriptions, usage, and real-world examples" in md
 
