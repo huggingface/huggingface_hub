@@ -31,6 +31,7 @@ from ..utils import (
     CachedRepoInfo,
     CachedRevisionInfo,
     CacheNotFound,
+    DeleteCacheStrategy,
     HFCacheInfo,
     HfUri,
     _format_size,
@@ -589,20 +590,17 @@ def ls(
         )
 
 
-def _execute_delete_strategy(strategy) -> None:
+def _execute_delete_strategy(strategy: DeleteCacheStrategy) -> None:
     """Execute a deletion strategy and raise CLIError if any target paths remain."""
     try:
         strategy.execute()
     except OSError as exc:
         raise CLIError(f"Failed to delete cached files: {exc}") from exc
 
-    remaining = []
-    for attr in ("files", "repos", "snapshots", "refs", "blobs"):
-        paths = getattr(strategy, attr, None)
-        if isinstance(paths, (frozenset, set, list, tuple)):
-            remaining.extend(path for path in paths if path.exists())
+    targets = strategy.files | strategy.repos | strategy.snapshots | strategy.refs | strategy.blobs
+    remaining = sorted(path for path in targets if path.exists())
     if remaining:
-        details = "\n".join(f"  - {path}" for path in sorted(set(remaining)))
+        details = "\n".join(f"  - {path}" for path in remaining)
         raise CLIError(f"Failed to delete some cached files (check permissions):\n{details}")
 
 

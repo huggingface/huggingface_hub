@@ -66,6 +66,12 @@ def _make_revision(
     )
 
 
+def _mock_strategy() -> Mock:
+    """Mocked `DeleteCacheStrategy` with no target paths (nothing left to check after `execute()`)."""
+    empty = frozenset()
+    return Mock(files=empty, repos=empty, snapshots=empty, refs=empty, blobs=empty)
+
+
 def _make_repo(repo_id: str, *, revisions: list[CachedRevisionInfo]) -> CachedRepoInfo:
     return CachedRepoInfo(
         repo_id=repo_id,
@@ -179,7 +185,7 @@ class TestCacheCommand:
         repo_lookup = {"model/user/model": repo}
         revision_lookup = {revision.commit_hash.lower(): (repo, revision)}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -210,7 +216,7 @@ class TestCacheCommand:
         repo_lookup = {"model/openai-community/gpt2": repo}
         revision_lookup = {}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -241,7 +247,7 @@ class TestCacheCommand:
         revision = _make_revision(commit_hash, files=frozenset({file}))
         repo = _make_repo("user/model", revisions=[revision])
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -294,7 +300,7 @@ class TestCacheCommand:
         repo_lookup = {"model/user/model": repo}
         revision_lookup = {revision.commit_hash.lower(): (repo, revision)}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -354,7 +360,7 @@ class TestCacheCommand:
         hf_cache_info = Mock()
         hf_cache_info.repos = frozenset({repo})
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size = 0
         strategy.expected_freed_size_str = "0B"
         hf_cache_info.delete_revisions.return_value = strategy
