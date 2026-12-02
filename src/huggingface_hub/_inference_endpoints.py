@@ -525,16 +525,13 @@ class InferenceEndpointHardware:
     """
     Contains information about a hardware configuration available for Inference Endpoints.
 
-    The `accelerator`, `instance_type` and `instance_size` fields are exactly the values to pass to
-    [`create_inference_endpoint`] (or `hf endpoints deploy`) to deploy on this hardware.
+    Each instance type and size is listed once, with its availability in each geographic region. The `accelerator`,
+    `instance_type` and `instance_size` fields, and optionally one of the `geo_regions`, are exactly the values to
+    pass to [`create_inference_endpoint`] (or `hf endpoints deploy`) to deploy on this hardware.
 
     Args:
         id (`str`):
-            Unique hardware identifier, e.g. `"aws-us-east-1-nvidia-l4-x1"`.
-        vendor (`str`):
-            The cloud provider hosting the hardware, e.g. `"aws"`.
-        region (`str`):
-            The cloud region the hardware is available in, e.g. `"us-east-1"`.
+            Unique hardware identifier, `"<instance_type>-<instance_size>"`, e.g. `"nvidia-l4-x1"`.
         accelerator (`str`):
             The type of hardware accelerator, e.g. `"cpu"`, `"gpu"` or `"neuron"`.
         instance_type (`str`):
@@ -546,16 +543,20 @@ class InferenceEndpointHardware:
         num_accelerators (`int`):
             Number of accelerator units per replica.
         num_cpus (`int`, *optional*):
-            Number of vCPUs per replica.
+            Number of vCPUs per replica, the lowest across the cloud providers offering it.
         memory_gb (`float`):
-            RAM per replica, in GB.
+            RAM per replica, in GB, the lowest across the cloud providers offering it.
         gpu_memory_gb (`int`, *optional*):
             Total GPU memory per replica, in GB (i.e. summed over `num_accelerators`). `None` for non-GPU hardware.
         price_per_hour (`float`):
-            Cost per replica per hour, in USD.
-        status (`str`):
-            Availability of the hardware: `"available"`, `"low_availability"`, `"not_available"`, `"reserved"` or
-            `"deprecated"`.
+            Cost per replica per hour, in USD, the highest across the cloud providers offering it.
+        geo_regions (`dict[str, str]`):
+            Availability per geographic region, e.g. `{"north-america": "available", "europe": "low_availability"}`.
+            Values are `"available"`, `"low_availability"` or `"not_available"`.
+        deprecated (`bool`):
+            Whether the hardware is no longer offered for new Inference Endpoints.
+        reserved (`bool`):
+            Whether the hardware is only usable by namespaces with a quota for it.
         max_accelerators (`int`):
             Maximum number of accelerators of this type the namespace is allowed to run.
         used_accelerators (`int`):
@@ -566,13 +567,11 @@ class InferenceEndpointHardware:
         >>> from huggingface_hub import list_inference_endpoints_hardware
         >>> hardware = list_inference_endpoints_hardware()
         >>> hardware[0]
-        InferenceEndpointHardware(id='aws-us-east-1-nvidia-l4-x1', vendor='aws', region='us-east-1', ...)
+        InferenceEndpointHardware(id='nvidia-l4-x1', accelerator='gpu', instance_type='nvidia-l4', ...)
         ```
     """
 
     id: str
-    vendor: str
-    region: str
     accelerator: str
     instance_type: str
     instance_size: str
@@ -582,18 +581,18 @@ class InferenceEndpointHardware:
     memory_gb: float
     gpu_memory_gb: int | None
     price_per_hour: float
-    status: str
+    geo_regions: dict[str, str]
+    deprecated: bool
+    reserved: bool
     max_accelerators: int
     used_accelerators: int
 
     @classmethod
-    def from_raw(cls, raw: dict, *, vendor: str, region: str) -> "InferenceEndpointHardware":
-        """Initialize object from a raw compute dictionary, nested under a vendor and a region in the API response."""
+    def from_raw(cls, raw: dict) -> "InferenceEndpointHardware":
+        """Initialize object from a raw compute dictionary of the API response."""
         quota = raw["quota"]
         return cls(
-            id=raw["id"],
-            vendor=vendor,
-            region=region,
+            id=f"{raw['instanceType']}-{raw['instanceSize']}",
             accelerator=raw["accelerator"],
             instance_type=raw["instanceType"],
             instance_size=raw["instanceSize"],
@@ -603,7 +602,9 @@ class InferenceEndpointHardware:
             memory_gb=raw["memoryGb"],
             gpu_memory_gb=raw.get("gpuMemoryGb"),
             price_per_hour=raw["pricePerHour"],
-            status=raw["status"],
+            geo_regions={geo["geoRegionName"]: geo["computeStatus"] for geo in raw["geoRegions"]},
+            deprecated=raw["deprecated"],
+            reserved=raw["reserved"],
             max_accelerators=quota["maxAccelerators"],
             used_accelerators=quota["usedAccelerators"],
         )

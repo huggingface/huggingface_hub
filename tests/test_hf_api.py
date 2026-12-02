@@ -19,6 +19,7 @@ import subprocess
 import time
 import types
 import uuid
+import warnings
 from collections.abc import Iterable
 from concurrent.futures import Future
 from dataclasses import fields
@@ -4709,8 +4710,6 @@ def test_create_inference_endpoint_custom_image_payload(
         accelerator="gpu",
         instance_size="medium",
         instance_type="nvidia-a10g",
-        region="us-east-1",
-        vendor="aws",
         type="authenticated",
         task="text-generation",
         namespace="Wauplin",
@@ -4742,8 +4741,6 @@ def test_create_inference_endpoint_private_link_payload(mocker):
         "accelerator": "cpu",
         "instance_size": "x2",
         "instance_type": "intel-icl",
-        "region": "us-east-1",
-        "vendor": "aws",
         "namespace": "Wauplin",
     }
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
@@ -4786,20 +4783,24 @@ def test_create_inference_endpoint_placement_payload(
     }
 
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
-    api.create_inference_endpoint(
-        name="placed-endpoint",
-        repository="gpt2",
-        framework="pytorch",
-        accelerator="gpu",
-        instance_type="nvidia-l4",
-        instance_size="x1",
-        namespace="Wauplin",
-        **placement,
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        api.create_inference_endpoint(
+            name="placed-endpoint",
+            repository="gpt2",
+            framework="pytorch",
+            accelerator="gpu",
+            instance_type="nvidia-l4",
+            instance_size="x1",
+            namespace="Wauplin",
+            **placement,
+        )
 
     payload = mock_session.post.call_args.kwargs["json"]
     assert payload["compute"].get("geoRegion") == expected_geo_region
     assert payload.get("provider") == expected_provider
+    deprecations = [w for w in caught if issubclass(w.category, FutureWarning) and "geo_region" in str(w.message)]
+    assert len(deprecations) == (1 if "vendor" in placement else 0)
 
 
 @pytest.mark.parametrize(
@@ -4877,8 +4878,6 @@ def test_create_inference_endpoint_rejects_invalid_registry_credentials(
             accelerator="gpu",
             instance_size="medium",
             instance_type="nvidia-a10g",
-            region="us-east-1",
-            vendor="aws",
             namespace="Wauplin",
             custom_image=custom_image,
             **registry_credentials,
@@ -4911,8 +4910,6 @@ def test_create_inference_endpoint_container_command_and_args_payload(mocker):
         accelerator="gpu",
         instance_size="x8",
         instance_type="nvidia-h200",
-        region="us-east-1",
-        vendor="aws",
         type="authenticated",
         namespace="Wauplin",
         custom_image={"url": "nexagi/sglang:v0.5.12", "healthRoute": "/health", "port": 30000},

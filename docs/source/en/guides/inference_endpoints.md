@@ -34,16 +34,16 @@ Pass a `repo_id` to [`create_inference_endpoint_from_catalog`] to deploy a model
 
 ## Find hardware to deploy on
 
-The `accelerator`, `instance_type` and `instance_size` values accepted by [`create_inference_endpoint`] depend on each other. Use [`list_inference_endpoints_hardware`] to list the valid combinations, along with their price per hour and the accelerator quota of your namespace:
+The `accelerator`, `instance_type` and `instance_size` values accepted by [`create_inference_endpoint`] depend on each other. Use [`list_inference_endpoints_hardware`] to list the valid combinations, along with their availability in each geographic region (`geo_regions`), their price per hour and the accelerator quota of your namespace:
 
 ```py
 >>> from huggingface_hub import list_inference_endpoints_hardware
 
 >>> for hw in list_inference_endpoints_hardware():
-...     if hw.accelerator == "gpu" and hw.status == "available":
-...         print(hw.vendor, hw.region, hw.instance_type, hw.instance_size, hw.price_per_hour)
-aws us-east-1 nvidia-l4 x1 0.8
-aws us-east-1 nvidia-l4 x4 3.8
+...     if hw.accelerator == "gpu" and hw.geo_regions.get("europe") == "available":
+...         print(hw.instance_type, hw.instance_size, hw.price_per_hour)
+nvidia-l4 x1 0.8
+nvidia-l4 x4 3.8
 ...
 ```
 
@@ -56,7 +56,7 @@ Quota is per namespace, so pass the `namespace` you will deploy into (it default
 Or via CLI:
 
 ```bash
-hf endpoints hardware --accelerator gpu
+hf endpoints hardware --accelerator gpu --geo-region europe
 ```
 
 ## Create an Inference Endpoint

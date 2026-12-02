@@ -9561,6 +9561,12 @@ class HfApi:
             raise ValueError("`vendor` and `region` must be set together.")
         if geo_region is not None and vendor is not None:
             raise ValueError("Set either `geo_region` or `vendor` and `region`, not both.")
+        if vendor is not None:
+            warnings.warn(
+                "`vendor` and `region` are deprecated and will be removed in a future version. Use `geo_region`"
+                " instead: the platform picks a cloud provider and region there that offers the instance.",
+                FutureWarning,
+            )
 
         namespace = namespace or self._get_namespace(token=token)
 
@@ -10190,8 +10196,9 @@ class HfApi:
     ) -> list[InferenceEndpointHardware]:
         """List the hardware available to deploy an Inference Endpoint on.
 
-        Each entry carries the exact `accelerator`, `instance_type` and `instance_size` values expected by
-        [`create_inference_endpoint`], along with the price and the accelerator quota of the namespace.
+        Each entry is an instance type and size, with the exact `accelerator`, `instance_type` and `instance_size`
+        values expected by [`create_inference_endpoint`], its availability in each geographic region (`geo_region`),
+        its price and the accelerator quota of the namespace.
 
         Args:
             namespace (`str`, *optional*):
@@ -10202,7 +10209,7 @@ class HfApi:
                 https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
 
         Returns:
-            `list[InferenceEndpointHardware]`: The hardware available in every vendor and region, including the
+            `list[InferenceEndpointHardware]`: The hardware available in any geographic region, including the
             hardware that is currently unavailable or deprecated.
 
         Example:
@@ -10210,24 +10217,19 @@ class HfApi:
         >>> from huggingface_hub import HfApi
         >>> api = HfApi()
         >>> hardware = api.list_inference_endpoints_hardware()
-        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.status == "available"]
-        ['aws-us-east-1-nvidia-l4-x1', 'aws-us-east-1-nvidia-l4-x4', ...]
+        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.geo_regions.get("europe") == "available"]
+        ['nvidia-l4-x1', 'nvidia-l4-x4', ...]
         ```
         """
         namespace = namespace or self._get_namespace(token=token)
 
         response = get_session().get(
-            f"{constants.INFERENCE_ENDPOINTS_ENDPOINT}/provider/{namespace}",
+            f"{constants.INFERENCE_ENDPOINTS_ENDPOINT}/compute/{namespace}",
             headers=self._build_hf_headers(token=token),
         )
         hf_raise_for_status(response)
 
-        return [
-            InferenceEndpointHardware.from_raw(compute, vendor=vendor["name"], region=region["name"])
-            for vendor in response.json()["vendors"]
-            for region in vendor["regions"]
-            for compute in region["computes"]
-        ]
+        return [InferenceEndpointHardware.from_raw(compute) for compute in response.json()["computes"]]
 
     def _get_namespace(self, token: bool | str | None = None) -> str:
         """Get the default namespace for the current user."""

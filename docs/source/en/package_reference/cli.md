@@ -2024,8 +2024,9 @@ Learn more
 
 List the hardware available to deploy an Inference Endpoint on.
 
-Only the hardware the namespace can deploy on right now is listed: a usable status, and enough accelerator
-quota left for one replica. Use `--all` to list every combination the API returns.
+Each instance type and size is listed once, with the geographic regions it is offered in. Only the hardware
+the namespace can deploy on right now is listed: offered in a geographic region (`--geo-region` when set), not
+deprecated, and enough accelerator quota left for one replica. Use `--all` to list every one the API returns.
 
 Quota is per namespace, so pass the same `--namespace` you will pass to `hf endpoints deploy`. Prices are in
 USD, per replica per hour.
@@ -2039,8 +2040,7 @@ $ hf endpoints hardware [OPTIONS]
 **Options**:
 
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
-* `--vendor TEXT`: Only show hardware hosted by this cloud provider (e.g. 'aws').
-* `--region TEXT`: Only show hardware available in this cloud region (e.g. 'us-east-1').
+* `--geo-region [north-america|europe]`: Only show hardware offered in this geographic region.
 * `--accelerator TEXT`: Only show hardware with this accelerator (e.g. 'cpu', 'gpu', 'neuron').
 * `--instance-type TEXT`: Only show hardware of this instance type (e.g. 'nvidia-l4').
 * `-a, --all`: Also show hardware that cannot be deployed on right now (unavailable, deprecated or out of quota).
@@ -2051,7 +2051,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf endpoints hardware
-  $ hf endpoints hardware --vendor aws --accelerator gpu
+  $ hf endpoints hardware --geo-region europe --accelerator gpu
 
 Learn more
   Use `hf <command> --help` for more information about a command.

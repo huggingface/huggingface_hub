@@ -150,32 +150,56 @@ def ls(
 
 
 # A denylist like the Endpoints UI uses, so a new server-side status shows up instead of silently disappearing.
-_UNDEPLOYABLE_STATUSES = {"deprecated", "not_available"}
+_UNDEPLOYABLE_STATUS = "not_available"
 
 
-def _is_deployable(hw: InferenceEndpointHardware) -> bool:
-    """Whether the namespace can deploy one replica on this hardware right now: usable status and enough quota."""
+def _in_geo_region(hw: InferenceEndpointHardware, geo_region: str | None) -> dict[str, str]:
+    """The hardware's status per geo region, narrowed to `geo_region` when set."""
+    return {
+        name: status
+        for name, status in hw.geo_regions.items()
+        if geo_region is None or name.lower() == geo_region.lower()
+    }
+
+
+def _is_deployable(hw: InferenceEndpointHardware, geo_region: str | None) -> bool:
+    """Whether the namespace can deploy one replica on this hardware right now: offered in the geo region (any when
+    `None`), not deprecated, and enough quota."""
     return (
-        hw.status not in _UNDEPLOYABLE_STATUSES and hw.max_accelerators - hw.used_accelerators >= hw.num_accelerators
+        not hw.deprecated
+        and any(status != _UNDEPLOYABLE_STATUS for status in _in_geo_region(hw, geo_region).values())
+        and hw.max_accelerators - hw.used_accelerators >= hw.num_accelerators
     )
+
+
+def _availability(hw: InferenceEndpointHardware) -> str:
+    """Where the hardware can be deployed, for the table (e.g. 'north-america, europe (low)')."""
+    if hw.deprecated:
+        return "deprecated"
+    regions = [
+        name + (" (low)" if status == "low_availability" else "")
+        for name, status in hw.geo_regions.items()
+        if status != _UNDEPLOYABLE_STATUS
+    ]
+    return ", ".join(regions) or "not available"
 
 
 @ie_cli.command(
     "hardware",
     examples=[
         "hf endpoints hardware",
-        "hf endpoints hardware --vendor aws --accelerator gpu",
+        "hf endpoints hardware --geo-region europe --accelerator gpu",
     ],
 )
 def hardware(
     namespace: NamespaceOpt = None,
-    vendor: Annotated[
+    geo_region: Annotated[
         str | None,
-        Option(help="Only show hardware hosted by this cloud provider (e.g. 'aws')."),
-    ] = None,
-    region: Annotated[
-        str | None,
-        Option(help="Only show hardware available in this cloud region (e.g. 'us-east-1')."),
+        Option(
+            "--geo-region",
+            click_type=SoftChoice(["north-america", "europe"]),
+            help="Only show hardware offered in this geographic region.",
+        ),
     ] = None,
     accelerator: Annotated[
         str | None,
@@ -197,8 +221,9 @@ def hardware(
 ) -> None:
     """List the hardware available to deploy an Inference Endpoint on.
 
-    Only the hardware the namespace can deploy on right now is listed: a usable status, and enough accelerator
-    quota left for one replica. Use `--all` to list every combination the API returns.
+    Each instance type and size is listed once, with the geographic regions it is offered in. Only the hardware
+    the namespace can deploy on right now is listed: offered in a geographic region (`--geo-region` when set), not
+    deprecated, and enough accelerator quota left for one replica. Use `--all` to list every one the API returns.
 
     Quota is per namespace, so pass the same `--namespace` you will pass to `hf endpoints deploy`. Prices are in
     USD, per replica per hour.
@@ -210,23 +235,24 @@ def hardware(
     matching = [
         hw
         for hw in hardware_list
-        if (vendor is None or hw.vendor.lower() == vendor.lower())
-        and (region is None or hw.region.lower() == region.lower())
+        if (geo_region is None or _in_geo_region(hw, geo_region))
         and (accelerator is None or hw.accelerator.lower() == accelerator.lower())
         and (instance_type is None or hw.instance_type.lower() == instance_type.lower())
     ]
-    visible = [hw for hw in matching if show_all or _is_deployable(hw)]
+    visible = [hw for hw in matching if show_all or _is_deployable(hw, geo_region)]
     # Smallest size first per instance type; 'instance_size' can't be the key, 'x16' sorts before 'x2'.
-    visible.sort(key=lambda hw: (hw.vendor, hw.region, hw.accelerator, hw.instance_type, hw.num_accelerators))
+    visible.sort(key=lambda hw: (hw.accelerator, hw.instance_type, hw.num_accelerators))
 
-    # Add a quota column, keeping the rest of the dict whole since '--format json' emits it.
-    items = [_dataclass_to_dict(hw) | {"quota": f"{hw.used_accelerators}/{hw.max_accelerators}"} for hw in visible]
+    # Add quota and availability columns, keeping the rest of the dict whole since '--format json' emits it.
+    items = [
+        _dataclass_to_dict(hw)
+        | {"quota": f"{hw.used_accelerators}/{hw.max_accelerators}", "availability": _availability(hw)}
+        for hw in visible
+    ]
     out.table(
         items,
         # Redundant and always-null columns are dropped here but stay in the items for '--format json'.
         headers=[
-            "vendor",
-            "region",
             "accelerator",
             "instance_type",
             "instance_size",
@@ -234,19 +260,19 @@ def hardware(
             "gpu_memory_gb",
             "price_per_hour",
             "quota",
-            "status",
+            "availability",
         ],
         id_key="id",
     )
     # The example must be one 'deploy' accepts, and with '--all' the first row may not be.
-    if (hw := next((hw for hw in visible if _is_deployable(hw)), None)) is not None:
+    if (hw := next((hw for hw in visible if _is_deployable(hw, geo_region)), None)) is not None:
         out.hint(
             f"Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> "
-            f"--vendor {hw.vendor} --region {hw.region} --accelerator {hw.accelerator} "
-            f"--instance-type {hw.instance_type} --instance-size {hw.instance_size}"
+            f"--accelerator {hw.accelerator} --instance-type {hw.instance_type} --instance-size {hw.instance_size}"
+            + (f" --geo-region {geo_region}" if geo_region is not None else "")
         )
     elif visible:  # only reachable with '--all'
-        out.hint("None of these can be deployed on right now, see the QUOTA and STATUS columns.")
+        out.hint("None of these can be deployed on right now, see the QUOTA and AVAILABILITY columns.")
     elif matching:  # all matches were dropped as undeployable
         out.hint("Use '--all' to also show hardware that cannot be deployed on right now.")
     else:
@@ -254,8 +280,7 @@ def hardware(
         unknown = [
             f"{flag} '{value}' (valid: {', '.join(sorted(valid))})"
             for flag, value, valid in (
-                ("--vendor", vendor, {hw.vendor for hw in hardware_list}),
-                ("--region", region, {hw.region for hw in hardware_list}),
+                ("--geo-region", geo_region, {name for hw in hardware_list for name in hw.geo_regions}),
                 ("--accelerator", accelerator, {hw.accelerator for hw in hardware_list}),
                 ("--instance-type", instance_type, {hw.instance_type for hw in hardware_list}),
             )
