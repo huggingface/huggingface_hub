@@ -82,7 +82,7 @@ hf jobs inspect <job_id> --json | jq -r '.[0].status.stage'
 hf models info openai-community/gpt2 --json | jq -r '.siblings[].rfilename'
 
 # pick a few fields from a search
-hf models ls --search qwen --sort downloads --limit 5 --json | jq -r '.[] | "\(.id)\t\(.downloads)"'
+hf models ls --search qwen --sort downloads --limit 5 --json | jq -r '.[] | "\\(.id)\\t\\(.downloads)"'
 
 # check whether a Space is running
 hf spaces info <space_id> --json | jq -r '.runtime.stage'
