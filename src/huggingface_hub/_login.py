@@ -18,7 +18,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from getpass import getpass
 from pathlib import Path
 from typing import Any
@@ -246,7 +246,7 @@ def auth_list() -> None:
     for token in tokens:
         row: list[str | int] = ["*" if token["active"] else "", token["name"], token["token"]]
         if show_expires:
-            row.append(token["expires"] or "")
+            row.append(_format_expiration(token["expires"]))
         rows.append(row)
     print(tabulate(rows, headers=headers))
 
@@ -263,7 +263,7 @@ def auth_list() -> None:
 def _list_stored_tokens() -> list[dict[str, Any]]:
     """Return the stored access tokens with masked values, flagging the ones that match the current token.
 
-    `expires` is `None` for tokens saved without an expiration date.
+    `expires` is a UTC `datetime`, or `None` for tokens saved without a valid expiration date.
     """
     # Resolve the current token before reading the file: `get_token()` may refresh an OAuth
     # token and rewrite the stored tokens on the way.
@@ -278,7 +278,7 @@ def _list_stored_tokens() -> list[dict[str, Any]]:
                 "active": token == current_token,
                 "name": token_name,
                 "token": f"{token[:3]}****{token[-4:]}" if token != "<not set>" else token,
-                "expires": _format_expiration(fields.get("expires_at")) if "expires_at" in fields else None,
+                "expires": _parse_expiration(fields.get("expires_at")),
             }
         )
     return tokens
@@ -527,16 +527,23 @@ def _logout_from_token(token_name: str) -> None:
         Path(constants.HF_TOKEN_PATH).unlink(missing_ok=True)
 
 
-def _format_expiration(expires_at: str | None) -> str:
-    """Format an `expires_at` unix timestamp for display in `auth list`."""
+def _parse_expiration(expires_at: str | None) -> datetime | None:
+    """Parse an `expires_at` unix timestamp from the stored tokens file. Returns `None` if missing or invalid."""
     if not expires_at:
-        return ""
+        return None
     try:
-        timestamp = int(expires_at)
+        return datetime.fromtimestamp(int(expires_at), tz=timezone.utc)
     except ValueError:
+        return None
+
+
+def _format_expiration(expires_at: str | datetime | None) -> str:
+    """Format an expiration date for display in `auth list`."""
+    expires = expires_at if isinstance(expires_at, datetime) else _parse_expiration(expires_at)
+    if expires is None:
         return ""
-    date_str = datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d")
-    return f"{date_str} (expired)" if timestamp < time.time() else date_str
+    date_str = expires.astimezone().strftime("%Y-%m-%d")
+    return f"{date_str} (expired)" if expires.timestamp() < time.time() else date_str
 
 
 def _set_active_token(

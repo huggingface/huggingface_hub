@@ -2088,7 +2088,7 @@ class TestAuthListCommand:
         result = runner.invoke(app, ["auth", "list", "--format", "json"])
         assert result.exit_code == 0
         assert json.loads(result.stdout) == [
-            {"active": True, "name": "personal", "token": "hf_****KgGD", "expires": "2030-01-01"},
+            {"active": True, "name": "personal", "token": "hf_****KgGD", "expires": "2030-01-01 00:00:00+00:00"},
             {"active": False, "name": "work", "token": "hf_****XXXX", "expires": None},
         ]
 
@@ -2102,6 +2102,7 @@ class TestAuthListCommand:
         assert result.exit_code == 0
         assert "personal" in result.stdout
         assert "hf_****KgGD" in result.stdout
+        assert "2030-01-01" in result.stdout
         assert TOKEN not in result.stdout
 
     def test_list_empty_json(self, runner: CliRunner) -> None:
