@@ -36,15 +36,16 @@ class ReplicateTask(TaskProviderHelper):
 
     def get_response(self, response: bytes | dict, request_params: RequestParameters | None = None) -> Any:
         response_dict = _as_dict(response)
-        if response_dict.get("output") is None:
+        output = response_dict.get("output")
+        if output is None or (isinstance(output, list) and len(output) == 0):
             raise TimeoutError(
                 f"Inference request timed out after 60 seconds. No output generated for model {response_dict.get('model')}"
                 "The model might be in cold state or starting up. Please try again later."
             )
-        output_url = (
-            response_dict["output"] if isinstance(response_dict["output"], str) else response_dict["output"][0]
-        )
-        return get_session().get(output_url).content
+        output_url = output if isinstance(output, str) else output[0]
+        resp = get_session().get(output_url)
+        resp.raise_for_status()
+        return resp.content
 
 
 class ReplicateTextToImageTask(ReplicateTask):

@@ -1266,6 +1266,27 @@ class TestReplicateProvider:
         with pytest.raises(ValueError):
             helper.get_response({"output": 123})
 
+    def test_get_response_empty_output_and_http_error(self, mocker):
+        import requests
+
+        helper = ReplicateTask("text-to-image")
+
+        with pytest.raises(TimeoutError):
+            helper.get_response({"output": [], "model": "black-forest-labs/FLUX.1-schnell"})
+
+        mock_session = mocker.patch("huggingface_hub.inference._providers.replicate.get_session")
+        bad_response = mocker.Mock()
+        bad_response.raise_for_status.side_effect = requests.HTTPError("500 Server Error")
+        mock_session.return_value.get.return_value = bad_response
+
+        with pytest.raises(requests.HTTPError):
+            helper.get_response({"output": ["https://example.com/image.png"]})
+
+        ok_response = mocker.Mock(content=b"png-bytes")
+        ok_response.raise_for_status = lambda: None
+        mock_session.return_value.get.return_value = ok_response
+        assert helper.get_response({"output": ["https://example.com/image.png"]}) == b"png-bytes"
+
     def test_prepare_headers(self):
         helper = ReplicateTask("text-to-image")
         headers = helper._prepare_headers({}, "my_replicate_key")
