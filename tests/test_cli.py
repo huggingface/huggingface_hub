@@ -2673,16 +2673,16 @@ class TestInferenceEndpointsCommands:
         output = json.loads(result.stdout)
         assert output[0]["name"] == "demo"
 
-    def test_list_shows_geo_region(self, runner: CliRunner) -> None:
-        placed = Mock(raw={"name": "placed", "compute": {"geoRegion": "europe"}, "provider": {"vendor": "aws"}})
+    def test_list_shows_region(self, runner: CliRunner) -> None:
+        placed = Mock(raw={"name": "placed", "compute": {"geoRegion": "eu"}, "provider": {"vendor": "aws"}})
         pinned = Mock(raw={"name": "pinned", "compute": {"geoRegion": None}, "provider": {"vendor": "aws"}})
         with patch("huggingface_hub.cli.inference_endpoints.get_hf_api") as api_cls:
             api_cls.return_value.list_inference_endpoints.return_value = [placed, pinned]
             result = runner.invoke(app, ["endpoints", "ls", "--format", "json"])
         assert result.exit_code == 0
         output = json.loads(result.stdout)
-        assert [row["geo_region"] for row in output] == ["europe", ""]
-        assert not {"vendor", "region"} & output[0].keys()
+        assert [row["region"] for row in output] == ["eu", ""]
+        assert "vendor" not in output[0]
 
     def test_list_with_format_and_quiet(self, runner: CliRunner) -> None:
         endpoint = Mock(raw={"name": "demo", "status": {"state": "running"}, "model": {"repository": "user/model"}})
@@ -2734,8 +2734,8 @@ class TestInferenceEndpointsCommands:
                     "x4",
                     "--instance-type",
                     "standard",
-                    "--geo-region",
-                    "europe",
+                    "--region",
+                    "eu",
                 ],
             )
         assert result.exit_code == 0
@@ -2747,8 +2747,7 @@ class TestInferenceEndpointsCommands:
             accelerator="cpu",
             instance_size="x4",
             instance_type="standard",
-            geo_region="europe",
-            region=None,
+            region="eu",
             vendor=None,
             namespace=None,
             token=None,
@@ -2788,7 +2787,7 @@ class TestInferenceEndpointsCommands:
                     + ["--vendor", "aws", "--region", "us-east-1"],
                 )
         assert result.exit_code == 0, result.output
-        assert "Warning: --vendor and --region are deprecated, use --geo-region" in result.stderr
+        assert "Warning: --vendor is deprecated, set --region alone" in result.stderr
         assert not [w for w in caught if issubclass(w.category, FutureWarning)]  # the library's, already reported
         assert get_session.return_value.post.call_args.kwargs["json"]["provider"] == {
             "vendor": "aws",
@@ -3008,7 +3007,7 @@ class TestInferenceEndpointsCommands:
             accelerator="gpu",
             instance_size="x4",
             instance_type=None,
-            geo_region=None,
+            region=None,
             min_replica=None,
             max_replica=None,
             scale_to_zero_timeout=None,
@@ -3266,7 +3265,7 @@ def _hardware(instance_type: str, **kwargs) -> InferenceEndpointHardware:
         "memory_gb": None,
         "gpu_memory_gb": 24,
         "price_per_hour": 0.8,
-        "geo_regions": {"north-america": "available"},
+        "regions": {"us": "available"},
         "deprecated": False,
         "reserved": False,
         "max_accelerators": 16,
@@ -3288,7 +3287,7 @@ class TestInferenceEndpointsHardwareCommand:
             "nvidia-a100",
             price_per_hour=3.6,
             gpu_memory_gb=80,
-            geo_regions={"europe": "available", "north-america": "low_availability"},
+            regions={"eu": "available", "us": "low_availability"},
         ),
     ]
 
@@ -3306,7 +3305,7 @@ class TestInferenceEndpointsHardwareCommand:
         listed = json.loads(result.stdout)
         assert [hw["id"] for hw in listed] == ["intel-spr-x1", "nvidia-a100-x1", "nvidia-l4-x1"]
         assert listed[0]["price_per_hour"] == 0.033  # a number, not "$0.033"
-        assert listed[1]["geo_regions"] == {"europe": "available", "north-america": "low_availability"}
+        assert listed[1]["regions"] == {"eu": "available", "us": "low_availability"}
         # JSON keeps the dataclass fields: host RAM on CPU rows only, accelerator memory on GPU rows.
         assert (listed[0]["memory_gb"], "gpu_memory_gb" in listed[0]) == (2.0, False)
         assert ("memory_gb" in listed[1], "num_cpus" in listed[1], listed[1]["gpu_memory_gb"]) == (False, False, 80)
@@ -3322,10 +3321,10 @@ class TestInferenceEndpointsHardwareCommand:
         "overrides, is_listed",
         [
             ({}, True),
-            ({"geo_regions": {"north-america": "low_availability"}}, True),  # scarce, but still deployable
+            ({"regions": {"us": "low_availability"}}, True),  # scarce, but still deployable
             ({"reserved": True}, True),  # listed only to namespaces with a quota for it
-            ({"geo_regions": {"north-america": "not_available"}}, False),
-            ({"geo_regions": {"north-america": "not_available", "europe": "available"}}, True),
+            ({"regions": {"us": "not_available"}}, False),
+            ({"regions": {"us": "not_available", "eu": "available"}}, True),
             ({"deprecated": True}, False),
             ({"num_accelerators": 8, "used_accelerators": 0, "max_accelerators": 8}, True),  # exactly enough quota
             ({"max_accelerators": 0, "used_accelerators": 0}, False),  # no quota at all
@@ -3343,10 +3342,10 @@ class TestInferenceEndpointsHardwareCommand:
     @pytest.mark.parametrize(
         "flags, expected_ids",
         [
-            (["--geo-region", "europe"], ["nvidia-a100-x1"]),
-            (["--geo-region", "NORTH-AMERICA", "--accelerator", "GPU"], ["nvidia-a100-x1", "nvidia-l4-x1"]),
+            (["--region", "eu"], ["nvidia-a100-x1"]),
+            (["--region", "US", "--accelerator", "GPU"], ["nvidia-a100-x1", "nvidia-l4-x1"]),
             (["--instance-type", "intel-spr"], ["intel-spr-x1"]),
-            (["--geo-region", "europe", "--accelerator", "cpu"], []),
+            (["--region", "eu", "--accelerator", "cpu"], []),
         ],
     )
     def test_filters(self, runner: CliRunner, api: Mock, flags: list[str], expected_ids: list[str]) -> None:
@@ -3354,19 +3353,17 @@ class TestInferenceEndpointsHardwareCommand:
         assert result.exit_code == 0
         assert result.stdout.split() == expected_ids
 
-    def test_geo_region_filter_checks_availability_there(self, runner: CliRunner, api: Mock) -> None:
+    def test_region_filter_checks_availability_there(self, runner: CliRunner, api: Mock) -> None:
         api.list_inference_endpoints_hardware.return_value = [
-            _hardware("nvidia-l4", geo_regions={"north-america": "not_available", "europe": "available"})
+            _hardware("nvidia-l4", regions={"us": "not_available", "eu": "available"})
         ]
-        europe = runner.invoke(app, ["endpoints", "hardware", "--geo-region", "europe", "--format", "quiet"])
-        north_america = runner.invoke(
-            app, ["endpoints", "hardware", "--geo-region", "north-america", "--format", "quiet"]
-        )
-        assert europe.stdout.split() == ["nvidia-l4-x1"]
-        assert north_america.stdout.split() == []
+        eu = runner.invoke(app, ["endpoints", "hardware", "--region", "eu", "--format", "quiet"])
+        us = runner.invoke(app, ["endpoints", "hardware", "--region", "us", "--format", "quiet"])
+        assert eu.stdout.split() == ["nvidia-l4-x1"]
+        assert us.stdout.split() == []
 
     def test_human_output_reports_quota_availability_and_a_deploy_command(self, runner: CliRunner, api: Mock) -> None:
-        result = runner.invoke(app, ["endpoints", "hardware", "--geo-region", "europe", "--format", "human"])
+        result = runner.invoke(app, ["endpoints", "hardware", "--region", "eu", "--format", "human"])
         assert result.exit_code == 0
         headers = result.stdout.splitlines()[0].split()
         assert {"MEMORY_GB", "AVAILABILITY"} <= set(headers)
@@ -3375,8 +3372,8 @@ class TestInferenceEndpointsHardwareCommand:
         assert row[headers.index("MEMORY_GB")] == "80"  # accelerator memory on a GPU row
         assert "3.6" in result.stdout  # price, as a bare number
         assert "1/16" in result.stdout  # quota, as used/max
-        assert "europe, north-america (low)" in result.stdout
-        assert "--accelerator gpu --instance-type nvidia-a100 --instance-size x1 --geo-region europe" in result.stderr
+        assert "eu, us (low)" in result.stdout
+        assert "--accelerator gpu --instance-type nvidia-a100 --instance-size x1 --region eu" in result.stderr
         assert "--vendor" not in result.stderr
 
     def test_all_does_not_suggest_deploying_on_undeployable_hardware(self, runner: CliRunner, api: Mock) -> None:
@@ -3397,9 +3394,9 @@ class TestInferenceEndpointsHardwareCommand:
     @pytest.mark.parametrize(
         "flags, expected_hint",
         [
-            (["--geo-region", "asia"], "No such hardware: --geo-region 'asia' (valid: europe, north-america)."),
-            # 'europe' and 'cpu' both exist, just never on the same hardware.
-            (["--geo-region", "europe", "--accelerator", "cpu"], "No hardware matches all of these filters at once."),
+            (["--region", "asia"], "No such hardware: --region 'asia' (valid: eu, us)."),
+            # 'eu' and 'cpu' both exist, just never on the same hardware.
+            (["--region", "eu", "--accelerator", "cpu"], "No hardware matches all of these filters at once."),
         ],
     )
     def test_hints_at_valid_values_when_no_hardware_matches_at_all(

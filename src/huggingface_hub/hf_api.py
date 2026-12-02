@@ -9349,8 +9349,7 @@ class HfApi:
         accelerator: str,
         instance_size: str,
         instance_type: str,
-        geo_region: str | None = None,
-        region: str | None = None,
+        region: REPO_REGIONS | str | None = None,
         vendor: str | None = None,
         account_id: str | None = None,
         private_link_account_id: str | None = None,
@@ -9379,8 +9378,8 @@ class HfApi:
     ) -> InferenceEndpoint:
         """Create a new Inference Endpoint.
 
-        Pick the hardware with `accelerator`, `instance_type` and `instance_size`, and optionally a `geo_region`: the
-        platform chooses the cloud provider and region that offer it. Use [`list_inference_endpoints_hardware`] to
+        Pick the hardware with `accelerator`, `instance_type` and `instance_size`, and optionally a `region`: the
+        platform chooses a cloud provider and cloud region that offer it. Use [`list_inference_endpoints_hardware`] to
         list the valid combinations.
 
         Args:
@@ -9396,16 +9395,13 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
-            geo_region (`str`, *optional*):
-                The geographic region to deploy in: `"north-america"` or `"europe"`. The platform picks a cloud
-                provider and region there that offers the instance. Defaults to any region. Cannot be combined with
-                `vendor` and `region`.
-            region (`str`, *optional*):
-                Deprecated, use `geo_region` instead. Pins the Inference Endpoint to this cloud region (e.g.
-                `"us-east-1"`). Requires `vendor`.
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to deploy in: `"us"` or `"eu"`. The platform picks a cloud provider and cloud region there
+                that offers the instance. Defaults to any region. With `vendor` (deprecated), a cloud region to pin
+                the Inference Endpoint to instead (e.g. `"us-east-1"`).
             vendor (`str`, *optional*):
-                Deprecated, use `geo_region` instead. Pins the Inference Endpoint to this cloud provider (e.g.
-                `"aws"`). Requires `region`.
+                Deprecated, set `region` alone instead. Pins the Inference Endpoint to this cloud provider (e.g.
+                `"aws"`), in the cloud region given by `region`.
             account_id (`str`, *optional*):
                 Deprecated and ignored. Use `private_link_account_id` and `private_link_region` to configure
                 AWS PrivateLink.
@@ -9488,7 +9484,7 @@ class HfApi:
             ...     accelerator="cpu",
             ...     instance_type="intel-icl",
             ...     instance_size="x2",
-            ...     geo_region="europe",
+            ...     region="eu",
             ...     type="authenticated",
             ... )
             >>> endpoint
@@ -9557,14 +9553,21 @@ class HfApi:
                 " AWS PrivateLink.",
                 FutureWarning,
             )
-        if (vendor is None) != (region is None):
-            raise ValueError("`vendor` and `region` must be set together.")
-        if geo_region is not None and vendor is not None:
-            raise ValueError("Set either `geo_region` or `vendor` and `region`, not both.")
+        regions = get_args(REPO_REGIONS)
+        if vendor is None and region is not None and region not in regions:
+            raise ValueError(
+                f"`region` must be one of {', '.join(map(repr, regions))}, got {region!r}. A cloud region like"
+                " 'us-east-1' also needs `vendor` (deprecated)."
+            )
         if vendor is not None:
+            if region is None or region in regions:
+                raise ValueError(
+                    f"`vendor` pins a cloud region, so `region` must be one like 'us-east-1', got {region!r}. To"
+                    f" deploy in {' or '.join(map(repr, regions))}, drop `vendor`."
+                )
             warnings.warn(
-                "`vendor` and `region` are deprecated and will be removed in a future version. Use `geo_region`"
-                " instead: the platform picks a cloud provider and region there that offers the instance.",
+                "`vendor` is deprecated and will be removed in a future version. Set `region` alone to 'us' or 'eu'"
+                " instead: the platform picks a cloud provider and cloud region there that offers the instance.",
                 FutureWarning,
             )
 
@@ -9604,10 +9607,10 @@ class HfApi:
             "name": name,
             "type": type,
         }
-        if geo_region is not None:
-            payload["compute"]["geoRegion"] = geo_region
         if vendor is not None:
             payload["provider"] = {"region": region, "vendor": vendor}
+        elif region is not None:
+            payload["compute"]["geoRegion"] = region
         if private_link_account_id is not None:
             if private_link_region is None:
                 raise ValueError(
@@ -9861,7 +9864,7 @@ class HfApi:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
-        geo_region: str | None = None,
+        region: REPO_REGIONS | None = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -9905,9 +9908,9 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
-            geo_region (`str`, *optional*):
-                The geographic region to move the Inference Endpoint to: `"north-america"` or `"europe"`. The
-                platform picks a cloud provider and region there that offers the instance.
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to move the Inference Endpoint to: `"us"` or `"eu"`. The platform picks a cloud provider
+                and cloud region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -9982,8 +9985,8 @@ class HfApi:
             payload["compute"]["instanceSize"] = instance_size
         if instance_type is not None:
             payload["compute"]["instanceType"] = instance_type
-        if geo_region is not None:
-            payload["compute"]["geoRegion"] = geo_region
+        if region is not None:
+            payload["compute"]["geoRegion"] = region
         if max_replica is not None:
             payload["compute"]["scaling"]["maxReplica"] = max_replica
         if min_replica is not None:
@@ -10197,7 +10200,7 @@ class HfApi:
         """List the hardware available to deploy an Inference Endpoint on.
 
         Each entry is an instance type and size, with the exact `accelerator`, `instance_type` and `instance_size`
-        values expected by [`create_inference_endpoint`], its availability in each geographic region (`geo_region`),
+        values expected by [`create_inference_endpoint`], its availability in each region (`region`),
         its price and the accelerator quota of the namespace.
 
         Args:
@@ -10209,7 +10212,7 @@ class HfApi:
                 https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
 
         Returns:
-            `list[InferenceEndpointHardware]`: The hardware available in any geographic region, including the
+            `list[InferenceEndpointHardware]`: The hardware available in any region, including the
             hardware that is currently unavailable or deprecated.
 
         Example:
@@ -10217,7 +10220,7 @@ class HfApi:
         >>> from huggingface_hub import HfApi
         >>> api = HfApi()
         >>> hardware = api.list_inference_endpoints_hardware()
-        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.geo_regions.get("europe") == "available"]
+        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.regions.get("eu") == "available"]
         ['nvidia-l4-x1', 'nvidia-l4-x4', ...]
         ```
         """

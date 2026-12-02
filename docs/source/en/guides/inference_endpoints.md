@@ -34,13 +34,13 @@ Pass a `repo_id` to [`create_inference_endpoint_from_catalog`] to deploy a model
 
 ## Find hardware to deploy on
 
-The `accelerator`, `instance_type` and `instance_size` values accepted by [`create_inference_endpoint`] depend on each other. Use [`list_inference_endpoints_hardware`] to list the valid combinations, along with their availability in each geographic region (`geo_regions`), their price per hour and the accelerator quota of your namespace:
+The `accelerator`, `instance_type` and `instance_size` values accepted by [`create_inference_endpoint`] depend on each other. Use [`list_inference_endpoints_hardware`] to list the valid combinations, along with their availability in each region (`regions`), their price per hour and the accelerator quota of your namespace:
 
 ```py
 >>> from huggingface_hub import list_inference_endpoints_hardware
 
 >>> for hw in list_inference_endpoints_hardware():
-...     if hw.accelerator == "gpu" and hw.geo_regions.get("europe") == "available":
+...     if hw.accelerator == "gpu" and hw.regions.get("eu") == "available":
 ...         print(hw.instance_type, hw.instance_size, hw.price_per_hour)
 nvidia-l4 x1 0.8
 nvidia-l4 x4 3.8
@@ -56,7 +56,7 @@ Quota is per namespace, so pass the `namespace` you will deploy into (it default
 Or via CLI:
 
 ```bash
-hf endpoints hardware --accelerator gpu --geo-region europe
+hf endpoints hardware --accelerator gpu --region eu
 ```
 
 ## Create an Inference Endpoint
@@ -74,7 +74,7 @@ The first step is to create an Inference Endpoint using [`create_inference_endpo
 ...     accelerator="cpu",
 ...     instance_type="intel-icl",
 ...     instance_size="x2",
-...     geo_region="europe",
+...     region="eu",
 ...     type="authenticated",
 ... )
 ```
@@ -82,7 +82,7 @@ The first step is to create an Inference Endpoint using [`create_inference_endpo
 Or via CLI:
 
 ```bash
-hf endpoints deploy my-endpoint-name --repo gpt2 --framework pytorch --accelerator cpu --instance-type intel-icl --instance-size x2 --geo-region europe --task text-generation
+hf endpoints deploy my-endpoint-name --repo gpt2 --framework pytorch --accelerator cpu --instance-type intel-icl --instance-size x2 --region eu --task text-generation
 
 # Deploy from the catalog with a single command
 hf endpoints catalog deploy --repo openai/gpt-oss-120b
@@ -95,7 +95,7 @@ hf endpoints catalog deploy --recipe artisanal-quinoa-yz9ynamx
 ```
 
 
-In this example, we created an `authenticated` Inference Endpoint named `"my-endpoint-name"`, to serve [gpt2](https://huggingface.co/gpt2) for `text-generation`. An `authenticated` Inference Endpoint means your token is required to access the API. We also need to provide the hardware to run on: accelerator, instance type and size (see [Find hardware to deploy on](#find-hardware-to-deploy-on)). The platform picks a cloud provider and region that offers it, within `geo_region` when set (`"north-america"` or `"europe"`) or anywhere otherwise. Passing `vendor` and `region` instead pins the endpoint to that cloud provider and region; this is deprecated in favor of `geo_region`. Alternatively, you can create an Inference Endpoint manually using the [Web interface](https://ui.endpoints.huggingface.co) for convenience. Refer to this [guide](https://huggingface.co/docs/inference-endpoints/guides/advanced) for details on advanced settings and their usage.
+In this example, we created an `authenticated` Inference Endpoint named `"my-endpoint-name"`, to serve [gpt2](https://huggingface.co/gpt2) for `text-generation`. An `authenticated` Inference Endpoint means your token is required to access the API. We also need to provide the hardware to run on: accelerator, instance type and size (see [Find hardware to deploy on](#find-hardware-to-deploy-on)). The platform picks a cloud provider and cloud region that offer it, within `region` when set (`"us"` or `"eu"`) or anywhere otherwise. Passing `vendor` with a cloud region (e.g. `vendor="aws", region="us-east-1"`) instead pins the endpoint there; this is deprecated in favor of `region` alone. Alternatively, you can create an Inference Endpoint manually using the [Web interface](https://ui.endpoints.huggingface.co) for convenience. Refer to this [guide](https://huggingface.co/docs/inference-endpoints/guides/advanced) for details on advanced settings and their usage.
 
 The value returned by [`create_inference_endpoint`] is an [`InferenceEndpoint`] object:
 
@@ -380,8 +380,8 @@ InferenceEndpoint(name='my-endpoint-name', namespace='Wauplin', repository='gpt2
 >>> endpoint.update(accelerator="cpu", instance_size="x4", instance_type="intel-icl")
 InferenceEndpoint(name='my-endpoint-name', namespace='Wauplin', repository='gpt2-large', status='pending', url=None)
 
-# Move to another geographic region
->>> endpoint.update(geo_region="north-america")
+# Move to another region
+>>> endpoint.update(region="us")
 InferenceEndpoint(name='my-endpoint-name', namespace='Wauplin', repository='gpt2-large', status='pending', url=None)
 
 # Update the container arguments, e.g. engine flags on an endpoint running vLLM or SGLang.
@@ -396,7 +396,7 @@ Or via CLI:
 hf endpoints update my-endpoint-name --repo gpt2-large
 hf endpoints update my-endpoint-name --min-replica 2 --max-replica 6
 hf endpoints update my-endpoint-name --accelerator cpu --instance-size x4 --instance-type intel-icl
-hf endpoints update my-endpoint-name --geo-region north-america
+hf endpoints update my-endpoint-name --region us
 hf endpoints update my-endpoint-name --container-args "--enable-auto-tool-choice --tool-call-parser lfm2"
 # Merged into the image currently configured on the endpoint.
 hf endpoints update my-endpoint-name --tensor-parallel-size 8

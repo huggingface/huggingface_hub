@@ -165,8 +165,8 @@ MOCK_COMPUTES = {
             "deprecated": False,
             "reserved": False,
             "geoRegions": [
-                {"geoRegionName": "north-america", "computeStatus": "available"},
-                {"geoRegionName": "europe", "computeStatus": "low_availability"},
+                {"geoRegionName": "us", "computeStatus": "available"},
+                {"geoRegionName": "eu", "computeStatus": "low_availability"},
             ],
             "quota": {"maxAccelerators": 16, "usedAccelerators": 1},
         },
@@ -182,7 +182,7 @@ MOCK_COMPUTES = {
             "pricePerHour": 0.033,
             "deprecated": False,
             "reserved": False,
-            "geoRegions": [{"geoRegionName": "north-america", "computeStatus": "available"}],
+            "geoRegions": [{"geoRegionName": "us", "computeStatus": "available"}],
             "quota": {"maxAccelerators": 60, "usedAccelerators": 0},
         },
         {
@@ -197,11 +197,11 @@ MOCK_COMPUTES = {
             "pricePerHour": 28.8,
             "deprecated": True,
             "reserved": True,
-            "geoRegions": [{"geoRegionName": "north-america", "computeStatus": "not_available"}],
+            "geoRegions": [{"geoRegionName": "us", "computeStatus": "not_available"}],
             "quota": {"maxAccelerators": 2, "usedAccelerators": 0},
         },
     ],
-    "geoRegions": [{"name": "north-america", "label": "North America"}, {"name": "europe", "label": "Europe"}],
+    "geoRegions": [{"name": "us", "label": "North America"}, {"name": "eu", "label": "Europe"}],
 }
 
 
@@ -218,7 +218,7 @@ def test_list_hardware(mock_get_session: Mock):
     assert (gpu.accelerator, gpu.instance_type, gpu.instance_size) == ("gpu", "nvidia-l4", "x1")
     assert (gpu.gpu_memory_gb, gpu.price_per_hour) == (24, 0.8)
     assert (gpu.used_accelerators, gpu.max_accelerators) == (1, 16)
-    assert gpu.geo_regions == {"north-america": "available", "europe": "low_availability"}
+    assert gpu.regions == {"us": "available", "eu": "low_availability"}
 
     # The host's vCPUs and RAM are dropped on accelerator instances, and accelerator memory on CPU ones.
     assert (gpu.num_cpus, gpu.memory_gb) == (None, None)
@@ -226,7 +226,7 @@ def test_list_hardware(mock_get_session: Mock):
 
     # Hardware that cannot be deployed on right now is returned as well.
     assert (deprecated.deprecated, deprecated.reserved) == (True, True)
-    assert deprecated.geo_regions == {"north-america": "not_available"}
+    assert deprecated.regions == {"us": "not_available"}
 
 
 def test_from_raw_initialization():

@@ -12,7 +12,7 @@ from .utils._headers import get_token_to_send
 
 
 if TYPE_CHECKING:
-    from .hf_api import HfApi
+    from .hf_api import REPO_REGIONS, HfApi
     from .inference._client import InferenceClient
     from .inference._generated._async_client import AsyncInferenceClient
 
@@ -332,7 +332,7 @@ class InferenceEndpoint:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
-        geo_region: str | None = None,
+        region: "REPO_REGIONS | None" = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -363,9 +363,9 @@ class InferenceEndpoint:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
-            geo_region (`str`, *optional*):
-                The geographic region to move the Inference Endpoint to: `"north-america"` or `"europe"`. The
-                platform picks a cloud provider and region there that offers the instance.
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to move the Inference Endpoint to: `"us"` or `"eu"`. The platform picks a cloud provider
+                and cloud region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -410,7 +410,7 @@ class InferenceEndpoint:
             accelerator=accelerator,
             instance_size=instance_size,
             instance_type=instance_type,
-            geo_region=geo_region,
+            region=region,
             min_replica=min_replica,
             max_replica=max_replica,
             scale_to_zero_timeout=scale_to_zero_timeout,
@@ -525,8 +525,8 @@ class InferenceEndpointHardware:
     """
     Contains information about a hardware configuration available for Inference Endpoints.
 
-    Each instance type and size is listed once, with its availability in each geographic region. The `accelerator`,
-    `instance_type` and `instance_size` fields, and optionally one of the `geo_regions`, are exactly the values to
+    Each instance type and size is listed once, with its availability in each region. The `accelerator`,
+    `instance_type` and `instance_size` fields, and optionally one of the `regions`, are exactly the values to
     pass to [`create_inference_endpoint`] (or `hf endpoints deploy`) to deploy on this hardware.
 
     Args:
@@ -551,8 +551,8 @@ class InferenceEndpointHardware:
             instances.
         price_per_hour (`float`):
             Cost per replica per hour, in USD, the highest across the cloud providers offering it.
-        geo_regions (`dict[str, str]`):
-            Availability per geographic region, e.g. `{"north-america": "available", "europe": "low_availability"}`.
+        regions (`dict[str, str]`):
+            Availability per region, e.g. `{"us": "available", "eu": "low_availability"}`.
             Values are `"available"`, `"low_availability"` or `"not_available"`.
         deprecated (`bool`):
             Whether the hardware is no longer offered for new Inference Endpoints.
@@ -582,7 +582,7 @@ class InferenceEndpointHardware:
     memory_gb: float | None
     gpu_memory_gb: int | None
     price_per_hour: float
-    geo_regions: dict[str, str]
+    regions: dict[str, str]
     deprecated: bool
     reserved: bool
     max_accelerators: int
@@ -605,7 +605,7 @@ class InferenceEndpointHardware:
             memory_gb=raw["memoryGb"] if is_cpu else None,
             gpu_memory_gb=raw.get("gpuMemoryGb"),
             price_per_hour=raw["pricePerHour"],
-            geo_regions={geo["geoRegionName"]: geo["computeStatus"] for geo in raw["geoRegions"]},
+            regions={geo["geoRegionName"]: geo["computeStatus"] for geo in raw["geoRegions"]},
             deprecated=raw["deprecated"],
             reserved=raw["reserved"],
             max_accelerators=quota["maxAccelerators"],

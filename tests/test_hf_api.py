@@ -4761,10 +4761,10 @@ def test_create_inference_endpoint_private_link_payload(mocker):
     "placement, expected_geo_region, expected_provider",
     [
         ({}, None, None),
-        ({"geo_region": "europe"}, "europe", None),
+        ({"region": "eu"}, "eu", None),
         ({"vendor": "aws", "region": "us-east-1"}, None, {"vendor": "aws", "region": "us-east-1"}),
     ],
-    ids=["anywhere", "geo_region", "vendor_and_region"],
+    ids=["anywhere", "region", "vendor_and_cloud_region"],
 )
 def test_create_inference_endpoint_placement_payload(
     mocker, placement: dict, expected_geo_region: Optional[str], expected_provider: Optional[dict]
@@ -4799,18 +4799,19 @@ def test_create_inference_endpoint_placement_payload(
     payload = mock_session.post.call_args.kwargs["json"]
     assert payload["compute"].get("geoRegion") == expected_geo_region
     assert payload.get("provider") == expected_provider
-    deprecations = [w for w in caught if issubclass(w.category, FutureWarning) and "geo_region" in str(w.message)]
+    deprecations = [w for w in caught if issubclass(w.category, FutureWarning) and "`vendor`" in str(w.message)]
     assert len(deprecations) == (1 if "vendor" in placement else 0)
 
 
 @pytest.mark.parametrize(
     "placement, match",
     [
-        ({"vendor": "aws"}, "`vendor` and `region` must be set together"),
-        ({"region": "us-east-1"}, "`vendor` and `region` must be set together"),
-        ({"geo_region": "europe", "vendor": "aws", "region": "us-east-1"}, "not both"),
+        ({"vendor": "aws"}, "`vendor` pins a cloud region"),
+        ({"vendor": "aws", "region": "eu"}, "`vendor` pins a cloud region"),
+        ({"region": "us-east-1"}, "`region` must be one of 'us', 'eu', got 'us-east-1'"),
+        ({"region": "europe"}, "`region` must be one of 'us', 'eu', got 'europe'"),
     ],
-    ids=["vendor_only", "region_only", "geo_region_and_provider"],
+    ids=["vendor_only", "vendor_and_region", "cloud_region_without_vendor", "unknown_region"],
 )
 def test_create_inference_endpoint_rejects_invalid_placement(placement: dict, match: str):
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
@@ -4827,7 +4828,7 @@ def test_create_inference_endpoint_rejects_invalid_placement(placement: dict, ma
         )
 
 
-def test_update_inference_endpoint_geo_region_payload(mocker):
+def test_update_inference_endpoint_region_payload(mocker):
     mock_session = mocker.patch("huggingface_hub.hf_api.get_session").return_value
     mock_session.put.return_value.json.return_value = {
         "name": "placed-endpoint",
@@ -4842,10 +4843,10 @@ def test_update_inference_endpoint_geo_region_payload(mocker):
     }
 
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
-    api.update_inference_endpoint(name="placed-endpoint", namespace="Wauplin", geo_region="north-america")
+    api.update_inference_endpoint(name="placed-endpoint", namespace="Wauplin", region="us")
 
     payload = mock_session.put.call_args.kwargs["json"]
-    assert payload["compute"] == {"geoRegion": "north-america"}
+    assert payload["compute"] == {"geoRegion": "us"}
     assert "provider" not in payload
 
 

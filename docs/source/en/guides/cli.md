@@ -2587,7 +2587,7 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 # Deploy an endpoint from the Hugging Face Hub
 >>> hf endpoints deploy my-endpoint --repo gpt2 --framework pytorch \
-      --accelerator cpu --geo-region europe \
+      --accelerator cpu --region eu \
       --instance-size x2 --instance-type intel-icl
 
 # List catalog entries
@@ -2608,23 +2608,23 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 #### Find hardware to deploy on
 
-`hf endpoints deploy` needs three hardware flags (`--accelerator`, `--instance-type` and `--instance-size`), and optionally `--geo-region` (`north-america` or `europe`) to choose where it runs: the platform picks a cloud provider and region there that offers the instance. `hf endpoints hardware` lists the valid combinations, with the geographic regions each one is available in, the price per replica per hour in USD and the accelerator quota of your namespace:
+`hf endpoints deploy` needs three hardware flags (`--accelerator`, `--instance-type` and `--instance-size`), and optionally `--region` (`us` or `eu`) to choose where it runs: the platform picks a cloud provider and cloud region there that offers the instance. `hf endpoints hardware` lists the valid combinations, with the regions each one is available in, the price per replica per hour in USD and the accelerator quota of your namespace:
 
 ```bash
->>> hf endpoints hardware --geo-region europe
+>>> hf endpoints hardware --region eu
 ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB PRICE_PER_HOUR QUOTA AVAILABILITY
------------ ------------- ------------- --------- -------------- ----- ---------------------------
-cpu         intel-spr     x1                  2.0          0.033 0/60  north-america, europe
-cpu         intel-spr     x2                  4.0          0.067 0/60  north-america, europe
-cpu         intel-spr     x4                  8.0          0.134 0/60  north-america, europe
-cpu         intel-spr     x8                 16.0          0.268 0/60  north-america, europe
-cpu         intel-spr     x16                32.0          0.536 0/60  north-america, europe
-gpu         nvidia-a10g   x1                   24            1.0 0/16  north-america, europe (low)
-gpu         nvidia-t4     x1                   16            0.5 1/30  north-america, europe
-Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --accelerator cpu --instance-type intel-spr --instance-size x1 --geo-region europe
+----------- ------------- ------------- --------- -------------- ----- ------------
+cpu         intel-spr     x1                  2.0          0.033 0/60  us, eu
+cpu         intel-spr     x2                  4.0          0.067 0/60  us, eu
+cpu         intel-spr     x4                  8.0          0.134 0/60  us, eu
+cpu         intel-spr     x8                 16.0          0.268 0/60  us, eu
+cpu         intel-spr     x16                32.0          0.536 0/60  us, eu
+gpu         nvidia-a10g   x1                   24            1.0 0/16  us, eu (low)
+gpu         nvidia-t4     x1                   16            0.5 1/30  us, eu
+Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --accelerator cpu --instance-type intel-spr --instance-size x1 --region eu
 ```
 
-The filter flags are the deploy flags (`--geo-region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: available in a geographic region (the one given by `--geo-region`, if any), not deprecated, and enough accelerator quota left in your namespace for one replica. `MEMORY_GB` is the RAM of a CPU instance and the accelerator memory of a GPU or Neuron one. `(low)` marks a region with low availability. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (architecture, number of accelerators, and vCPUs on CPU instances) and the status per geographic region to each entry.
+The filter flags are the deploy flags (`--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: available in a region (the one given by `--region`, if any), not deprecated, and enough accelerator quota left in your namespace for one replica. `MEMORY_GB` is the RAM of a CPU instance and the accelerator memory of a GPU or Neuron one. `(low)` marks a region with low availability. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (architecture, number of accelerators, and vCPUs on CPU instances) and the status per region to each entry.
 
 > [!TIP]
 > Quota is per namespace, and it decides which rows are listed at all. If you are deploying into an organization, pass the same `--namespace` you will pass to `deploy` — otherwise you are looking at your personal quota, which can both hide hardware the organization can deploy on and show hardware it cannot.

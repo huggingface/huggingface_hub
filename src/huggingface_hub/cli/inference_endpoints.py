@@ -2,7 +2,7 @@
 
 import shlex
 import warnings
-from typing import Annotated
+from typing import Annotated, get_args
 
 import click
 
@@ -13,6 +13,7 @@ from huggingface_hub._inference_endpoints import (
     _set_parallelism_in_image,
 )
 from huggingface_hub.errors import CLIError, HfHubHTTPError
+from huggingface_hub.hf_api import REPO_REGIONS
 
 from ._cli_utils import (
     EnvFileOpt,
@@ -75,15 +76,6 @@ EngineOpt = Annotated[
     ),
 ]
 
-GeoRegionOpt = Annotated[
-    str | None,
-    Option(
-        "--geo-region",
-        click_type=SoftChoice(["north-america", "europe"]),
-        help="Geographic region to deploy in. The platform picks a cloud provider and region there that offers the instance.",
-    ),
-]
-
 HealthRouteOpt = Annotated[
     str | None,
     Option(
@@ -142,7 +134,7 @@ def ls(
                 "task": model.get("task", "") if isinstance(model, dict) else "",
                 "framework": model.get("framework", "") if isinstance(model, dict) else "",
                 "instance": compute.get("instanceType", "") if isinstance(compute, dict) else "",
-                "geo_region": (compute.get("geoRegion") or "") if isinstance(compute, dict) else "",
+                "region": (compute.get("geoRegion") or "") if isinstance(compute, dict) else "",
             }
         )
     out.table(results, id_key="name")
@@ -152,32 +144,28 @@ def ls(
 _UNDEPLOYABLE_STATUS = "not_available"
 
 
-def _in_geo_region(hw: InferenceEndpointHardware, geo_region: str | None) -> dict[str, str]:
-    """The hardware's status per geo region, narrowed to `geo_region` when set."""
-    return {
-        name: status
-        for name, status in hw.geo_regions.items()
-        if geo_region is None or name.lower() == geo_region.lower()
-    }
+def _in_region(hw: InferenceEndpointHardware, region: str | None) -> dict[str, str]:
+    """The hardware's status per region, narrowed to `region` when set."""
+    return {name: status for name, status in hw.regions.items() if region is None or name.lower() == region.lower()}
 
 
-def _is_deployable(hw: InferenceEndpointHardware, geo_region: str | None) -> bool:
-    """Whether the namespace can deploy one replica on this hardware right now: offered in the geo region (any when
+def _is_deployable(hw: InferenceEndpointHardware, region: str | None) -> bool:
+    """Whether the namespace can deploy one replica on this hardware right now: offered in the region (any when
     `None`), not deprecated, and enough quota."""
     return (
         not hw.deprecated
-        and any(status != _UNDEPLOYABLE_STATUS for status in _in_geo_region(hw, geo_region).values())
+        and any(status != _UNDEPLOYABLE_STATUS for status in _in_region(hw, region).values())
         and hw.max_accelerators - hw.used_accelerators >= hw.num_accelerators
     )
 
 
 def _availability(hw: InferenceEndpointHardware) -> str:
-    """Where the hardware can be deployed, for the table (e.g. 'north-america, europe (low)')."""
+    """Where the hardware can be deployed, for the table (e.g. 'us, eu (low)')."""
     if hw.deprecated:
         return "deprecated"
     regions = [
         name + (" (low)" if status == "low_availability" else "")
-        for name, status in hw.geo_regions.items()
+        for name, status in hw.regions.items()
         if status != _UNDEPLOYABLE_STATUS
     ]
     return ", ".join(regions) or "not available"
@@ -192,17 +180,17 @@ def _memory_gb(hw: InferenceEndpointHardware) -> float | None:
     "hardware",
     examples=[
         "hf endpoints hardware",
-        "hf endpoints hardware --geo-region europe --accelerator gpu",
+        "hf endpoints hardware --region eu --accelerator gpu",
     ],
 )
 def hardware(
     namespace: NamespaceOpt = None,
-    geo_region: Annotated[
+    region: Annotated[
         str | None,
         Option(
-            "--geo-region",
-            click_type=SoftChoice(["north-america", "europe"]),
-            help="Only show hardware offered in this geographic region.",
+            "--region",
+            click_type=SoftChoice(get_args(REPO_REGIONS)),
+            help="Only show hardware offered in this region.",
         ),
     ] = None,
     accelerator: Annotated[
@@ -225,8 +213,8 @@ def hardware(
 ) -> None:
     """List the hardware available to deploy an Inference Endpoint on.
 
-    Each instance type and size is listed once, with the geographic regions it is offered in. Only the hardware
-    the namespace can deploy on right now is listed: offered in a geographic region (`--geo-region` when set), not
+    Each instance type and size is listed once, with the regions it is offered in. Only the hardware
+    the namespace can deploy on right now is listed: offered in a region (`--region` when set), not
     deprecated, and enough accelerator quota left for one replica. Use `--all` to list every one the API returns.
 
     Quota is per namespace, so pass the same `--namespace` you will pass to `hf endpoints deploy`. Prices are in
@@ -239,11 +227,11 @@ def hardware(
     matching = [
         hw
         for hw in hardware_list
-        if (geo_region is None or _in_geo_region(hw, geo_region))
+        if (region is None or _in_region(hw, region))
         and (accelerator is None or hw.accelerator.lower() == accelerator.lower())
         and (instance_type is None or hw.instance_type.lower() == instance_type.lower())
     ]
-    visible = [hw for hw in matching if show_all or _is_deployable(hw, geo_region)]
+    visible = [hw for hw in matching if show_all or _is_deployable(hw, region)]
     # Smallest size first per instance type; 'instance_size' can't be the key, 'x16' sorts before 'x2'.
     visible.sort(key=lambda hw: (hw.accelerator, hw.instance_type, hw.num_accelerators))
 
@@ -270,11 +258,11 @@ def hardware(
         id_key="id",
     )
     # The example must be one 'deploy' accepts, and with '--all' the first row may not be.
-    if (hw := next((hw for hw in visible if _is_deployable(hw, geo_region)), None)) is not None:
+    if (hw := next((hw for hw in visible if _is_deployable(hw, region)), None)) is not None:
         out.hint(
             f"Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> "
             f"--accelerator {hw.accelerator} --instance-type {hw.instance_type} --instance-size {hw.instance_size}"
-            + (f" --geo-region {geo_region}" if geo_region is not None else "")
+            + (f" --region {region}" if region is not None else "")
         )
     elif visible:  # only reachable with '--all'
         out.hint("None of these can be deployed on right now, see the QUOTA and AVAILABILITY columns.")
@@ -285,7 +273,7 @@ def hardware(
         unknown = [
             f"{flag} '{value}' (valid: {', '.join(sorted(valid))})"
             for flag, value, valid in (
-                ("--geo-region", geo_region, {name for hw in hardware_list for name in hw.geo_regions}),
+                ("--region", region, {name for hw in hardware_list for name in hw.regions}),
                 ("--accelerator", accelerator, {hw.accelerator for hw in hardware_list}),
                 ("--instance-type", instance_type, {hw.instance_type for hw in hardware_list}),
             )
@@ -340,17 +328,19 @@ def deploy(
         ),
     ],
     *,
-    geo_region: GeoRegionOpt = None,
     region: Annotated[
         str | None,
         Option(
-            help="Deprecated, use --geo-region. Pins the Inference Endpoint to this cloud region (e.g. 'us-east-1'). Requires --vendor.",
+            click_type=SoftChoice(get_args(REPO_REGIONS)),
+            help="Region to deploy in. The platform picks a cloud provider and cloud region there that offers the"
+            " instance. With the deprecated --vendor, a cloud region to pin the Inference Endpoint to (e.g. 'us-east-1').",
         ),
     ] = None,
     vendor: Annotated[
         str | None,
         Option(
-            help="Deprecated, use --geo-region. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'). Requires --region.",
+            help="Deprecated, set --region alone. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'), in"
+            " the cloud region given by --region.",
         ),
     ] = None,
     namespace: NamespaceOpt = None,
@@ -487,16 +477,16 @@ def deploy(
     if secrets_map:
         params["secrets"] = secrets_map
 
-    if vendor is not None or region is not None:
+    if vendor is not None:
         out.warning(
-            "--vendor and --region are deprecated, use --geo-region: the platform picks a cloud provider and region"
-            " there that offers the instance."
+            "--vendor is deprecated, set --region alone to 'us' or 'eu': the platform picks a cloud provider and cloud"
+            " region there that offers the instance."
         )
 
     api = get_hf_api(token=token)
     with warnings.catch_warnings():
         # Already reported above in CLI terms.
-        warnings.filterwarnings("ignore", message="`vendor` and `region` are deprecated", category=FutureWarning)
+        warnings.filterwarnings("ignore", message="`vendor` is deprecated", category=FutureWarning)
         endpoint = api.create_inference_endpoint(
             name=name,
             repository=repo,
@@ -504,7 +494,6 @@ def deploy(
             accelerator=accelerator,
             instance_size=instance_size,
             instance_type=instance_type,
-            geo_region=geo_region,
             region=region,
             vendor=vendor,
             namespace=namespace,
@@ -717,7 +706,13 @@ def update(
             help="The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').",
         ),
     ] = None,
-    geo_region: GeoRegionOpt = None,
+    region: Annotated[
+        REPO_REGIONS | None,
+        Option(
+            help="Region to move the Inference Endpoint to ('us' or 'eu'). The platform picks a cloud provider and"
+            " cloud region there that offers the instance.",
+        ),
+    ] = None,
     framework: Annotated[
         str | None,
         Option(
@@ -836,7 +831,7 @@ def update(
             accelerator=accelerator,
             instance_size=instance_size,
             instance_type=instance_type,
-            geo_region=geo_region,
+            region=region,
             min_replica=min_replica,
             max_replica=max_replica,
             scale_to_zero_timeout=scale_to_zero_timeout,
