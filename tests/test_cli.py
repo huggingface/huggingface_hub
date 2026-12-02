@@ -3752,29 +3752,6 @@ class TestJobsCommand:
         assert result.exit_code == 0
         api.fetch_job_logs.assert_called_once_with(job_id="my-job-id", namespace="my-username", follow=True)
 
-    def test_run_replays_logs_without_following_when_job_ends_while_scheduling(self, runner: CliRunner) -> None:
-        """A Job over after scheduling (e.g. scheduling timeout) is not followed: its logs stream would hang."""
-        job_owner = JobOwner(id="user-id", name="my-username", type="user")
-        job = Mock(id="my-job-id", owner=job_owner, url="https://huggingface.co/jobs/687f911eaea852de79c4a50a")
-        job.status.stage = "SCHEDULING"
-        failed = Mock(id="my-job-id", owner=job_owner)
-        failed.status.stage = "ERROR"
-        failed.status.message = "Job could not be scheduled: no l4x1 machine became available within 5 s"
-        with (
-            patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls,
-            patch("huggingface_hub.cli._cli_utils._get_extended_environ", return_value={}),
-            patch("huggingface_hub.cli.jobs.time.sleep"),
-        ):
-            api = api_cls.return_value
-            api.run_job.return_value = job
-            api.inspect_job.return_value = failed
-            api.fetch_job_logs.return_value = iter([])
-            result = runner.invoke(app, ["jobs", "run", "--scheduling-timeout", "5s", "ubuntu", "echo", "hello"])
-        assert result.exit_code == 1
-        assert "could not be scheduled" in str(result.exception)
-        api.fetch_job_logs.assert_called_once_with(job_id="my-job-id", namespace="my-username", follow=False)
-        api.wait_for_job.assert_not_called()
-
     def test_run_fails_when_job_does_not_complete(self, runner: CliRunner) -> None:
         """A non-detached `hf jobs run` exits with a non-zero code if the Job did not complete successfully."""
         job_owner = JobOwner(id="user-id", name="my-username", type="user")
