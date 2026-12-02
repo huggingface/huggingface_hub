@@ -32,7 +32,7 @@ from ._skills import DEFAULT_SKILL_ID
 
 
 _SKILL_DESCRIPTION = (
-    "Hugging Face Hub CLI (`hf`) for downloading, uploading, and managing"
+    "Requires a terminal. Hugging Face Hub CLI (`hf`) for downloading, uploading, and managing"
     " models, datasets, spaces, buckets, repos, papers, jobs, and more on the Hugging Face Hub."
     " Use when: handling authentication;"
     " managing local cache;"
@@ -49,7 +49,7 @@ _SKILL_DESCRIPTION = (
     " or deploying and managing HF Inference Endpoints."
     " Make sure to use this skill whenever the user mentions"
     " 'hf', 'huggingface', 'Hugging Face', 'huggingface-cli', or 'hugging face cli',"
-    " or wants to do anything related to the Hugging Face ecosystem and to AI and ML in general."
+    " or wants to do anything related to the Hugging Face ecosystem."
     " Also use for cloud storage needs like training checkpoints, data pipelines, or agent traces."
     " Use even if the user doesn't explicitly ask for a CLI command."
     " Replaces the deprecated `huggingface-cli`."
@@ -59,6 +59,7 @@ _SKILL_YAML_PREFIX = f"""\
 ---
 name: hf-cli
 description: "{_SKILL_DESCRIPTION}"
+compatibility: Requires a terminal where the `hf` CLI can be installed and run.
 ---
 
 Install: `curl -LsSf https://hf.co/cli/install.sh | bash -s`.
@@ -101,21 +102,19 @@ Some command examples:
 
 ## Uploading agent session traces
 
-The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a dataset.
-
-Examples:
-- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`: upload a single session trace to a dataset
-- `hf upload myuser/agent-sessions <sessions-dir> . --type dataset --private`: upload a folder of session traces to a dataset
+The Hub renders raw `.jsonl` / `.json` session traces in its trace viewer, no conversion needed. Upload one with `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`, or `hf sync` a sessions folder to a bucket to keep sharing as you work.
 
 Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
-
-How to pick between a dataset and a bucket? Choose a Storage Bucket for quick one-off sharing of a session trace or syncing sessions as you work, and a dataset for more structured publishing of multiple traces (for instance, to use them for model fine-tuning or RL post-training, or for statistical analysis)
 
 ## Tips
 
 - Use `hf <command> --help` for full options, descriptions, usage, and real-world examples
 - Authenticate with `HF_TOKEN` env var (recommended) or with `--token`
 - Update the CLI with `hf update` (uses the correct command for the detected install method)
+
+## More Hugging Face skills
+
+For workflows beyond the CLI (Gradio apps, Spaces, datasets, papers, training, tracking), run `hf skills list` and install the matching skill with `hf skills add NAME`.
 """
 
 # Flags worth explaining in the common-options glossary. Self-explanatory flags
