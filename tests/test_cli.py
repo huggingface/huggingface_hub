@@ -3553,6 +3553,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3585,6 +3586,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3621,6 +3623,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3650,6 +3653,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3685,6 +3689,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3751,6 +3756,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -4986,6 +4992,18 @@ class TestJobSpecTimeout:
     def test_invalid_timeout_lists_valid_formats(self) -> None:
         with pytest.raises(ValueError, match=r"Could not parse timeout '1h30m'.*'90m'"):
             _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout="1h30m")
+
+    def test_invalid_scheduling_timeout(self) -> None:
+        with pytest.raises(ValueError, match=r"Could not parse scheduling_timeout '10min'"):
+            _create_job_spec(
+                image="img",
+                command=["x"],
+                env=None,
+                secrets=None,
+                flavor=None,
+                timeout=None,
+                scheduling_timeout="10min",
+            )
 
 
 class TestWebhooksCommand:
