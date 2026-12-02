@@ -698,10 +698,12 @@ def _stream_logs_and_check_status(api: HfApi, job: JobInfo) -> None:
     """Stream Job logs until the Job ends, then fail the command if the Job did not complete successfully."""
     try:
         final = _wait_while_scheduling(api, job)
-        # A Job can end while scheduling (e.g. scheduling timeout): its logs stream would never close.
-        if final.status.stage not in TERMINAL_JOB_STAGES:
-            for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=True):
-                out.text(log)
+        # A Job may already be over (it ran between two polls, or hit its scheduling timeout): only replay its
+        # logs then, as following the logs of a Job that never started would not end.
+        follow = final.status.stage not in TERMINAL_JOB_STAGES
+        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=follow):
+            out.text(log)
+        if follow:
             # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
             final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
     except KeyboardInterrupt:

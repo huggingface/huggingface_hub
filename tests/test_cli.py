@@ -3752,8 +3752,8 @@ class TestJobsCommand:
         assert result.exit_code == 0
         api.fetch_job_logs.assert_called_once_with(job_id="my-job-id", namespace="my-username", follow=True)
 
-    def test_run_fails_without_streaming_logs_when_job_ends_while_scheduling(self, runner: CliRunner) -> None:
-        """A Job failing while scheduling (e.g. scheduling timeout) never started: its logs stream would hang."""
+    def test_run_replays_logs_without_following_when_job_ends_while_scheduling(self, runner: CliRunner) -> None:
+        """A Job over after scheduling (e.g. scheduling timeout) is not followed: its logs stream would hang."""
         job_owner = JobOwner(id="user-id", name="my-username", type="user")
         job = Mock(id="my-job-id", owner=job_owner, url="https://huggingface.co/jobs/687f911eaea852de79c4a50a")
         job.status.stage = "SCHEDULING"
@@ -3768,10 +3768,11 @@ class TestJobsCommand:
             api = api_cls.return_value
             api.run_job.return_value = job
             api.inspect_job.return_value = failed
+            api.fetch_job_logs.return_value = iter([])
             result = runner.invoke(app, ["jobs", "run", "--scheduling-timeout", "5s", "ubuntu", "echo", "hello"])
         assert result.exit_code == 1
         assert "could not be scheduled" in str(result.exception)
-        api.fetch_job_logs.assert_not_called()
+        api.fetch_job_logs.assert_called_once_with(job_id="my-job-id", namespace="my-username", follow=False)
         api.wait_for_job.assert_not_called()
 
     def test_run_fails_when_job_does_not_complete(self, runner: CliRunner) -> None:
