@@ -74,11 +74,22 @@ _SKILL_TIPS = """
 Every `hf` command accepts `--format json` (or `--json`) and prints structured JSON to stdout (hints and warnings go to stderr). Pipe it into `jq` to extract exactly the fields you need instead of parsing tables or reading a large dump. Use `-q` when you only need IDs.
 
 Examples:
-- `hf jobs inspect <job_id> --json | jq -r '.[0].status.stage'`: get the status of a Job (e.g. to poll it) without printing its whole spec
-- `hf jobs ps -a --json | jq -r '.[] | select(.status == "ERROR") | .id'`: list the IDs of failed Jobs
-- `hf models info openai-community/gpt2 --json | jq -r '.siblings[].rfilename'`: list the files of a repo
-- `hf models ls --search qwen --sort downloads --limit 5 --json | jq -r '.[] | "\\(.id)\\t\\(.downloads)"'`: pick a few fields from a search
-- `hf spaces info <space_id> --json | jq -r '.runtime.stage'`: check whether a Space is running
+```
+# get the status of a Job (e.g. to poll it) without printing its whole spec
+hf jobs inspect <job_id> --json | jq -r '.[0].status.stage'
+
+# list the IDs of failed Jobs
+hf jobs ps -a --json | jq -r '.[] | select(.status == "ERROR") | .id'`: 
+
+# list the files of a repo
+hf models info openai-community/gpt2 --json | jq -r '.siblings[].rfilename'`
+
+# pick a few fields from a search
+hf models ls --search qwen --sort downloads --limit 5 --json | jq -r '.[] | "\\(.id)\\t\\(.downloads)"'`
+
+# check whether a Space is running
+hf spaces info <space_id> --json | jq -r '.runtime.stage'`
+```
 
 ## Mounting repos as local filesystems
 
