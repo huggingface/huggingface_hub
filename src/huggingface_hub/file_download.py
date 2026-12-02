@@ -717,7 +717,8 @@ def _create_symlink(src: str, dst: str, new_blob: bool = False) -> None:
 
     # Publish copies atomically: cache readers do not take the download lock and must
     # never observe a partially copied snapshot file (including cross-device moves).
-    tmp_dst = f"{abs_dst}.{uuid.uuid4().hex}.tmp"
+    # On Windows, the suffix can push a path just under the limit above MAX_PATH.
+    tmp_dst = as_extended_path(f"{abs_dst}.{uuid.uuid4().hex}.tmp")
     try:
         if new_blob:
             logger.debug(f"Symlink not supported. Moving file from {abs_src} to {abs_dst}")
