@@ -166,6 +166,17 @@ HF_HOME = os.path.expandvars(
     )
 )
 
+# default config dir: credentials and per-user settings, kept apart from the cache (which can be shared or wiped)
+default_config_home = os.path.join(os.path.expanduser("~"), ".config")
+HF_CONFIG_DIR = os.path.expandvars(
+    os.path.expanduser(
+        os.getenv(
+            "HF_CONFIG_DIR",
+            os.path.join(os.getenv("XDG_CONFIG_HOME", default_config_home), "huggingface"),
+        )
+    )
+)
+
 default_cache_path = os.path.join(HF_HOME, "hub")
 default_assets_cache_path = os.path.join(HF_HOME, "assets")
 
@@ -215,11 +226,11 @@ def is_offline_mode() -> bool:
 
 # File created to mark that the version check has been done.
 # Check is performed once per 24 hours at most.
-CHECK_FOR_UPDATE_DONE_PATH = os.path.join(HF_HOME, ".check_for_update_done")
+CHECK_FOR_UPDATE_DONE_PATH = os.path.join(HF_CONFIG_DIR, ".check_for_update_done")
 
 # File created to mark that the `hf-cli` skill check has been done.
 # Check is performed once per 24 hours at most.
-CHECK_FOR_SKILL_UPDATE_DONE_PATH = os.path.join(HF_HOME, ".check_for_skill_update_done")
+CHECK_FOR_SKILL_UPDATE_DONE_PATH = os.path.join(HF_CONFIG_DIR, ".check_for_skill_update_done")
 
 # File caching the AI agent harnesses registry fetched from `{ENDPOINT}/api/agent-harnesses`.
 # Refreshed once per 24 hours at most (see `utils/_detect_agent.py`).
@@ -247,14 +258,23 @@ HF_HUB_DISABLE_TELEMETRY = (
     or _is_true(os.environ.get("DO_NOT_TRACK"))  # https://donottrack.sh/
 )
 
-HF_TOKEN_PATH = os.path.expandvars(
-    os.path.expanduser(
-        os.getenv(
-            "HF_TOKEN_PATH",
-            os.path.join(HF_HOME, "token"),
-        )
+# Token and stored tokens are saved in `HF_CONFIG_DIR`.
+# Before v2.6 they were saved in `HF_HOME`: this legacy location is still read as a fallback until credentials are
+# migrated (on the next write, e.g. `hf auth whoami` or `hf auth login`). `HF_TOKEN_PATH` is deprecated.
+HF_TOKEN_PATH = os.path.join(HF_CONFIG_DIR, "token")
+HF_LEGACY_TOKEN_PATH: str | None = os.path.join(HF_HOME, "token")
+HF_LEGACY_STORED_TOKENS_PATH: str | None = os.path.join(HF_HOME, "stored_tokens")
+if os.getenv("HF_TOKEN_PATH"):
+    import warnings
+
+    warnings.warn(
+        "The `HF_TOKEN_PATH` environment variable is deprecated and will be removed in a future version. "
+        "Please use `HF_CONFIG_DIR` instead (token saved at `$HF_CONFIG_DIR/token`). "
+        "Visit https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfconfigdir for more details.",
+        FutureWarning,
     )
-)
+    HF_TOKEN_PATH = os.path.expandvars(os.path.expanduser(os.environ["HF_TOKEN_PATH"]))
+    HF_LEGACY_TOKEN_PATH = HF_LEGACY_STORED_TOKENS_PATH = None  # explicit path: no fallback
 HF_STORED_TOKENS_PATH = os.path.join(os.path.dirname(HF_TOKEN_PATH), "stored_tokens")
 
 if _staging_mode:
@@ -264,6 +284,7 @@ if _staging_mode:
     _staging_home = os.path.join(os.path.expanduser("~"), ".cache", "huggingface_staging")
     HUGGINGFACE_HUB_CACHE = os.path.join(_staging_home, "hub")
     HF_TOKEN_PATH = os.path.join(_staging_home, "token")
+    HF_LEGACY_TOKEN_PATH = HF_LEGACY_STORED_TOKENS_PATH = None
 
 # Here, `True` will disable progress bars globally without possibility of enabling it
 # programmatically. `False` will enable them without possibility of disabling them.

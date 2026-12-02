@@ -50,6 +50,65 @@ def _write_secret(path: Path, content: str) -> None:
         pass
 
 
+def _legacy_credentials_paths() -> tuple[str, str] | None:
+    """Legacy (token, stored tokens) paths if credentials are only found there (`$HF_HOME`, before v2.6), else `None`.
+
+    Token and stored tokens are always read and migrated together, so that they never come from two locations.
+    """
+    token_path, stored_tokens_path = constants.HF_LEGACY_TOKEN_PATH, constants.HF_LEGACY_STORED_TOKENS_PATH
+    if token_path is None or stored_tokens_path is None:  # explicit `HF_TOKEN_PATH`: no fallback
+        return None
+    if os.path.exists(constants.HF_TOKEN_PATH) or os.path.exists(constants.HF_STORED_TOKENS_PATH):
+        return None
+    if not (os.path.exists(token_path) or os.path.exists(stored_tokens_path)):
+        return None
+    return token_path, stored_tokens_path
+
+
+def _uses_legacy_credentials() -> bool:
+    """Whether credentials are only found at their legacy location (not migrated yet)."""
+    return _legacy_credentials_paths() is not None
+
+
+def _token_path() -> Path:
+    """Path to read the active token from."""
+    legacy = _legacy_credentials_paths()
+    return Path(legacy[0] if legacy else constants.HF_TOKEN_PATH)
+
+
+def _stored_tokens_path() -> Path:
+    """Path to read the stored tokens from."""
+    legacy = _legacy_credentials_paths()
+    return Path(legacy[1] if legacy else constants.HF_STORED_TOKENS_PATH)
+
+
+def _migrate_legacy_credentials() -> bool:
+    """Copy the token and stored tokens from their legacy location (`$HF_HOME`) to `HF_CONFIG_DIR`.
+
+    Legacy files are left untouched: other tools may still read them, and `$HF_HOME` may be shared with other users.
+    Called before any write to the credentials, so that they are never split between the two locations.
+
+    Returns:
+        `bool`: `True` if credentials have been migrated, `False` if there was nothing to migrate.
+    """
+    legacy = _legacy_credentials_paths()
+    if legacy is None:
+        return False
+    for legacy_path, path in zip(legacy, (constants.HF_TOKEN_PATH, constants.HF_STORED_TOKENS_PATH)):
+        try:
+            content = Path(legacy_path).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        _write_secret(Path(path), content)
+    return True
+
+
+def _write_credentials_file(path: str, content: str) -> None:
+    """Write the token or stored tokens file, migrating legacy credentials first."""
+    _migrate_legacy_credentials()
+    _write_secret(Path(path), content)
+
+
 _IS_GOOGLE_COLAB_CHECKED = False
 _GOOGLE_COLAB_SECRET_LOCK = Lock()
 _GOOGLE_COLAB_SECRET: str | None = None
@@ -151,7 +210,7 @@ def _get_token_from_environment() -> str | None:
 
 def _get_token_from_file() -> str | None:
     try:
-        return _clean_token(Path(constants.HF_TOKEN_PATH).read_text())
+        return _clean_token(_token_path().read_text())
     except FileNotFoundError:
         return None
 
@@ -309,7 +368,7 @@ def _refresh_oauth_token_if_needed(token: str) -> str:
                     )
                     # Update the active token file, unless another process switched to a different token meanwhile.
                     if _get_token_from_file() == token:
-                        _write_secret(Path(constants.HF_TOKEN_PATH), new_token)
+                        _write_credentials_file(constants.HF_TOKEN_PATH, new_token)
                     logger.info(f"Access token `{token_name}` has been refreshed.")
         except Exception as e:
             if isinstance(e, DeviceCodeError) and e.error_code == OAuthErrorCode.INVALID_GRANT:
@@ -360,7 +419,7 @@ def _parse_expires_at(fields: dict[str, str]) -> int | None:
 def get_stored_tokens() -> dict[str, str]:
     """
     Returns the parsed INI file containing the access tokens.
-    The file is located at `HF_STORED_TOKENS_PATH`, defaulting to `~/.cache/huggingface/stored_tokens`.
+    The file is located at `HF_STORED_TOKENS_PATH`, defaulting to `~/.config/huggingface/stored_tokens`.
     If the file does not exist, an empty dictionary is returned.
 
     Returns: `dict[str, str]`
@@ -375,7 +434,7 @@ def _read_stored_tokens_full() -> dict[str, dict[str, str]]:
     Beside `hf_token`, sections for OAuth tokens also carry `refresh_token` and `expires_at`
     (unix timestamp), used by [`get_token`] to transparently refresh them.
     """
-    tokens_path = Path(constants.HF_STORED_TOKENS_PATH)
+    tokens_path = _stored_tokens_path()
     if not tokens_path.exists():
         return {}
     # interpolation=None: token values are opaque strings, a `%` must not be interpreted.
@@ -400,7 +459,7 @@ def _save_stored_tokens_full(stored_tokens: dict[str, dict[str, str]]) -> None:
 
     buf = io.StringIO()
     config.write(buf)
-    _write_secret(Path(constants.HF_STORED_TOKENS_PATH), buf.getvalue())
+    _write_credentials_file(constants.HF_STORED_TOKENS_PATH, buf.getvalue())
 
 
 def _get_token_by_name(token_name: str) -> str | None:

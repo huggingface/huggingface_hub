@@ -190,8 +190,8 @@ By default, the command logs you in with your browser: it prints a URL and a sho
 
     Waiting for authorization...
 Token is valid.
-The token `oauth-wauplin` has been saved to /home/wauplin/.cache/huggingface/stored_tokens
-Your token has been saved to /home/wauplin/.cache/huggingface/token
+The token `oauth-wauplin` has been saved to /home/wauplin/.config/huggingface/stored_tokens
+Your token has been saved to /home/wauplin/.config/huggingface/token
 Login successful.
 ```
 
@@ -201,9 +201,9 @@ You can also choose to paste a [User Access Token](https://huggingface.co/docs/h
 # Or using an environment variable
 >>> hf auth login --token $HF_TOKEN --add-to-git-credential
 Token is valid (permission: write).
-The token `token_name` has been saved to /home/wauplin/.cache/huggingface/stored_tokens
+The token `token_name` has been saved to /home/wauplin/.config/huggingface/stored_tokens
 Your token has been saved in your configured git credential helpers (store).
-Your token has been saved to /home/wauplin/.cache/huggingface/token
+Your token has been saved to /home/wauplin/.config/huggingface/token
 Login successful
 The current active token is: `token_name`
 ```
@@ -1887,7 +1887,7 @@ Copy-and-paste the text below in your GitHub issue.
 - Running in notebook ?: No
 - Running in Google Colab ?: No
 - Running in Google Colab Enterprise ?: No
-- Token path ?: /home/wauplin/.cache/huggingface/token
+- Token path ?: /home/wauplin/.config/huggingface/token
 - Has saved token ?: True
 - Who am I ?: Wauplin
 - Configured git credential helpers: store
@@ -1899,10 +1899,11 @@ Copy-and-paste the text below in your GitHub issue.
 - tensorboard: N/A
 - pydantic: 2.11.7
 - ENDPOINT: https://huggingface.co
+- HF_CONFIG_DIR: /home/wauplin/.config/huggingface
 - HF_HUB_CACHE: /home/wauplin/.cache/huggingface/hub
 - HF_ASSETS_CACHE: /home/wauplin/.cache/huggingface/assets
-- HF_TOKEN_PATH: /home/wauplin/.cache/huggingface/token
-- HF_STORED_TOKENS_PATH: /home/wauplin/.cache/huggingface/stored_tokens
+- HF_TOKEN_PATH: /home/wauplin/.config/huggingface/token
+- HF_STORED_TOKENS_PATH: /home/wauplin/.config/huggingface/stored_tokens
 - HF_HUB_OFFLINE: False
 - HF_HUB_DISABLE_TELEMETRY: False
 - HF_HUB_DISABLE_PROGRESS_BARS: None
