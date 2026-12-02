@@ -519,6 +519,9 @@ class JobHardwareInfo:
             Cost in USD per unit, e.g. `0.000167`.
         unit_label (`str`):
             Cost unit period, e.g. `"minute"`.
+        availability (`str` or `None`):
+            Whether a Job submitted now would get this hardware soon: `"available"`, `"low_availability"` or
+            `"not_available"`. `None` if not reported by the Hub.
 
     Example:
 
@@ -526,7 +529,7 @@ class JobHardwareInfo:
     >>> from huggingface_hub import list_jobs_hardware
     >>> hardware_list = list_jobs_hardware()
     >>> hardware_list[0]
-    JobHardwareInfo(name='cpu-basic', pretty_name='CPU Basic', cpu='2 vCPU', ram='16 GB', ephemeral_storage='20 GB', accelerator=None, unit_cost_micro_usd=167, unit_cost_usd=0.000167, unit_label='minute')
+    JobHardwareInfo(name='cpu-basic', pretty_name='CPU Basic', cpu='2 vCPU', ram='16 GB', ephemeral_storage='20 GB', accelerator=None, unit_cost_micro_usd=167, unit_cost_usd=0.000167, unit_label='minute', availability='available')
     >>> hardware_list[0].name
     'cpu-basic'
     ```
@@ -541,6 +544,7 @@ class JobHardwareInfo:
     unit_cost_micro_usd: int
     unit_cost_usd: float
     unit_label: str
+    availability: str | None
 
     def __init__(self, **kwargs) -> None:
         self.name = kwargs["name"]
@@ -553,6 +557,7 @@ class JobHardwareInfo:
         self.unit_cost_micro_usd = kwargs["unitCostMicroUSD"]
         self.unit_cost_usd = kwargs["unitCostUSD"]
         self.unit_label = kwargs["unitLabel"]
+        self.availability = kwargs.get("availability")
 
 
 def _derive_job_volume_name(source: str | Path) -> str:
