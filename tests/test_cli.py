@@ -3518,6 +3518,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3528,6 +3529,20 @@ class TestJobsCommand:
             namespace=None,
         )
         api.fetch_job_logs.assert_not_called()
+
+    def test_run_with_scheduling_timeout(self, runner: CliRunner) -> None:
+        job = Mock(id="my-job-id", url="https://huggingface.co/api/jobs/687f911eaea852de79c4a50a")
+        with (
+            patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls,
+            patch("huggingface_hub.cli._cli_utils._get_extended_environ", return_value={}),
+        ):
+            api = api_cls.return_value
+            api.run_job.return_value = job
+            result = runner.invoke(
+                app, ["jobs", "run", "--detach", "--scheduling-timeout", "10m", "ubuntu", "echo", "hello"]
+            )
+        assert result.exit_code == 0
+        assert api.run_job.call_args.kwargs["scheduling_timeout"] == "10m"
 
     def test_run_with_extra_args(self, runner: CliRunner) -> None:
         job = Mock(id="my-job-id", url="https://huggingface.co/api/jobs/687f911eaea852de79c4a50a")
@@ -3550,6 +3565,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3586,6 +3602,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3615,6 +3632,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3650,6 +3668,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3716,6 +3735,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -4951,6 +4971,36 @@ class TestJobSpecTimeout:
     def test_invalid_timeout_lists_valid_formats(self) -> None:
         with pytest.raises(ValueError, match=r"Could not parse timeout '1h30m'.*'90m'"):
             _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout="1h30m")
+
+    @pytest.mark.parametrize("scheduling_timeout, expected", [(600, 600), ("600", 600), ("10m", 600)])
+    def test_valid_scheduling_timeout(self, scheduling_timeout: int | str, expected: int) -> None:
+        spec = _create_job_spec(
+            image="img",
+            command=["x"],
+            env=None,
+            secrets=None,
+            flavor=None,
+            timeout=None,
+            scheduling_timeout=scheduling_timeout,
+        )
+        assert spec["schedulingTimeoutSeconds"] == expected
+        assert "timeoutSeconds" not in spec
+
+    def test_scheduling_timeout_omitted_by_default(self) -> None:
+        spec = _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout="1h")
+        assert "schedulingTimeoutSeconds" not in spec
+
+    def test_invalid_scheduling_timeout(self) -> None:
+        with pytest.raises(ValueError, match=r"Could not parse scheduling_timeout '10min'"):
+            _create_job_spec(
+                image="img",
+                command=["x"],
+                env=None,
+                secrets=None,
+                flavor=None,
+                timeout=None,
+                scheduling_timeout="10min",
+            )
 
 
 class TestWebhooksCommand:

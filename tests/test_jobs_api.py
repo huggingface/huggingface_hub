@@ -6,6 +6,7 @@ from huggingface_hub import HfApi, JobStage
 from huggingface_hub._jobs_api import (
     JobInfo,
     JobNetwork,
+    JobSpec,
     _default_job_name_from_image,
     _default_job_name_from_script,
 )
@@ -164,3 +165,18 @@ def test_job_info_parses_network(network, expected) -> None:
         network=network,
     )
     assert job.network == expected
+
+
+@pytest.mark.parametrize("payload, expected", [({"schedulingTimeoutSeconds": 600}, 600), ({}, None)])
+def test_job_info_parses_scheduling_timeout(payload, expected) -> None:
+    job = JobInfo(
+        id="job-id", owner={"id": "1234", "name": "user", "type": "user"}, status={"stage": "RUNNING"}, **payload
+    )
+    assert job.scheduling_timeout == expected
+
+
+def test_job_spec_parses_scheduling_timeout() -> None:
+    # Scheduled Jobs keep the backend's `timeout` but expose the scheduling timeout under its public name.
+    spec = JobSpec(dockerImage="python:3.12", timeout=3600, schedulingTimeoutSeconds=600)
+    assert spec.timeout == 3600
+    assert spec.scheduling_timeout == 600
