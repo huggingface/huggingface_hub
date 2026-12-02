@@ -791,7 +791,7 @@ def prune(
 
     out.confirm("Proceed?", yes=yes)
 
-    strategy.execute()
+    _execute_delete_strategy(strategy)
     for incomplete_file in incomplete_files:
         try:
             incomplete_file.file_path.unlink()
