@@ -789,17 +789,18 @@ def prune(
 
     out.confirm("Proceed?", yes=yes)
 
-    _execute_delete_strategy(strategy)
+    # Independent cleanups first: an undeletable revision must not block them.
     for incomplete_file in incomplete_files:
         try:
             incomplete_file.file_path.unlink()
         except FileNotFoundError:
-            pass  # already removed (e.g. by a full-repo deletion above)
+            pass  # already removed
         except OSError as exc:
             out.warning(f"Could not delete incomplete file {incomplete_file.file_path}: {exc}")
     if hf_cache_info.cache_dir is not None:
         for store_path in unreferenced_blobs:
             _shared_blobs.sweep_shared_blob(store_path, cache_dir=hf_cache_info.cache_dir)
+    _execute_delete_strategy(strategy)
     out.result(
         f"Deleted {summary}; freed {_format_size(total_freed)}.",
         revisions_deleted=counts.total_revision_count,
