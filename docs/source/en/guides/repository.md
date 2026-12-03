@@ -106,7 +106,7 @@ Or via CLI:
 If you want to change the repository visibility at a later time, you can use the [`update_repo_settings`] function.
 
 > [!TIP]
-> If you are part of an organization with an Enterprise plan, you can create a repo in a specific resource group by passing `resource_group_id` as parameter to [`create_repo`]. Resource groups are a security feature to control which members from your org can access a given resource. You can get the resource group ID by copying it from your org settings page url on the Hub (e.g. `"https://huggingface.co/organizations/huggingface/settings/resource-groups/66670e5163145ca562cb1988"` => `"66670e5163145ca562cb1988"`). For more details about resource group, check out this [guide](https://huggingface.co/docs/hub/en/security-resource-groups).
+> If you are part of an organization with a Team or Enterprise plan, you can create a repo in a specific resource group by passing `resource_group_id` as parameter to [`create_repo`]. Resource groups are a security feature to control which members from your org can access a given resource. You can get the resource group ID by copying it from your org settings page url on the Hub (e.g. `"https://huggingface.co/organizations/huggingface/settings/resource-groups/66670e5163145ca562cb1988"` => `"66670e5163145ca562cb1988"`). For more details about resource group, check out this [guide](https://huggingface.co/docs/hub/en/security-resource-groups).
 
 You can also create a repo in a specific cloud region by passing `region` as parameter:
 
@@ -299,6 +299,9 @@ Or via CLI:
 
 ### Change a repository's resource group
 
+> [!WARNING]
+> Resource groups are a paid feature, available to organizations on the Team & Enterprise plans. For more details, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
 Use [`assign_resource_group_item`] to assign an existing organization-owned repository to a resource group, or to move it to another one, and [`unassign_resource_group_item`] to remove it from its group. The same methods work for collections and blog posts (`item_type="collection"` or `item_type="blog"`).
 
 ```py
@@ -313,6 +316,8 @@ Or via CLI, one item at a time:
 >>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
 >>> hf resource-groups unassign my-org/my-data --type dataset
 ```
+
+To manage the groups themselves, use [`list_resource_groups`], [`get_resource_group`], [`create_resource_group`], [`update_resource_group`] and [`delete_resource_group`] (or `hf resource-groups ls|info|create|update|delete`).
 
 ### Setup gated access
 

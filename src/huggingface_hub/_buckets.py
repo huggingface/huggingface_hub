@@ -24,6 +24,7 @@ import stat
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,7 +38,6 @@ from .utils import (
     StatusLine,
     XetFileData,
     disable_progress_bars,
-    enable_progress_bars,
     parse_datetime,
     parse_hf_uri,
 )
@@ -1160,13 +1160,8 @@ def sync_bucket_internal(
             _print_plan_summary(sync_plan)
             print("Executing plan...")
 
-        if quiet:
-            disable_progress_bars()
-        try:
+        with disable_progress_bars() if quiet else nullcontext():
             _execute_plan(sync_plan, api, verbose=verbose, status=status)
-        finally:
-            if quiet:
-                enable_progress_bars()
 
         if not quiet:
             print("Sync completed.")
@@ -1253,13 +1248,8 @@ def sync_bucket_internal(
     if not quiet:
         print("Syncing...")
 
-    if quiet:
-        disable_progress_bars()
-    try:
+    with disable_progress_bars() if quiet else nullcontext():
         _execute_plan(sync_plan, api, verbose=verbose, status=status)
-    finally:
-        if quiet:
-            enable_progress_bars()
 
     if not quiet:
         print("Sync completed.")
