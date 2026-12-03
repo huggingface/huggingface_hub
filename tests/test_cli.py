@@ -849,7 +849,10 @@ class TestUploadCommand:
                 ),
                 ({"repo_id": "user/repo", "local_path": file.as_posix(), "path_in_repo": "."}, "model.bin"),
             ]:
-                with patch("huggingface_hub.cli.upload.get_hf_api") as api_cls, patch("huggingface_hub.cli.upload.out"):
+                with (
+                    patch("huggingface_hub.cli.upload.get_hf_api") as api_cls,
+                    patch("huggingface_hub.cli.upload.out"),
+                ):
                     api = api_cls.return_value
                     api.create_repo.return_value = Mock(repo_id="user/repo")
                     upload(**args)
