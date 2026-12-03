@@ -31,6 +31,7 @@ from ..utils import (
     CachedRepoInfo,
     CachedRevisionInfo,
     CacheNotFound,
+    DeleteCacheStrategy,
     HFCacheInfo,
     HfUri,
     _format_size,
@@ -589,6 +590,20 @@ def ls(
         )
 
 
+def _execute_delete_strategy(strategy: DeleteCacheStrategy) -> None:
+    """Execute a deletion strategy and raise CLIError if any target paths remain."""
+    try:
+        strategy.execute()
+    except OSError as exc:
+        raise CLIError(f"Failed to delete cached files: {exc}") from exc
+
+    targets = strategy.files | strategy.repos | strategy.snapshots | strategy.refs | strategy.blobs
+    remaining = sorted(path for path in targets if path.exists())
+    if remaining:
+        details = "\n".join(f"  - {path}" for path in remaining)
+        raise CLIError(f"Failed to delete some cached files (check permissions):\n{details}")
+
+
 @cache_cli.command(
     examples=[
         "hf cache rm model/gpt2",
@@ -653,7 +668,7 @@ def rm(
             )
             return
         out.confirm("Proceed with deletion?", yes=yes)
-        strategy.execute()
+        _execute_delete_strategy(strategy)
         out.result(
             f"Deleted {len(resolution.files)} file(s); freed {strategy.expected_freed_size_str}.",
             files_deleted=len(resolution.files),
@@ -692,7 +707,7 @@ def rm(
 
     out.confirm("Proceed with deletion?", yes=yes)
 
-    strategy.execute()
+    _execute_delete_strategy(strategy)
     counts = summarize_deletions(resolution.selected)
     out.result(
         f"Deleted {counts.repo_count} repo(s) and {counts.total_revision_count} revision(s);"
@@ -774,17 +789,18 @@ def prune(
 
     out.confirm("Proceed?", yes=yes)
 
-    strategy.execute()
+    # Independent cleanups first: an undeletable revision must not block them.
     for incomplete_file in incomplete_files:
         try:
             incomplete_file.file_path.unlink()
         except FileNotFoundError:
-            pass  # already removed (e.g. by a full-repo deletion above)
+            pass  # already removed
         except OSError as exc:
             out.warning(f"Could not delete incomplete file {incomplete_file.file_path}: {exc}")
     if hf_cache_info.cache_dir is not None:
         for store_path in unreferenced_blobs:
             _shared_blobs.sweep_shared_blob(store_path, cache_dir=hf_cache_info.cache_dir)
+    _execute_delete_strategy(strategy)
     out.result(
         f"Deleted {summary}; freed {_format_size(total_freed)}.",
         revisions_deleted=counts.total_revision_count,

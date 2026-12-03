@@ -2123,6 +2123,12 @@ The `--timeout` option also works with UV scripts and scheduled jobs:
 > [!WARNING]
 > If your job exceeds the timeout, it will be automatically terminated. Always set an appropriate timeout with some buffer for long-running tasks to avoid unexpected job terminations.
 
+Use `--scheduling-timeout` to fail a Job that waits too long for hardware, instead of leaving it in the scheduling stage. It takes the same format as `--timeout`, between 5 seconds and 1 day, and works with Docker, UV, and scheduled Jobs:
+
+```bash
+>>> hf jobs run --flavor h200 --scheduling-timeout 30m python:3.12 python train.py
+```
+
 ### Retry and rerun a Job
 
 `--attempts` sets the maximum number of attempts, including the first run. It works with Docker, UV, and scheduled Jobs. Rerunning a Job starts a new Job with the same saved spec:
