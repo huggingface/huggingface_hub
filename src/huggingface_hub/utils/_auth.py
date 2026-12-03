@@ -87,6 +87,7 @@ def _migrate_legacy_credentials() -> bool:
 
     Legacy files are left untouched: other tools may still read them, and `$HF_HOME` may be shared with other users.
     Called before any write to the credentials, so that they are never split between the two locations.
+    Legacy files that can't be read (e.g. owned by another user on a shared `$HF_HOME`) are silently skipped.
 
     Returns:
         `bool`: `True` if credentials have been migrated, `False` if there was nothing to migrate.
@@ -97,7 +98,7 @@ def _migrate_legacy_credentials() -> bool:
     for legacy_path, path in zip(legacy, (constants.HF_TOKEN_PATH, constants.HF_STORED_TOKENS_PATH)):
         try:
             content = Path(legacy_path).read_text(encoding="utf-8")
-        except FileNotFoundError:
+        except (OSError, UnicodeDecodeError):  # missing or unreadable (e.g. owned by another user): skip silently
             continue
         _write_secret(Path(path), content)
     return True

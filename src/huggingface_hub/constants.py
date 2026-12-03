@@ -260,19 +260,12 @@ HF_HUB_DISABLE_TELEMETRY = (
 
 # Token and stored tokens are saved in `HF_CONFIG_DIR`.
 # Before v2.6 they were saved in `HF_HOME`: this legacy location is still read as a fallback until credentials are
-# migrated (on the next write, e.g. `hf auth whoami` or `hf auth login`). `HF_TOKEN_PATH` is deprecated.
+# migrated (on the next write, e.g. `hf auth whoami` or `hf auth login`). `HF_TOKEN_PATH` is deprecated
+# (in the docs only for now: no runtime warning until downstream tools stop setting it).
 HF_TOKEN_PATH = os.path.join(HF_CONFIG_DIR, "token")
 HF_LEGACY_TOKEN_PATH: str | None = os.path.join(HF_HOME, "token")
 HF_LEGACY_STORED_TOKENS_PATH: str | None = os.path.join(HF_HOME, "stored_tokens")
 if os.getenv("HF_TOKEN_PATH"):
-    import warnings
-
-    warnings.warn(
-        "The `HF_TOKEN_PATH` environment variable is deprecated and will be removed in a future version. "
-        "Please use `HF_CONFIG_DIR` instead (token saved at `$HF_CONFIG_DIR/token`). "
-        "Visit https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfconfigdir for more details.",
-        FutureWarning,
-    )
     HF_TOKEN_PATH = os.path.expandvars(os.path.expanduser(os.environ["HF_TOKEN_PATH"]))
     HF_LEGACY_TOKEN_PATH = HF_LEGACY_STORED_TOKENS_PATH = None  # explicit path: no fallback
 HF_STORED_TOKENS_PATH = os.path.join(os.path.dirname(HF_TOKEN_PATH), "stored_tokens")

@@ -261,6 +261,19 @@ class TestLegacyCredentials:
         assert get_stored_tokens() == {"token_1": TOKEN, "token_2": OTHER_TOKEN}
         assert os.path.exists(constants.HF_LEGACY_TOKEN_PATH)
 
+    @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a non-root POSIX user")
+    def test_migrate_skips_unreadable_files(self):
+        # e.g. `stored_tokens` owned by another user on a shared `$HF_HOME`
+        _write_legacy_credentials()
+        os.chmod(constants.HF_LEGACY_STORED_TOKENS_PATH, 0)
+        try:
+            assert _migrate_legacy_credentials()
+        finally:
+            os.chmod(constants.HF_LEGACY_STORED_TOKENS_PATH, 0o600)
+        with open(constants.HF_TOKEN_PATH) as f:
+            assert f.read() == TOKEN
+        assert not os.path.exists(constants.HF_STORED_TOKENS_PATH)
+
     def test_logout_active_token_from_legacy(self):
         # Logging out the active token must not fall back to the legacy token file
         _write_legacy_credentials()
