@@ -520,7 +520,7 @@ class JobHardwareInfo:
         unit_label (`str`):
             Cost unit period, e.g. `"minute"`.
         availability (`str` or `None`):
-            Whether a Job submitted now would get this hardware soon: `"available"`, `"low_availability"` or
+            Whether a Job submitted now would get this hardware soon: `"available"`, `"low"` or
             `"not_available"`. `None` if not reported by the Hub.
 
     Example:
