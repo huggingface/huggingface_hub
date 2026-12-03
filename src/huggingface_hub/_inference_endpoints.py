@@ -332,7 +332,7 @@ class InferenceEndpoint:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
-        region: "REPO_REGIONS | None" = None,
+        region: "REPO_REGIONS | str | None" = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,

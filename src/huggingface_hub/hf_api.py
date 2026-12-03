@@ -9615,11 +9615,6 @@ class HfApi:
                 FutureWarning,
             )
         regions = get_args(REPO_REGIONS)
-        if vendor is None and region is not None and region not in regions:
-            raise ValueError(
-                f"`region` must be one of {', '.join(map(repr, regions))}, got {region!r}. A cloud region like"
-                " 'us-east-1' also needs `vendor` (deprecated)."
-            )
         if vendor is not None:
             if region is None or region in regions:
                 raise ValueError(
@@ -9925,7 +9920,7 @@ class HfApi:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
-        region: REPO_REGIONS | None = None,
+        region: REPO_REGIONS | str | None = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,

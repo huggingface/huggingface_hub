@@ -126,6 +126,7 @@ def ls(
         status = raw.get("status", {})
         model = raw.get("model", {})
         compute = raw.get("compute", {})
+        provider = raw.get("provider", {})
         results.append(
             {
                 "name": raw.get("name", ""),
@@ -134,7 +135,12 @@ def ls(
                 "task": model.get("task", "") if isinstance(model, dict) else "",
                 "framework": model.get("framework", "") if isinstance(model, dict) else "",
                 "instance": compute.get("instanceType", "") if isinstance(compute, dict) else "",
-                "region": (compute.get("geoRegion") or "") if isinstance(compute, dict) else "",
+                # Endpoints pinned to a cloud region (deprecated `vendor`) have no geo region.
+                "region": (
+                    (compute.get("geoRegion") if isinstance(compute, dict) else None)
+                    or (provider.get("region") if isinstance(provider, dict) else None)
+                    or ""
+                ),
             }
         )
     out.table(results, id_key="name")
@@ -707,8 +713,9 @@ def update(
         ),
     ] = None,
     region: Annotated[
-        REPO_REGIONS | None,
+        str | None,
         Option(
+            click_type=SoftChoice(get_args(REPO_REGIONS)),
             help="Region to move the Inference Endpoint to ('us' or 'eu'). The platform picks a cloud provider and"
             " cloud region there that offers the instance.",
         ),

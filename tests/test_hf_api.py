@@ -4776,10 +4776,8 @@ def test_create_inference_endpoint_private_link_payload(mocker):
     [
         ({"vendor": "aws"}, "`vendor` pins a cloud region"),
         ({"vendor": "aws", "region": "eu"}, "`vendor` pins a cloud region"),
-        ({"region": "us-east-1"}, "`region` must be one of 'us', 'eu', got 'us-east-1'"),
-        ({"region": "europe"}, "`region` must be one of 'us', 'eu', got 'europe'"),
     ],
-    ids=["vendor_only", "vendor_and_region", "cloud_region_without_vendor", "unknown_region"],
+    ids=["vendor_only", "vendor_and_region"],
 )
 def test_create_inference_endpoint_rejects_invalid_placement(placement: dict, match: str):
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
