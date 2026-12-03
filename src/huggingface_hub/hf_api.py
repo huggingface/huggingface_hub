@@ -5906,7 +5906,7 @@ class HfApi:
 
         >>> with open("./local/filepath", "rb") as fobj:
         ...     upload_file(
-        ...         path_or_fileobj=fileobj,
+        ...         path_or_fileobj=fobj,
         ...         path_in_repo="remote/file/path.h5",
         ...         repo_id="username/my-dataset",
         ...         repo_type="dataset",
@@ -6165,7 +6165,7 @@ class HfApi:
             ignore_patterns = []
         elif isinstance(ignore_patterns, str):
             ignore_patterns = [ignore_patterns]
-        ignore_patterns += DEFAULT_IGNORE_PATTERNS
+        ignore_patterns = [*ignore_patterns, *DEFAULT_IGNORE_PATTERNS]
 
         delete_operations = self._prepare_folder_deletions(
             repo_id=repo_id,
@@ -12545,6 +12545,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -12583,6 +12584,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts, including the initial run. Defaults to 1. For example, 3 retries a
@@ -12680,6 +12685,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13298,6 +13304,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13348,6 +13355,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts, including the initial run. Defaults to 1.
@@ -13472,6 +13483,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13498,6 +13510,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13543,6 +13556,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts for each run, including the initial attempt. Defaults to 1.
@@ -13620,6 +13637,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13981,6 +13999,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -14038,6 +14057,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts for each run, including the initial attempt. Defaults to 1.
@@ -14135,6 +14158,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -14848,10 +14872,10 @@ class HfApi:
 
         Args:
             source (`str`):
-                Source location as an `hf://` URI. Can be a bucket path (e.g. `"hf://buckets/my-bucket/path/to/file"`)
+                Source location as an `hf://` URI. Can be a bucket path (e.g. `"hf://buckets/username/my-bucket/path/to/file"`)
                 or a repo path (e.g. `"hf://username/my-model/weights.bin"`, `"hf://datasets/username/my-dataset/data/"`).
             destination (`str`):
-                Destination location as an `hf://` URI pointing to a bucket (e.g. `"hf://buckets/my-bucket/target/path"`)
+                Destination location as an `hf://` URI pointing to a bucket (e.g. `"hf://buckets/username/my-bucket/target/path"`)
                 or a repository (e.g. `"hf://username/my-model/target/path"`).
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
@@ -14868,19 +14892,19 @@ class HfApi:
             >>> from huggingface_hub import copy_files
 
             # Copy a single file between buckets
-            >>> copy_files("hf://buckets/my-bucket/data.bin", "hf://buckets/other-bucket/data.bin")
+            >>> copy_files("hf://buckets/username/my-bucket/data.bin", "hf://buckets/username/other-bucket/data.bin")
 
             # Copy a folder into another bucket (nests: backup/models/...)
-            >>> copy_files("hf://buckets/my-bucket/models", "hf://buckets/other-bucket/backup/")
+            >>> copy_files("hf://buckets/username/my-bucket/models", "hf://buckets/username/other-bucket/backup/")
 
             # Copy folder contents (trailing /): files go directly into backup/
-            >>> copy_files("hf://buckets/my-bucket/models/", "hf://buckets/other-bucket/backup/")
+            >>> copy_files("hf://buckets/username/my-bucket/models/", "hf://buckets/username/other-bucket/backup/")
 
             # Copy a file from a model repo to a bucket
-            >>> copy_files("hf://username/my-model/model.safetensors", "hf://buckets/my-bucket/")
+            >>> copy_files("hf://username/my-model/model.safetensors", "hf://buckets/username/my-bucket/")
 
             # Copy an entire dataset to a bucket
-            >>> copy_files("hf://datasets/username/my-dataset/", "hf://buckets/my-bucket/datasets/")
+            >>> copy_files("hf://datasets/username/my-dataset/", "hf://buckets/username/my-bucket/datasets/")
 
             # Copy files between repositories
             >>> copy_files("hf://username/source-model/", "hf://username/dest-model/")
@@ -15529,7 +15553,7 @@ class HfApi:
             ```
 
             ```python
-            >>> from huggingface_hub import download_bucket_files
+            >>> from huggingface_hub import download_bucket_files, list_bucket_tree
 
             >>> parquet_files = [file for file in list_bucket_tree(bucket_id="username/my-bucket") if file.path.endswith(".parquet")]
             >>> download_bucket_files(

@@ -240,6 +240,8 @@ class JobInfo:
             `None` when the Job was started without `network_group=`.
         retry (`int` or `None`):
             Number of retries configured for the Job (`attempts - 1`).
+        scheduling_timeout (`int` or `None`):
+            Max time in seconds the Job waits for hardware before failing, if set at creation.
         expose (`list[int]` or `None`):
             All ports exposed through the Jobs proxy, public ones included.
         expose_public (`list[int]` or `None`):
@@ -283,6 +285,7 @@ class JobInfo:
     initiator: JobInitiator | None
     network: JobNetwork | None
     retry: int | None
+    scheduling_timeout: int | None
     expose: list[int] | None
     expose_public: list[int] | None
 
@@ -326,6 +329,7 @@ class JobInfo:
         network = kwargs.get("network")
         self.network = JobNetwork(**network) if network else None
         self.retry = kwargs.get("retry")
+        self.scheduling_timeout = kwargs.get("schedulingTimeoutSeconds") or kwargs.get("scheduling_timeout")
         expose = kwargs.get("expose") or {}
         self.expose = expose.get("ports")
         self.expose_public = expose.get("portsPublic")
@@ -345,6 +349,7 @@ class JobSpec:
     secrets: dict[str, Any] | None
     flavor: JobHardware | None
     timeout: int | None
+    scheduling_timeout: int | None
     tags: list[str] | None
     arch: str | None
     labels: dict[str, str] | None
@@ -362,6 +367,7 @@ class JobSpec:
         self.secrets = kwargs.get("secrets")
         self.flavor = kwargs.get("flavor")
         self.timeout = kwargs.get("timeout")
+        self.scheduling_timeout = kwargs.get("schedulingTimeoutSeconds") or kwargs.get("scheduling_timeout")
         self.tags = kwargs.get("tags")
         self.arch = kwargs.get("arch")
         self.labels = kwargs.get("labels")
@@ -652,6 +658,20 @@ def _build_expose_payload(expose: list[int] | None, expose_public: list[int] | N
     return {"ports": list(dict.fromkeys([*(expose or []), *ports_public])), "portsPublic": ports_public}
 
 
+def _parse_timeout_seconds(value: int | float | str, *, name: str) -> int:
+    """Parse a duration given as a number of seconds or as a number followed by a unit (s, m, h or d)."""
+    time_units_factors = {"s": 1, "m": 60, "h": 3600, "d": 3600 * 24}
+    try:
+        if isinstance(value, str) and value and value[-1] in time_units_factors:
+            return int(float(value[:-1]) * time_units_factors[value[-1]])
+        return int(value)
+    except ValueError:
+        raise ValueError(
+            f"Could not parse {name} '{value}'. Use a number of seconds or a number followed by a single"
+            " unit s, m, h or d, for example '5400', '90m' or '2h'."
+        ) from None
+
+
 def _create_job_spec(
     *,
     image: str,
@@ -660,6 +680,7 @@ def _create_job_spec(
     secrets: dict[str, Any] | None,
     flavor: JobHardware | str | None,
     timeout: int | float | str | None,
+    scheduling_timeout: int | float | str | None = None,
     name: str | None = None,
     labels: dict[str, str] | None = None,
     volumes: list[Volume] | None = None,
@@ -688,19 +709,11 @@ def _create_job_spec(
     # secrets are optional
     if secrets:
         job_spec["secrets"] = secrets
-    # timeout is optional
+    # timeouts are optional
     if timeout:
-        time_units_factors = {"s": 1, "m": 60, "h": 3600, "d": 3600 * 24}
-        try:
-            if isinstance(timeout, str) and timeout[-1] in time_units_factors:
-                job_spec["timeoutSeconds"] = int(float(timeout[:-1]) * time_units_factors[timeout[-1]])
-            else:
-                job_spec["timeoutSeconds"] = int(timeout)
-        except ValueError:
-            raise ValueError(
-                f"Could not parse timeout '{timeout}'. Use a number of seconds or a number followed by a single"
-                " unit s, m, h or d, for example '5400', '90m' or '2h'."
-            ) from None
+        job_spec["timeoutSeconds"] = _parse_timeout_seconds(timeout, name="timeout")
+    if scheduling_timeout is not None:
+        job_spec["schedulingTimeoutSeconds"] = _parse_timeout_seconds(scheduling_timeout, name="scheduling_timeout")
     if attempts is not None:
         job_spec["attempts"] = attempts
     # labels are optional

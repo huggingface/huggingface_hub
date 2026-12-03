@@ -487,6 +487,14 @@ TimeoutOpt = Annotated[
     ),
 ]
 
+SchedulingTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--scheduling-timeout",
+        help="Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.",
+    ),
+]
+
 AttemptsOpt = Annotated[
     int | None,
     Option("--attempts", min=1, help="Maximum attempts, including the first run. Defaults to 1."),
@@ -664,8 +672,11 @@ JobVolumesOpt = Annotated[
 jobs_cli = typer_factory(help="Run and manage Jobs on the Hub.")
 
 
-def _wait_while_scheduling(api: HfApi, job: JobInfo) -> None:
-    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long."""
+def _wait_while_scheduling(api: HfApi, job: JobInfo) -> JobInfo:
+    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long.
+
+    Returns the last known state of the Job.
+    """
     status = out.status()
     start = time.monotonic()
     try:
@@ -680,16 +691,21 @@ def _wait_while_scheduling(api: HfApi, job: JobInfo) -> None:
         pass  # best effort: if a poll fails, start streaming the logs right away
     finally:
         status.update("")
+    return job
 
 
 def _stream_logs_and_check_status(api: HfApi, job: JobInfo) -> None:
     """Stream Job logs until the Job ends, then fail the command if the Job did not complete successfully."""
     try:
-        _wait_while_scheduling(api, job)
-        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=True):
+        final = _wait_while_scheduling(api, job)
+        # A Job may already be over (it ran between two polls, or hit its scheduling timeout): only replay its
+        # logs then, as following the logs of a Job that never started would not end.
+        follow = final.status.stage not in TERMINAL_JOB_STAGES
+        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=follow):
             out.text(log)
-        # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
-        final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
+        if follow:
+            # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
+            final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
     except KeyboardInterrupt:
         job_ref = f"{job.owner.name}/{job.id}"
         out.hint(
@@ -748,6 +764,7 @@ def jobs_run(
     secrets_file: SecretsFileOpt = None,
     flavor: FlavorOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     detach: DetachOpt = False,
     dry_run: DryRunOpt = False,
@@ -795,6 +812,7 @@ def jobs_run(
             "command": shlex.join(command),
             "flavor": flavor or JobHardware.CPU_BASIC.value,
             "timeout": timeout,
+            "scheduling_timeout": scheduling_timeout,
             "attempts": attempts,
             "env": env_map,
             "secrets": secrets_map,
@@ -821,6 +839,7 @@ def jobs_run(
         volumes=volumes,
         flavor=flavor,
         timeout=timeout,
+        scheduling_timeout=scheduling_timeout,
         attempts=attempts,
         expose=expose,
         expose_public=expose_public,
@@ -1471,6 +1490,7 @@ def jobs_uv_run(
     env_file: EnvFileOpt = None,
     secrets_file: SecretsFileOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     detach: DetachOpt = False,
     dry_run: DryRunOpt = False,
@@ -1522,6 +1542,7 @@ def jobs_uv_run(
                 "flavor": config.flavor or JobHardware.CPU_BASIC.value,
                 "python": config.python,
                 "timeout": config.timeout,
+                "scheduling_timeout": scheduling_timeout,
                 "attempts": attempts,
                 "env": config.env,
                 "secrets": config.secrets,
@@ -1552,6 +1573,7 @@ def jobs_uv_run(
             volumes=config.volumes,
             flavor=config.flavor,
             timeout=config.timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             expose=expose,
             expose_public=expose_public,
@@ -1605,6 +1627,7 @@ def scheduled_run(
     secrets_file: SecretsFileOpt = None,
     flavor: FlavorOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     dry_run: DryRunOpt = False,
     expose: ExposeOpt = None,
@@ -1649,6 +1672,7 @@ def scheduled_run(
             "command": shlex.join(command),
             "flavor": flavor or JobHardware.CPU_BASIC.value,
             "timeout": timeout,
+            "scheduling_timeout": scheduling_timeout,
             "attempts": attempts,
             "env": env_map,
             "secrets": secrets_map,
@@ -1675,6 +1699,7 @@ def scheduled_run(
         volumes=volumes,
         flavor=flavor,
         timeout=timeout,
+        scheduling_timeout=scheduling_timeout,
         attempts=attempts,
         expose=expose,
         expose_public=expose_public,
@@ -1996,6 +2021,7 @@ def scheduled_uv_run(
     env_file: EnvFileOpt = None,
     secrets_file: SecretsFileOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     dry_run: DryRunOpt = False,
     expose: ExposeOpt = None,
@@ -2052,6 +2078,7 @@ def scheduled_uv_run(
                 "flavor": config.flavor or JobHardware.CPU_BASIC.value,
                 "python": config.python,
                 "timeout": config.timeout,
+                "scheduling_timeout": scheduling_timeout,
                 "attempts": attempts,
                 "env": config.env,
                 "secrets": config.secrets,
@@ -2082,6 +2109,7 @@ def scheduled_uv_run(
             volumes=config.volumes,
             flavor=config.flavor,
             timeout=config.timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             expose=expose,
             expose_public=expose_public,
