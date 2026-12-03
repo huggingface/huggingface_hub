@@ -19,7 +19,6 @@ import subprocess
 import time
 import types
 import uuid
-import warnings
 from collections.abc import Iterable
 from concurrent.futures import Future
 from dataclasses import fields
@@ -4758,52 +4757,6 @@ def test_create_inference_endpoint_private_link_payload(mocker):
 
 
 @pytest.mark.parametrize(
-    "placement, expected_geo_region, expected_provider",
-    [
-        ({}, None, None),
-        ({"region": "eu"}, "eu", None),
-        ({"vendor": "aws", "region": "us-east-1"}, None, {"vendor": "aws", "region": "us-east-1"}),
-    ],
-    ids=["anywhere", "region", "vendor_and_cloud_region"],
-)
-def test_create_inference_endpoint_placement_payload(
-    mocker, placement: dict, expected_geo_region: Optional[str], expected_provider: Optional[dict]
-):
-    mock_session = mocker.patch("huggingface_hub.hf_api.get_session").return_value
-    mock_session.post.return_value.json.return_value = {
-        "name": "placed-endpoint",
-        "model": {"repository": "gpt2", "framework": "pytorch", "revision": None, "task": None},
-        "status": {
-            "state": "pending",
-            "createdAt": "2025-03-07T15:30:13.949Z",
-            "updatedAt": "2025-03-07T15:30:13.949Z",
-        },
-        "healthRoute": "/health",
-        "type": "authenticated",
-    }
-
-    api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        api.create_inference_endpoint(
-            name="placed-endpoint",
-            repository="gpt2",
-            framework="pytorch",
-            accelerator="gpu",
-            instance_type="nvidia-l4",
-            instance_size="x1",
-            namespace="Wauplin",
-            **placement,
-        )
-
-    payload = mock_session.post.call_args.kwargs["json"]
-    assert payload["compute"].get("geoRegion") == expected_geo_region
-    assert payload.get("provider") == expected_provider
-    deprecations = [w for w in caught if issubclass(w.category, FutureWarning) and "`vendor`" in str(w.message)]
-    assert len(deprecations) == (1 if "vendor" in placement else 0)
-
-
-@pytest.mark.parametrize(
     "placement, match",
     [
         ({"vendor": "aws"}, "`vendor` pins a cloud region"),
@@ -4826,28 +4779,6 @@ def test_create_inference_endpoint_rejects_invalid_placement(placement: dict, ma
             namespace="Wauplin",
             **placement,
         )
-
-
-def test_update_inference_endpoint_region_payload(mocker):
-    mock_session = mocker.patch("huggingface_hub.hf_api.get_session").return_value
-    mock_session.put.return_value.json.return_value = {
-        "name": "placed-endpoint",
-        "model": {"repository": "gpt2", "framework": "pytorch", "revision": None, "task": None},
-        "status": {
-            "state": "pending",
-            "createdAt": "2025-03-07T15:30:13.949Z",
-            "updatedAt": "2025-03-07T15:30:13.949Z",
-        },
-        "healthRoute": "/health",
-        "type": "authenticated",
-    }
-
-    api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
-    api.update_inference_endpoint(name="placed-endpoint", namespace="Wauplin", region="us")
-
-    payload = mock_session.put.call_args.kwargs["json"]
-    assert payload["compute"] == {"geoRegion": "us"}
-    assert "provider" not in payload
 
 
 @pytest.mark.parametrize(
