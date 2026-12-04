@@ -3363,7 +3363,7 @@ class AsyncInferenceClient:
         ```py
         # Must be run in an async context
         >>> from huggingface_hub import AsyncInferenceClient
-        >>> client = AsyncInferenceClient("https://jzgu0buei5.us-east-1.aws.endpoints.huggingface.cloud")
+        >>> client = AsyncInferenceClient("https://jzgu0buei5.endpoints.huggingface.cloud")
         >>> await client.health_check()
         True
         ```

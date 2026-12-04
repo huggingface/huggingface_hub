@@ -1930,8 +1930,8 @@ Learn more
 
 Deploy an Inference Endpoint from a Hub repository.
 
-Run `hf endpoints hardware` to list the valid `--vendor`, `--region`, `--accelerator`, `--instance-type` and
-`--instance-size` combinations.
+Run `hf endpoints hardware` to list the valid `--accelerator`, `--instance-type` and `--instance-size`
+combinations.
 
 **Usage**:
 
@@ -1950,8 +1950,8 @@ $ hf endpoints deploy [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').  [required]
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').  [required]
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').  [required]
-* `--region TEXT`: The cloud region in which the Inference Endpoint will be created (e.g. 'us-east-1').  [required]
-* `--vendor TEXT`: The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. 'aws').  [required]
+* `--region [us|eu]`: Region to deploy in. The platform picks a cloud provider and cloud region there that offers the instance. With the deprecated --vendor, a cloud region to pin the Inference Endpoint to (e.g. 'us-east-1').
+* `--vendor TEXT`: Deprecated, set --region alone. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'), in the cloud region given by --region.
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
@@ -2023,8 +2023,9 @@ Learn more
 
 List the hardware available to deploy an Inference Endpoint on.
 
-Only the hardware the namespace can deploy on right now is listed: a usable status, and enough accelerator
-quota left for one replica. Use `--all` to list every combination the API returns.
+Each instance type and size is listed once, with the regions it is offered in. Only the hardware
+the namespace can deploy on right now is listed: offered in a region (`--region` when set), not
+deprecated, and enough accelerator quota left for one replica. Use `--all` to list every one the API returns.
 
 Quota is per namespace, so pass the same `--namespace` you will pass to `hf endpoints deploy`. Prices are in
 USD, per replica per hour.
@@ -2038,8 +2039,7 @@ $ hf endpoints hardware [OPTIONS]
 **Options**:
 
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
-* `--vendor TEXT`: Only show hardware hosted by this cloud provider (e.g. 'aws').
-* `--region TEXT`: Only show hardware available in this cloud region (e.g. 'us-east-1').
+* `--region [us|eu]`: Only show hardware offered in this region.
 * `--accelerator TEXT`: Only show hardware with this accelerator (e.g. 'cpu', 'gpu', 'neuron').
 * `--instance-type TEXT`: Only show hardware of this instance type (e.g. 'nvidia-l4').
 * `-a, --all`: Also show hardware that cannot be deployed on right now (unavailable, deprecated or out of quota).
@@ -2050,7 +2050,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf endpoints hardware
-  $ hf endpoints hardware --vendor aws --accelerator gpu
+  $ hf endpoints hardware --region eu --accelerator gpu
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -2222,6 +2222,7 @@ $ hf endpoints update [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').
+* `--region [us|eu]`: Region to move the Inference Endpoint to ('us' or 'eu'). The platform picks a cloud provider and cloud region there that offers the instance.
 * `--framework TEXT`: The machine learning framework used for the model (e.g. 'custom').
 * `--revision TEXT`: The specific model revision to deploy on the Inference Endpoint (e.g. '6c0e6080953db56375760c0471a8c5f2929baf11').
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').

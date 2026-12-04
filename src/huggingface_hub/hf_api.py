@@ -9410,8 +9410,8 @@ class HfApi:
         accelerator: str,
         instance_size: str,
         instance_type: str,
-        region: str,
-        vendor: str,
+        region: REPO_REGIONS | str | None = None,
+        vendor: str | None = None,
         account_id: str | None = None,
         private_link_account_id: str | None = None,
         private_link_region: str | None = None,
@@ -9439,8 +9439,9 @@ class HfApi:
     ) -> InferenceEndpoint:
         """Create a new Inference Endpoint.
 
-        The `accelerator`, `instance_size`, `instance_type`, `region` and `vendor` values depend on each other; use
-        [`list_inference_endpoints_hardware`] to list the valid combinations.
+        Pick the hardware with `accelerator`, `instance_type` and `instance_size`, and optionally a `region`: the
+        platform chooses a cloud provider and cloud region that offer it. Use [`list_inference_endpoints_hardware`] to
+        list the valid combinations.
 
         Args:
             name (`str`):
@@ -9455,10 +9456,13 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
-            region (`str`):
-                The cloud region in which the Inference Endpoint will be created (e.g. `"us-east-1"`).
-            vendor (`str`):
-                The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. `"aws"`).
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to deploy in: `"us"` or `"eu"`. The platform picks a cloud provider and cloud region there
+                that offers the instance. Defaults to any region. With `vendor` (deprecated), a cloud region to pin
+                the Inference Endpoint to instead (e.g. `"us-east-1"`).
+            vendor (`str`, *optional*):
+                Deprecated, set `region` alone instead. Pins the Inference Endpoint to this cloud provider (e.g.
+                `"aws"`), in the cloud region given by `region`.
             account_id (`str`, *optional*):
                 Deprecated and ignored. Use `private_link_account_id` and `private_link_region` to configure
                 AWS PrivateLink.
@@ -9467,7 +9471,7 @@ class HfApi:
                 `private_link_region`.
             private_link_region (`str`, *optional*):
                 The AWS region of the PrivateLink entry point (`"us-east-1"` or `"eu-west-1"`), where the VPC
-                endpoint of `private_link_account_id` will connect. Independent of the compute `region` and `vendor`.
+                endpoint of `private_link_account_id` will connect. Independent of where the compute runs.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint. To enable
                 scaling to zero, set this value to 0 and adjust `scale_to_zero_timeout` accordingly. Defaults to 1.
@@ -9539,11 +9543,10 @@ class HfApi:
             ...     framework="pytorch",
             ...     task="text-generation",
             ...     accelerator="cpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
-            ...     type="authenticated",
-            ...     instance_size="x2",
             ...     instance_type="intel-icl",
+            ...     instance_size="x2",
+            ...     region="eu",
+            ...     type="authenticated",
             ... )
             >>> endpoint
             InferenceEndpoint(name='my-endpoint-name', status="pending",...)
@@ -9563,8 +9566,6 @@ class HfApi:
             ...     framework="pytorch",
             ...     task="text-generation",
             ...     accelerator="gpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
             ...     type="authenticated",
             ...     instance_size="x1",
             ...     instance_type="nvidia-a10g",
@@ -9595,8 +9596,6 @@ class HfApi:
             ...     min_replica=0,
             ...     scale_to_zero_timeout=15,
             ...     accelerator="cpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
             ...     type="authenticated",
             ...     instance_size="x2",
             ...     instance_type="intel-icl",
@@ -9613,6 +9612,18 @@ class HfApi:
             warnings.warn(
                 "`account_id` has been ignored. Use `private_link_account_id` and `private_link_region` to configure"
                 " AWS PrivateLink.",
+                FutureWarning,
+            )
+        regions = get_args(REPO_REGIONS)
+        if vendor is not None:
+            if region is None or region in regions:
+                raise ValueError(
+                    f"`vendor` pins a cloud region, so `region` must be one like 'us-east-1', got {region!r}. To"
+                    f" deploy in {' or '.join(map(repr, regions))}, drop `vendor`."
+                )
+            warnings.warn(
+                "`vendor` is deprecated and will be removed in a future version. Set `region` alone to 'us' or 'eu'"
+                " instead: the platform picks a cloud provider and cloud region there that offers the instance.",
                 FutureWarning,
             )
 
@@ -9650,12 +9661,12 @@ class HfApi:
                 "image": image,
             },
             "name": name,
-            "provider": {
-                "region": region,
-                "vendor": vendor,
-            },
             "type": type,
         }
+        if vendor is not None:
+            payload["provider"] = {"region": region, "vendor": vendor}
+        elif region is not None:
+            payload["compute"]["geoRegion"] = region
         if private_link_account_id is not None:
             if private_link_region is None:
                 raise ValueError(
@@ -9885,7 +9896,7 @@ class HfApi:
         >>> endpoint.status
         'running'
         >>> endpoint.url
-        'https://my-text-to-image.region.vendor.endpoints.huggingface.cloud'
+        'https://68a0f3b5c6ee5c9dcc0e0a01.endpoints.huggingface.cloud'
 
         # Run inference
         >>> endpoint.client.text_to_image(...)
@@ -9909,6 +9920,7 @@ class HfApi:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
+        region: REPO_REGIONS | str | None = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -9952,6 +9964,9 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to move the Inference Endpoint to: `"us"` or `"eu"`. The platform picks a cloud provider
+                and cloud region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -10026,6 +10041,8 @@ class HfApi:
             payload["compute"]["instanceSize"] = instance_size
         if instance_type is not None:
             payload["compute"]["instanceType"] = instance_type
+        if region is not None:
+            payload["compute"]["geoRegion"] = region
         if max_replica is not None:
             payload["compute"]["scaling"]["maxReplica"] = max_replica
         if min_replica is not None:
@@ -10238,8 +10255,9 @@ class HfApi:
     ) -> list[InferenceEndpointHardware]:
         """List the hardware available to deploy an Inference Endpoint on.
 
-        Each entry carries the exact `vendor`, `region`, `accelerator`, `instance_type` and `instance_size` values
-        expected by [`create_inference_endpoint`], along with the price and the accelerator quota of the namespace.
+        Each entry is an instance type and size, with the exact `accelerator`, `instance_type` and `instance_size`
+        values expected by [`create_inference_endpoint`], its availability in each region (`region`),
+        its price and the accelerator quota of the namespace.
 
         Args:
             namespace (`str`, *optional*):
@@ -10250,7 +10268,7 @@ class HfApi:
                 https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
 
         Returns:
-            `list[InferenceEndpointHardware]`: The hardware available in every vendor and region, including the
+            `list[InferenceEndpointHardware]`: The hardware available in any region, including the
             hardware that is currently unavailable or deprecated.
 
         Example:
@@ -10258,24 +10276,19 @@ class HfApi:
         >>> from huggingface_hub import HfApi
         >>> api = HfApi()
         >>> hardware = api.list_inference_endpoints_hardware()
-        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.status == "available"]
-        ['aws-us-east-1-nvidia-l4-x1', 'aws-us-east-1-nvidia-l4-x4', ...]
+        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.regions.get("eu") == "available"]
+        ['nvidia-l4-x1', 'nvidia-l4-x4', ...]
         ```
         """
         namespace = namespace or self._get_namespace(token=token)
 
         response = get_session().get(
-            f"{constants.INFERENCE_ENDPOINTS_ENDPOINT}/provider/{namespace}",
+            f"{constants.INFERENCE_ENDPOINTS_ENDPOINT}/compute/{namespace}",
             headers=self._build_hf_headers(token=token),
         )
         hf_raise_for_status(response)
 
-        return [
-            InferenceEndpointHardware.from_raw(compute, vendor=vendor["name"], region=region["name"])
-            for vendor in response.json()["vendors"]
-            for region in vendor["regions"]
-            for compute in region["computes"]
-        ]
+        return [InferenceEndpointHardware.from_raw(compute) for compute in response.json()["computes"]]
 
     def _get_namespace(self, token: bool | str | None = None) -> str:
         """Get the default namespace for the current user."""
