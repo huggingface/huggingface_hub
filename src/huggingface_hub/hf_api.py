@@ -12543,6 +12543,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -12581,6 +12582,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts, including the initial run. Defaults to 1. For example, 3 retries a
@@ -12678,6 +12683,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13296,6 +13302,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13346,6 +13353,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts, including the initial run. Defaults to 1.
@@ -13470,6 +13481,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13496,6 +13508,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13541,6 +13554,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts for each run, including the initial attempt. Defaults to 1.
@@ -13618,6 +13635,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13979,6 +13997,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -14036,6 +14055,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts for each run, including the initial attempt. Defaults to 1.
@@ -14133,6 +14156,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
