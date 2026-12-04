@@ -76,7 +76,7 @@ The easiest way to authenticate is with the [`login`] command:
 hf auth login
 ```
 
-If you are already logged in, the command will return immediately. To force re-login, use `hf auth login --force`. If you are not logged in, you will be prompted to log in with your browser: open the printed URL, enter the short code, approve the request, and an access token is retrieved and saved in your `HF_CONFIG_DIR` directory (defaults to `~/.config/huggingface/token`). The token expires after a while but is refreshed automatically as long as you keep using it. Any script or library interacting with the Hub will use this token when sending requests. Alternatively, you can paste a [User Access Token](https://huggingface.co/docs/hub/security-tokens) generated from your [Settings page](https://huggingface.co/settings/tokens).
+You will be prompted to log in with your browser: open the printed URL, enter the short code, approve the request, and an access token is retrieved and saved in your `HF_CONFIG_DIR` directory (defaults to `~/.config/huggingface/token`). The token expires after a while but is refreshed automatically as long as you keep using it. Any script or library interacting with the Hub will use this token when sending requests. Alternatively, you can paste a [User Access Token](https://huggingface.co/docs/hub/security-tokens) generated from your [Settings page](https://huggingface.co/settings/tokens).
 
 > [!TIP]
 > User Access Tokens can have `read` or `write` permissions. Make sure to have a `write` access token if you want to create or edit a repository. Otherwise, it's best to generate a `read` token to reduce risk in case your token is inadvertently leaked.
@@ -95,7 +95,7 @@ The CLI uses one active token at a time. Logging in with another token makes it 
 
 ### Manage multiple tokens locally
 
-To add another token when you are already logged in, use `hf auth login --force` and sign in again. Run `hf auth list` to see your saved token names, then use [`auth switch`] to select one:
+To add another token when you are already logged in, run `hf auth login` again: the new token becomes the active one and the previous ones stay saved. Run `hf auth list` to see your saved token names, then use [`auth switch`] to select one:
 
 ```bash
 hf auth switch

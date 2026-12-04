@@ -292,6 +292,8 @@ Or using the Python API:
 >>> list_jobs_hardware()
 ```
 
+Both also report each flavor's current `availability`: `available`, `low` (a Job may wait longer for hardware) or `not_available`.
+
 That's it! You're now running code on Hugging Face's infrastructure.
 
 ## Mount a volume
