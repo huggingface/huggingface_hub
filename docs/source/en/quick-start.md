@@ -91,7 +91,7 @@ Alternatively, you can programmatically log in using [`login`] in a notebook or 
 The CLI uses one active token at a time. Logging in with another token makes it active while keeping previously saved tokens available to switch back to. Run `hf auth whoami` to see which account the CLI is using.
 
 > [!WARNING]
-> Once logged in, all requests to the Hub - even methods that don't necessarily require authentication - will use your access token by default. If you want to disable the implicit use of your token, you should set `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` as an environment variable (see [reference](../package_reference/environment_variables#hfhubdisableimplicittoken)).
+> Once logged in, all requests to the Hub - even methods that don't necessarily require authentication - will use your access token by default. If you want to disable the implicit use of your token, you should set `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` as an environment variable (see [reference](./package_reference/environment_variables#hfhubdisableimplicittoken)).
 
 ### Manage multiple tokens locally
 
