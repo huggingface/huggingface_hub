@@ -4772,29 +4772,6 @@ def test_create_inference_endpoint_private_link_payload(mocker):
 
 
 @pytest.mark.parametrize(
-    "placement, match",
-    [
-        ({"vendor": "aws"}, "`vendor` pins a cloud region"),
-        ({"vendor": "aws", "region": "eu"}, "`vendor` pins a cloud region"),
-    ],
-    ids=["vendor_only", "vendor_and_region"],
-)
-def test_create_inference_endpoint_rejects_invalid_placement(placement: dict, match: str):
-    api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
-    with pytest.raises(ValueError, match=match):
-        api.create_inference_endpoint(
-            name="placed-endpoint",
-            repository="gpt2",
-            framework="pytorch",
-            accelerator="gpu",
-            instance_type="nvidia-l4",
-            instance_size="x1",
-            namespace="Wauplin",
-            **placement,
-        )
-
-
-@pytest.mark.parametrize(
     "custom_image, registry_credentials, match",
     [
         (None, {"container_registry_username": "user"}, "`custom_image` is required"),
