@@ -69,11 +69,12 @@ def credits_info(namespace: NamespaceOpt = None, token: TokenOpt = None) -> None
             for balance in credits.balances
         ]
     )
-    namespace_opt = f" --namespace {namespace}" if namespace else ""
-    out.hint(
-        f"Use `hf billing credits purchase-link 50{namespace_opt}` to ask for a $50 credits purchase"
-        " (add `--wait` to block until the purchase is done)."
-    )
+    if credits.billing_mode == "prepaid":
+        namespace_opt = f" --namespace {namespace}" if namespace else ""
+        out.hint(
+          f"Use `hf billing credits purchase-link 50{namespace_opt}` to ask for a $50 credits purchase"
+          " (add `--wait` to block until the purchase is done)."
+      )
 
 
 @credits_cli.command(
@@ -105,7 +106,10 @@ def credits_purchase_link(
     # Read the balance before creating the link so that a fast purchase isn't missed.
     initial_balance = api.get_credits(namespace=namespace).balance_usd if wait else 0.0
     link = api.create_credits_purchase_link(amount_usd, namespace=namespace)
-    out.result("Open this link in a browser to confirm the purchase. Nothing is charged until then.", url=link.url)
+    out.result("Credits purchase link created", url=link.url)
+    out.log(
+        "Nothing was charged: open the link in a browser to confirm the purchase (also sent by email to the token owner)."
+    )
 
     namespace_opt = f" --namespace {namespace}" if namespace else ""
     if not wait:
