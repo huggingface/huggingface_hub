@@ -10845,18 +10845,15 @@ class HfApi:
         >>> len(requests)
         411
         >>> requests[0]
-        [
-            AccessRequest(
-                username='clem',
-                request_id='655f3a1c9e6b2d4f8a7c1e05',
-                fullname='Clem 🤗',
-                email='***',
-                timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
-                status='pending',
-                fields=None,
-            ),
-            ...
-        ]
+        AccessRequest(
+            username='clem',
+            request_id='655f3a1c9e6b2d4f8a7c1e05',
+            fullname='Clem 🤗',
+            email='***',
+            timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
+            status='pending',
+            fields=None,
+        )
 
         # Accept Clem's request
         >>> accept_access_request("meta-llama/Llama-2-7b", "clem")
@@ -10911,18 +10908,15 @@ class HfApi:
         >>> len(requests)
         411
         >>> requests[0]
-        [
-            AccessRequest(
-                username='clem',
-                request_id='655f3a1c9e6b2d4f8a7c1e05',
-                fullname='Clem 🤗',
-                email='***',
-                timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
-                status='accepted',
-                fields=None,
-            ),
-            ...
-        ]
+        AccessRequest(
+            username='clem',
+            request_id='655f3a1c9e6b2d4f8a7c1e05',
+            fullname='Clem 🤗',
+            email='***',
+            timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
+            status='accepted',
+            fields=None,
+        )
         ```
         """
         yield from self._list_access_requests(repo_id, "accepted", repo_type=repo_type, token=token)
@@ -10974,18 +10968,15 @@ class HfApi:
         >>> len(requests)
         411
         >>> requests[0]
-        [
-            AccessRequest(
-                username='clem',
-                request_id='655f3a1c9e6b2d4f8a7c1e05',
-                fullname='Clem 🤗',
-                email='***',
-                timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
-                status='rejected',
-                fields=None,
-            ),
-            ...
-        ]
+        AccessRequest(
+            username='clem',
+            request_id='655f3a1c9e6b2d4f8a7c1e05',
+            fullname='Clem 🤗',
+            email='***',
+            timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
+            status='rejected',
+            fields=None,
+        )
         ```
         """
         yield from self._list_access_requests(repo_id, "rejected", repo_type=repo_type, token=token)
