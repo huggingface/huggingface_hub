@@ -103,6 +103,15 @@ class TestWaitForJob:
         assert job.status.stage == "COMPLETED"
         assert mock_inspect.call_count == 3
 
+    def test_no_poll_past_deadline(self) -> None:
+        with (
+            patch.object(self.api, "inspect_job", side_effect=[_job_info("RUNNING"), _job_info("COMPLETED")]) as mock,
+            patch("huggingface_hub.hf_api.time.sleep"),
+        ):
+            with pytest.raises(TimeoutError):
+                self.api.wait_for_job(job_id="job-id", namespace="user", timeout=1, poll_interval=5)
+        assert mock.call_count == 1
+
     def test_raises_immediately_on_client_errors(self) -> None:
         with patch.object(self.api, "inspect_job", side_effect=[_http_error(404), _job_info("COMPLETED")]):
             with pytest.raises(HfHubHTTPError):

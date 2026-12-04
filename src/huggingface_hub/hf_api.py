@@ -9071,9 +9071,11 @@ class HfApi:
                     raise
                 logger.warning(f"Transient error while waiting for Space '{repo_id}', retrying: {err}")
             remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
+            if remaining is not None and remaining <= poll_interval:
+                # Don't poll again past the deadline: wait for it, then time out
+                time.sleep(max(remaining, 0))
                 raise TimeoutError(f"Space '{repo_id}' is still in stage '{stage}' after {timeout} seconds.")
-            time.sleep(poll_interval if remaining is None else min(poll_interval, remaining))
+            time.sleep(poll_interval)
 
     @validate_hf_hub_args
     def duplicate_repo(
@@ -13168,9 +13170,11 @@ class HfApi:
                         raise
                     logger.warning(f"Transient error while waiting for Job '{single_job_id}', retrying: {err}")
                 remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
+                if remaining is not None and remaining <= poll_interval:
+                    # Don't poll again past the deadline: wait for it, then time out
+                    time.sleep(max(remaining, 0))
                     raise TimeoutError(f"Job '{single_job_id}' is still in stage '{stage}' after {timeout} seconds.")
-                time.sleep(poll_interval if remaining is None else min(poll_interval, remaining))
+                time.sleep(poll_interval)
 
         if isinstance(job_id, str):
             return _wait_single(job_id)
