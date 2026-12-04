@@ -13,6 +13,7 @@ from huggingface_hub._login import (
     _already_logged_in_message,
     _device_code_login,
     _format_expiration,
+    _is_logged_in,
     _set_active_token,
     _validate_and_save_token,
     auth_switch,
@@ -22,6 +23,7 @@ from huggingface_hub.errors import DeviceCodeError
 from huggingface_hub.utils._auth import (
     _get_token_by_name,
     _get_token_from_file,
+    _migrate_legacy_credentials,
     _read_stored_tokens_full,
     _save_token,
     get_stored_tokens,
@@ -35,19 +37,19 @@ from .testing_constants import ENDPOINT_STAGING, OTHER_TOKEN, TOKEN
 @pytest.fixture(autouse=True)
 def use_tmp_file_paths():
     """
-    Fixture to temporarily override HF_TOKEN_PATH, HF_STORED_TOKENS_PATH, and ENDPOINT.
+    Fixture to temporarily override token paths (current and legacy) and ENDPOINT.
 
     This fixture patches the constants in the huggingface_hub module to use the
     specified paths and the staging endpoint. It also ensures that the files are
     deleted after all tests in the module are completed.
     """
     with tempfile.TemporaryDirectory() as tmp_hf_home:
-        hf_token_path = os.path.join(tmp_hf_home, "token")
-        hf_stored_tokens_path = os.path.join(tmp_hf_home, "stored_tokens")
         with patch.multiple(
             constants,
-            HF_TOKEN_PATH=hf_token_path,
-            HF_STORED_TOKENS_PATH=hf_stored_tokens_path,
+            HF_TOKEN_PATH=os.path.join(tmp_hf_home, "token"),
+            HF_STORED_TOKENS_PATH=os.path.join(tmp_hf_home, "stored_tokens"),
+            HF_LEGACY_TOKEN_PATH=os.path.join(tmp_hf_home, "legacy", "token"),
+            HF_LEGACY_STORED_TOKENS_PATH=os.path.join(tmp_hf_home, "legacy", "stored_tokens"),
             ENDPOINT=ENDPOINT_STAGING,
         ):
             yield
@@ -238,6 +240,78 @@ class TestLogout:
         assert not os.path.exists(constants.HF_TOKEN_PATH)
         stored_tokens = get_stored_tokens()
         assert "active_token" not in stored_tokens
+
+
+def _write_legacy_credentials() -> None:
+    """Credentials saved by `huggingface_hub<2.6`, in `$HF_HOME`."""
+    os.makedirs(os.path.dirname(constants.HF_LEGACY_TOKEN_PATH), exist_ok=True)
+    with open(constants.HF_LEGACY_TOKEN_PATH, "w") as f:
+        f.write(TOKEN)
+    with open(constants.HF_LEGACY_STORED_TOKENS_PATH, "w") as f:
+        f.write(f"[token_1]\nhf_token = {TOKEN}\n\n[token_2]\nhf_token = {OTHER_TOKEN}\n")
+
+
+class TestLegacyCredentials:
+    def test_read_from_legacy_location(self):
+        _write_legacy_credentials()
+        assert _get_token_from_file() == TOKEN
+        assert get_stored_tokens() == {"token_1": TOKEN, "token_2": OTHER_TOKEN}
+        assert not os.path.exists(constants.HF_TOKEN_PATH)  # reading doesn't migrate
+        assert not _is_logged_in()  # `hf auth login` doesn't skip with a legacy token only
+
+    def test_new_location_takes_precedence(self):
+        _write_legacy_credentials()
+        _save_token(OTHER_TOKEN, "new_token")  # any write migrates first
+        _set_active_token("new_token", add_to_git_credential=False)
+
+        assert _get_token_from_file() == OTHER_TOKEN
+        assert get_stored_tokens() == {"token_1": TOKEN, "token_2": OTHER_TOKEN, "new_token": OTHER_TOKEN}
+        assert _is_logged_in()
+        # legacy files are left untouched
+        with open(constants.HF_LEGACY_STORED_TOKENS_PATH) as f:
+            assert "new_token" not in f.read()
+
+    def test_migrate(self):
+        _write_legacy_credentials()
+        assert _migrate_legacy_credentials()
+        assert not _migrate_legacy_credentials()  # only once
+        with open(constants.HF_TOKEN_PATH) as f:
+            assert f.read() == TOKEN
+        assert get_stored_tokens() == {"token_1": TOKEN, "token_2": OTHER_TOKEN}
+        assert os.path.exists(constants.HF_LEGACY_TOKEN_PATH)
+
+    @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a non-root POSIX user")
+    def test_migrate_skips_unreadable_files(self):
+        # e.g. `stored_tokens` owned by another user on a shared `$HF_HOME`
+        _write_legacy_credentials()
+        os.chmod(constants.HF_LEGACY_STORED_TOKENS_PATH, 0)
+        try:
+            assert _migrate_legacy_credentials()
+        finally:
+            os.chmod(constants.HF_LEGACY_STORED_TOKENS_PATH, 0o600)
+        with open(constants.HF_TOKEN_PATH) as f:
+            assert f.read() == TOKEN
+        assert not os.path.exists(constants.HF_STORED_TOKENS_PATH)
+
+    def test_logout_active_token_from_legacy(self):
+        # Logging out the active token must not fall back to the legacy token file
+        _write_legacy_credentials()
+        logout("token_1")
+        assert _get_token_from_file() is None
+        assert get_stored_tokens() == {"token_2": OTHER_TOKEN}
+
+    def test_logout_all_deletes_legacy_files(self):
+        _write_legacy_credentials()
+        logout()
+        assert _get_token_from_file() is None
+        assert not os.path.exists(constants.HF_LEGACY_TOKEN_PATH)
+        assert not os.path.exists(constants.HF_LEGACY_STORED_TOKENS_PATH)
+
+    def test_no_fallback_with_explicit_token_path(self):
+        _write_legacy_credentials()
+        with patch.multiple(constants, HF_LEGACY_TOKEN_PATH=None, HF_LEGACY_STORED_TOKENS_PATH=None):
+            assert _get_token_from_file() is None
+            assert not _migrate_legacy_credentials()
 
 
 class TestAuthSwitch:

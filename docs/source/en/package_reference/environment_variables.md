@@ -29,10 +29,22 @@ Defaults to `"https://api-inference.huggingface.co"`.
 
 ### HF_HOME
 
-To configure where `huggingface_hub` will locally store data. In particular, your token
-and the cache will be stored in this folder.
+To configure where `huggingface_hub` will locally store data. In particular, the cache will be stored in this folder.
+Your token is not: it lives in [`HF_CONFIG_DIR`](#hfconfigdir), so that a shared or deleted cache never touches your credentials.
 
 Defaults to `"~/.cache/huggingface"` unless [XDG_CACHE_HOME](#xdgcachehome) is set.
+
+### HF_CONFIG_DIR
+
+To configure where `huggingface_hub` stores per-user configuration: your token (`token`), your stored access tokens
+(`stored_tokens`) and the CLI update checks.
+
+Defaults to `"~/.config/huggingface"` unless [XDG_CONFIG_HOME](#xdgconfighome) is set. On Windows, `~` resolves to
+`%USERPROFILE%`.
+
+> [!TIP]
+> Before v2.6, the token was stored in `$HF_HOME` (`~/.cache/huggingface/token` by default). It is still read from
+> there until you log in again or run `hf auth whoami`, which copy it to `HF_CONFIG_DIR` (the old files are left untouched).
 
 ### HF_HUB_CACHE
 
@@ -58,13 +70,17 @@ Defaults to `"$HF_HOME/assets"` (e.g. `"~/.cache/huggingface/assets"` by default
 ### HF_TOKEN
 
 To configure the User Access Token to authenticate to the Hub. If set, this value will
-overwrite the token stored on the machine (in either `$HF_TOKEN_PATH` or `"$HF_HOME/token"` if the former is not set).
+overwrite the token stored on the machine (in `"$HF_CONFIG_DIR/token"`).
 
 For more details about authentication, check out [this section](../quick-start#authentication).
 
 ### HF_TOKEN_PATH
 
-To configure where `huggingface_hub` should store the User Access Token. Defaults to `"$HF_HOME/token"` (e.g. `~/.cache/huggingface/token` by default).
+> [!WARNING]
+> Deprecated: use [`HF_CONFIG_DIR`](#hfconfigdir) instead.
+
+To configure where `huggingface_hub` should store the User Access Token. Stored access tokens are saved next to it.
+Defaults to `"$HF_CONFIG_DIR/token"` (e.g. `~/.config/huggingface/token` by default).
 
 
 ### HF_HUB_VERBOSITY
@@ -247,3 +263,13 @@ on linux machines.
 
 If `HF_HOME` is not set, the default home will be `"$XDG_CACHE_HOME/huggingface"` instead
 of `"~/.cache/huggingface"`.
+
+### XDG_CONFIG_HOME
+
+Used only when `HF_CONFIG_DIR` is not set!
+
+This is the default way to configure where [user-specific configuration should be written](https://wiki.archlinux.org/title/XDG_Base_Directory)
+on linux machines.
+
+If `HF_CONFIG_DIR` is not set, the config dir will be `"$XDG_CONFIG_HOME/huggingface"` instead
+of `"~/.config/huggingface"`.
