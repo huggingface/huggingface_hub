@@ -66,6 +66,12 @@ def _make_revision(
     )
 
 
+def _mock_strategy() -> Mock:
+    """Mocked `DeleteCacheStrategy` with no target paths (nothing left to check after `execute()`)."""
+    empty = frozenset()
+    return Mock(files=empty, repos=empty, snapshots=empty, refs=empty, blobs=empty)
+
+
 def _make_repo(repo_id: str, *, revisions: list[CachedRevisionInfo]) -> CachedRepoInfo:
     return CachedRepoInfo(
         repo_id=repo_id,
@@ -179,7 +185,7 @@ class TestCacheCommand:
         repo_lookup = {"model/user/model": repo}
         revision_lookup = {revision.commit_hash.lower(): (repo, revision)}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -210,7 +216,7 @@ class TestCacheCommand:
         repo_lookup = {"model/openai-community/gpt2": repo}
         revision_lookup = {}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -241,7 +247,7 @@ class TestCacheCommand:
         revision = _make_revision(commit_hash, files=frozenset({file}))
         repo = _make_repo("user/model", revisions=[revision])
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -294,7 +300,7 @@ class TestCacheCommand:
         repo_lookup = {"model/user/model": repo}
         revision_lookup = {revision.commit_hash.lower(): (repo, revision)}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -317,6 +323,35 @@ class TestCacheCommand:
         hf_cache_info.delete_revisions.assert_called_once_with(revision.commit_hash)
         strategy.execute.assert_not_called()
 
+    @pytest.mark.skipif(os.name == "nt", reason="Permissions are handled differently on Windows.")
+    def test_rm_permission_error_fails_nonzero(self, runner: CliRunner, tmp_path: Path) -> None:
+        repo_dir = tmp_path / "models--user--readonly-model"
+        blobs_dir = repo_dir / "blobs"
+        refs_dir = repo_dir / "refs"
+        snapshot_dir = repo_dir / "snapshots" / ("a" * 40)
+        blobs_dir.mkdir(parents=True)
+        refs_dir.mkdir(parents=True)
+        snapshot_dir.mkdir(parents=True)
+        blob = blobs_dir / "deadbeef"
+        blob.write_bytes(b"hello")
+        (refs_dir / "main").write_text("a" * 40)
+        (snapshot_dir / "config.json").symlink_to(blob)
+
+        # Make repo_dir and blobs_dir read-only so deletion fails with PermissionError
+        blobs_dir.chmod(0o555)
+        repo_dir.chmod(0o555)
+        try:
+            result = runner.invoke(
+                app,
+                ["cache", "rm", "model/user/readonly-model", "--cache-dir", str(tmp_path), "--yes"],
+            )
+            assert result.exit_code != 0
+            assert "Deleted" not in result.output
+            assert repo_dir.exists()
+        finally:
+            repo_dir.chmod(0o755)
+            blobs_dir.chmod(0o755)
+
     def test_prune_dry_run(self, runner: CliRunner) -> None:
         referenced = _make_revision("e" * 40, refs={"main"})
         detached = _make_revision("f" * 40, refs=set())
@@ -325,7 +360,7 @@ class TestCacheCommand:
         hf_cache_info = Mock()
         hf_cache_info.repos = frozenset({repo})
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size = 0
         strategy.expected_freed_size_str = "0B"
         hf_cache_info.delete_revisions.return_value = strategy
@@ -3518,6 +3553,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3550,6 +3586,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3586,6 +3623,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3615,6 +3653,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3650,6 +3689,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3716,6 +3756,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -4951,6 +4992,18 @@ class TestJobSpecTimeout:
     def test_invalid_timeout_lists_valid_formats(self) -> None:
         with pytest.raises(ValueError, match=r"Could not parse timeout '1h30m'.*'90m'"):
             _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout="1h30m")
+
+    def test_invalid_scheduling_timeout(self) -> None:
+        with pytest.raises(ValueError, match=r"Could not parse scheduling_timeout '10min'"):
+            _create_job_spec(
+                image="img",
+                command=["x"],
+                env=None,
+                secrets=None,
+                flavor=None,
+                timeout=None,
+                scheduling_timeout="10min",
+            )
 
 
 class TestWebhooksCommand:
