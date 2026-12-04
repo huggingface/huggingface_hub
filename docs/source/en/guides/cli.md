@@ -170,11 +170,7 @@ In many cases, you must be logged in to a Hugging Face account to interact with 
 >>> hf auth login
 ```
 
-If you are already logged in, this command will skip the prompt and display a message. To force re-login (e.g. to switch tokens), use `--force`:
-
-```bash
->>> hf auth login --force
-```
+If you are already logged in, the command logs you in again: the new token is saved alongside the existing ones and becomes the active one. Use `hf auth switch` to switch back.
 
 By default, the command logs you in with your browser: it prints a URL and a short code. Open the URL, enter the code, approve the request, and the CLI retrieves and saves an access token on your machine. The token expires after a while but is refreshed automatically as long as you keep using it.
 

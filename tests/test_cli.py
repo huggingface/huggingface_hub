@@ -2087,11 +2087,23 @@ class TestAuthLoginCommand:
         assert "enter the code ABCD-EFGH" in result.stdout
         assert "Login successful: logged in as testuser" in result.stdout
 
-    def test_login_agent_already_logged_in(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.auth.get_token", return_value="hf_existing"):
+    def test_login_agent_already_logged_in(self, runner: CliRunner, tmp_path: Path) -> None:
+        """Like `gh auth login`, logging in again starts a new login instead of returning early."""
+        (tmp_path / "token").write_text("hf_existing")
+        (tmp_path / "stored_tokens").write_text("[my-token]\nhf_token = hf_existing\n")
+        with (
+            self._patched_device_flow(),
+            patch.multiple(
+                constants,
+                HF_TOKEN_PATH=str(tmp_path / "token"),
+                HF_STORED_TOKENS_PATH=str(tmp_path / "stored_tokens"),
+            ),
+        ):
             result = runner.invoke(app, ["auth", "login", "--format", "agent"])
         assert result.exit_code == 0
-        assert "Already logged in" in result.stdout
+        assert "You are already logged in with token `my-token`" in result.stderr
+        assert "hf auth logout --token-name my-token" in result.stderr
+        assert "Login successful: logged in as testuser" in result.stdout
 
     @pytest.mark.parametrize("fmt", ["json", "quiet"])
     def test_login_rejects_non_interactive_formats(self, runner: CliRunner, fmt: str) -> None:
