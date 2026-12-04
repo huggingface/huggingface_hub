@@ -1603,6 +1603,13 @@ Use `hf resource-groups assign` to assign an item (a repo, a collection or a blo
 
 The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`).
 
+For example, to control who can pull and push the images of a [container repository](https://huggingface.co/docs/hub/containers-access):
+
+```bash
+>>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-app --type container
+>>> hf resource-groups unassign my-org/my-app --type container
+```
+
 Taking an item out of a group (unassigning or moving it) requires being an admin of that group or of the organization. Adding it requires the admin, write or contributor role in the target group. Fine-grained tokens need the "Write to resource groups" permission on the organization.
 
 ### Manage resource groups

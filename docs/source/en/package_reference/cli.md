@@ -4323,6 +4323,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
+  $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-app --type container
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-collection-64f9a55bb3115b4f513ec026 --type collection
 
 Learn more
@@ -4487,6 +4488,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf resource-groups unassign my-org/my-model
   $ hf resource-groups unassign my-org/my-data --type dataset
+  $ hf resource-groups unassign my-org/my-app --type container
 
 Learn more
   Use `hf <command> --help` for more information about a command.
