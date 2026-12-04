@@ -455,6 +455,8 @@ By default, the `hf download` command will be verbose. It will print details suc
 /home/wauplin/.cache/huggingface/hub/models--gpt2/snapshots/11c5a3d5811f50298f278a704980280950aedb10
 ```
 
+To pipe the contents of a single file into another command, use [`hf cp` with `-` as the destination](#copy-files).
+
 ### Download timeout
 
 On machines with slow connections, you might encounter timeout issues like this one:
@@ -808,11 +810,11 @@ To download a file (repo or bucket → local):
 >>> hf cp hf://buckets/username/my-bucket/config.json
 ```
 
-You can also stream to stdout or from stdin using `-`:
+Use `-` to write to stdout or read from stdin. When the destination is stdout, `hf cp` downloads the entire file to a temporary directory before writing to the pipe.
 
 ```bash
-# Download to stdout
->>> hf cp hf://buckets/username/my-bucket/config.json - | jq .
+# Pretty-print a model's JSON config
+>>> hf cp hf://openai-community/gpt2/config.json - | python -m json.tool
 
 # Upload from stdin
 >>> echo "hello" | hf cp - hf://username/my-model/hello.txt
