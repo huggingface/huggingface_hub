@@ -292,6 +292,8 @@ Or using the Python API:
 >>> list_jobs_hardware()
 ```
 
+Both also report each flavor's current `availability`: `available`, `low` (a Job may wait longer for hardware) or `not_available`.
+
 That's it! You're now running code on Hugging Face's infrastructure.
 
 ## Mount a volume
@@ -511,6 +513,24 @@ When running long tasks, it's good practice to:
 ```
 
 For more details about the timeout parameter, see the [`run_job` API reference](https://huggingface.co/docs/huggingface_hub/package_reference/hf_api#huggingface_hub.HfApi.run_job.timeout).
+
+### Fail if hardware isn't available in time
+
+`timeout` counts once the Job runs. To bound the time a Job waits for hardware, set `scheduling_timeout` (same format, between 5 seconds and 1 day). A Job still scheduling after that fails instead of waiting:
+
+```python
+>>> from huggingface_hub import run_job
+>>> job = run_job(
+...     image="python:3.12",
+...     command=["python", "train.py"],
+...     flavor="h200",
+...     scheduling_timeout="30m",
+... )
+>>> job.scheduling_timeout
+1800
+```
+
+It also works with `run_uv_job`, `create_scheduled_job`, and `create_scheduled_uv_job`.
 
 ## Pass Environment variables and Secrets
 

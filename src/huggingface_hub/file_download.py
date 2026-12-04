@@ -11,7 +11,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, NoReturn, cast, overload
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
 import httpx2
 from tqdm import tqdm as base_tqdm
@@ -717,7 +717,8 @@ def _create_symlink(src: str, dst: str, new_blob: bool = False) -> None:
 
     # Publish copies atomically: cache readers do not take the download lock and must
     # never observe a partially copied snapshot file (including cross-device moves).
-    tmp_dst = f"{abs_dst}.{uuid.uuid4().hex}.tmp"
+    # On Windows, the suffix can push a path just under the limit above MAX_PATH.
+    tmp_dst = as_extended_path(f"{abs_dst}.{uuid.uuid4().hex}.tmp")
     try:
         if new_blob:
             logger.debug(f"Symlink not supported. Moving file from {abs_src} to {abs_dst}")
@@ -1711,9 +1712,9 @@ def get_hf_file_metadata(
         etag=_normalize_etag(
             response.headers.get(constants.HUGGINGFACE_HEADER_X_LINKED_ETAG) or response.headers.get("ETag")
         ),
-        # Either from response headers (if redirected) or defaults to request url
+        # Either from response headers (if redirected, possibly relative) or defaults to request url
         # Do not use directly `url` as we might have followed relative redirects.
-        location=response.headers.get("Location") or str(response.request.url),  # type: ignore
+        location=urljoin(str(response.request.url), response.headers.get("Location", "")),
         size=_int_or_none(
             response.headers.get(constants.HUGGINGFACE_HEADER_X_LINKED_SIZE)
             or (None if response.is_redirect else response.headers.get("Content-Length"))

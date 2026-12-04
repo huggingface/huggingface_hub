@@ -164,6 +164,10 @@ R = TypeVar("R")  # Return type
 CollectionItemType_T = Literal["model", "dataset", "space", "paper", "collection", "bucket"]
 CollectionSort_T = Literal["lastModified", "trending", "upvotes"]
 RepoVisibility_T = Literal["public", "private", "protected"]
+ResourceGroupRepoType_T = Literal["model", "dataset", "space", "bucket", "container"]
+ResourceGroupRole_T = Literal["admin", "write", "contributor", "read", "no_access", "inherit"]
+ResourceGroupAutoJoinScope_T = Literal["all", "read_plus"]
+ResourceGroupSpendLimit_T = Literal["total", "inferenceProviders", "spaces", "jobs", "endpoints"]
 ResourceGroupItemType_T = Literal["model", "dataset", "space", "bucket", "container", "collection", "blog"]
 _RESOURCE_GROUP_ITEM_PATHS: dict[str, str] = {
     "model": "models",
@@ -646,9 +650,9 @@ class RepoUrl(str):
     RepoUrl('https://hub-ci.huggingface.co/datasets/dummy_user/dummy_dataset', endpoint='https://hub-ci.huggingface.co', repo_type='dataset', repo_id='dummy_user/dummy_dataset')
 
     >>> RepoUrl('hf://datasets/my-user/my-dataset')
-    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='user/dataset')
+    RepoUrl('hf://datasets/my-user/my-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='my-user/my-dataset')
 
-    >>> HfApi.create_repo("dummy_model")
+    >>> HfApi().create_repo("dummy_model")
     RepoUrl('https://huggingface.co/Wauplin/dummy_model', endpoint='https://huggingface.co', repo_type='model', repo_id='Wauplin/dummy_model')
     ```
 
@@ -1687,6 +1691,55 @@ class RepoStorageInfo:
 
 
 @dataclass
+class ResourceGroup:
+    """
+    Contains information about a resource group of an organization.
+
+    See the [Hub documentation](https://huggingface.co/docs/hub/security-resource-groups) for more details.
+
+    Returned by [`list_resource_groups`], [`get_resource_group`], [`create_resource_group`] and
+    [`update_resource_group`].
+
+    Attributes:
+        id (`str`):
+            ID of the resource group, as a 24-character hexadecimal string.
+        name (`str`):
+            Name of the resource group.
+        description (`str`, *optional*):
+            Description of the resource group.
+        auto_join (`dict`, *optional*):
+            Auto-join setting of the group, e.g. `{"enabled": True, "role": "read", "scope": "all"}`.
+        spend_limits (`dict[str, int]`):
+            Spend limits of the group, in cents, keyed by `"total"`, `"inferenceProviders"`, `"spaces"`, `"jobs"`
+            and `"endpoints"`. Missing keys have no limit.
+        users (`list[dict]`):
+            Members of the group, with their role.
+        resources (`list[dict]`):
+            Items assigned to the group (repos, collections, blog posts, jobs).
+    """
+
+    id: str
+    name: str
+    description: str | None
+    auto_join: dict | None
+    spend_limits: dict[str, int]
+    users: list[dict]
+    resources: list[dict]
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.id = kwargs.pop("id")
+        self.name = kwargs.pop("name")
+        self.description = kwargs.pop("description", None)
+        self.auto_join = kwargs.pop("autoJoin", None)
+        self.spend_limits = kwargs.pop("spendLimits", None) or {}
+        self.users = kwargs.pop("users", None) or []
+        self.resources = kwargs.pop("resources", None) or []
+
+        # forward compatibility
+        self.__dict__.update(**kwargs)
+
+
+@dataclass
 class Organization:
     """
     Contains information about an organization on the Hub.
@@ -2228,6 +2281,14 @@ def _safetensors_file_metadata_from_header(
         ) from e
 
 
+def _resource_group_repo_payload(repo: str) -> dict[str, str]:
+    """Turn `"datasets/my-org/my-data"` into `{"type": "dataset", "name": "my-org/my-data"}` (no prefix: model)."""
+    prefix, _, name = repo.partition("/")
+    if name.count("/") == 1 and prefix.endswith("s") and prefix[:-1] in get_args(ResourceGroupRepoType_T):
+        return {"type": prefix[:-1], "name": name}
+    return {"type": constants.REPO_TYPE_MODEL, "name": repo}
+
+
 class HfApi:
     """
     Client to interact with the Hugging Face Hub via HTTP.
@@ -2380,9 +2441,7 @@ class HfApi:
                         "Note that HF_TOKEN takes precedence over `hf auth login`."
                     )
                 elif token == _get_token_from_file():
-                    error_message += (
-                        " The token stored is invalid. Please run `hf auth login --force` to set a new token."
-                    )
+                    error_message += " The token stored is invalid. Please run `hf auth login` to set a new token."
                 raise HfHubHTTPError(error_message, response=e.response) from e
             if e.response.status_code == 429:
                 error_message = (
@@ -2842,9 +2901,9 @@ class HfApi:
         Example:
             ```python
             >>> from huggingface_hub import list_dataset_parquet_files
-            >>> list_dataset_parquet_files("lhoestq/demo1")
+            >>> entries = list_dataset_parquet_files("lhoestq/demo1")
             >>> entries[0]
-            DatasetParquetEntry(config='default', split='train', url='https://huggingface.co/...', size=5038)
+            DatasetParquetEntry(config='default', split='test', url='https://huggingface.co/...', size=4415)
             ```
         """
 
@@ -5928,7 +5987,7 @@ class HfApi:
 
         >>> with open("./local/filepath", "rb") as fobj:
         ...     upload_file(
-        ...         path_or_fileobj=fileobj,
+        ...         path_or_fileobj=fobj,
         ...         path_in_repo="remote/file/path.h5",
         ...         repo_id="username/my-dataset",
         ...         repo_type="dataset",
@@ -6142,7 +6201,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     ignore_patterns="**/logs/*.txt",
         ... )
@@ -6153,7 +6212,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     delete_patterns="**/logs/*.txt",
         ... )
@@ -6163,7 +6222,7 @@ class HfApi:
         ...     folder_path="local/checkpoints",
         ...     path_in_repo="remote/experiment/checkpoints",
         ...     repo_id="username/my-dataset",
-        ...     repo_type="datasets",
+        ...     repo_type="dataset",
         ...     token="my_token",
         ...     create_pr=True,
         ... )
@@ -6187,7 +6246,7 @@ class HfApi:
             ignore_patterns = []
         elif isinstance(ignore_patterns, str):
             ignore_patterns = [ignore_patterns]
-        ignore_patterns += DEFAULT_IGNORE_PATTERNS
+        ignore_patterns = [*ignore_patterns, *DEFAULT_IGNORE_PATTERNS]
 
         delete_operations = self._prepare_folder_deletions(
             repo_id=repo_id,
@@ -9435,8 +9494,8 @@ class HfApi:
         accelerator: str,
         instance_size: str,
         instance_type: str,
-        region: str,
-        vendor: str,
+        region: REPO_REGIONS | str | None = None,
+        vendor: str | None = None,
         account_id: str | None = None,
         private_link_account_id: str | None = None,
         private_link_region: str | None = None,
@@ -9464,8 +9523,9 @@ class HfApi:
     ) -> InferenceEndpoint:
         """Create a new Inference Endpoint.
 
-        The `accelerator`, `instance_size`, `instance_type`, `region` and `vendor` values depend on each other; use
-        [`list_inference_endpoints_hardware`] to list the valid combinations.
+        Pick the hardware with `accelerator`, `instance_type` and `instance_size`, and optionally a `region`: the
+        platform chooses a cloud provider and cloud region that offer it. Use [`list_inference_endpoints_hardware`] to
+        list the valid combinations.
 
         Args:
             name (`str`):
@@ -9480,10 +9540,13 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
-            region (`str`):
-                The cloud region in which the Inference Endpoint will be created (e.g. `"us-east-1"`).
-            vendor (`str`):
-                The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. `"aws"`).
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to deploy in: `"us"` or `"eu"`. The platform picks a cloud provider and cloud region there
+                that offers the instance. Defaults to any region. With `vendor` (deprecated), a cloud region to pin
+                the Inference Endpoint to instead (e.g. `"us-east-1"`).
+            vendor (`str`, *optional*):
+                Deprecated, set `region` alone instead. Pins the Inference Endpoint to this cloud provider (e.g.
+                `"aws"`), in the cloud region given by `region`.
             account_id (`str`, *optional*):
                 Deprecated and ignored. Use `private_link_account_id` and `private_link_region` to configure
                 AWS PrivateLink.
@@ -9492,7 +9555,7 @@ class HfApi:
                 `private_link_region`.
             private_link_region (`str`, *optional*):
                 The AWS region of the PrivateLink entry point (`"us-east-1"` or `"eu-west-1"`), where the VPC
-                endpoint of `private_link_account_id` will connect. Independent of the compute `region` and `vendor`.
+                endpoint of `private_link_account_id` will connect. Independent of where the compute runs.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint. To enable
                 scaling to zero, set this value to 0 and adjust `scale_to_zero_timeout` accordingly. Defaults to 1.
@@ -9564,11 +9627,10 @@ class HfApi:
             ...     framework="pytorch",
             ...     task="text-generation",
             ...     accelerator="cpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
-            ...     type="authenticated",
-            ...     instance_size="x2",
             ...     instance_type="intel-icl",
+            ...     instance_size="x2",
+            ...     region="eu",
+            ...     type="authenticated",
             ... )
             >>> endpoint
             InferenceEndpoint(name='my-endpoint-name', status="pending",...)
@@ -9588,8 +9650,6 @@ class HfApi:
             ...     framework="pytorch",
             ...     task="text-generation",
             ...     accelerator="gpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
             ...     type="authenticated",
             ...     instance_size="x1",
             ...     instance_type="nvidia-a10g",
@@ -9620,8 +9680,6 @@ class HfApi:
             ...     min_replica=0,
             ...     scale_to_zero_timeout=15,
             ...     accelerator="cpu",
-            ...     vendor="aws",
-            ...     region="us-east-1",
             ...     type="authenticated",
             ...     instance_size="x2",
             ...     instance_type="intel-icl",
@@ -9638,6 +9696,18 @@ class HfApi:
             warnings.warn(
                 "`account_id` has been ignored. Use `private_link_account_id` and `private_link_region` to configure"
                 " AWS PrivateLink.",
+                FutureWarning,
+            )
+        regions = get_args(REPO_REGIONS)
+        if vendor is not None:
+            if region is None or region in regions:
+                raise ValueError(
+                    f"`vendor` pins a cloud region, so `region` must be one like 'us-east-1', got {region!r}. To"
+                    f" deploy in {' or '.join(map(repr, regions))}, drop `vendor`."
+                )
+            warnings.warn(
+                "`vendor` is deprecated and will be removed in a future version. Set `region` alone to 'us' or 'eu'"
+                " instead: the platform picks a cloud provider and cloud region there that offers the instance.",
                 FutureWarning,
             )
 
@@ -9675,12 +9745,12 @@ class HfApi:
                 "image": image,
             },
             "name": name,
-            "provider": {
-                "region": region,
-                "vendor": vendor,
-            },
             "type": type,
         }
+        if vendor is not None:
+            payload["provider"] = {"region": region, "vendor": vendor}
+        elif region is not None:
+            payload["compute"]["geoRegion"] = region
         if private_link_account_id is not None:
             if private_link_region is None:
                 raise ValueError(
@@ -9910,7 +9980,7 @@ class HfApi:
         >>> endpoint.status
         'running'
         >>> endpoint.url
-        'https://my-text-to-image.region.vendor.endpoints.huggingface.cloud'
+        'https://68a0f3b5c6ee5c9dcc0e0a01.endpoints.huggingface.cloud'
 
         # Run inference
         >>> endpoint.client.text_to_image(...)
@@ -9934,6 +10004,7 @@ class HfApi:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
+        region: REPO_REGIONS | str | None = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -9977,6 +10048,9 @@ class HfApi:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to move the Inference Endpoint to: `"us"` or `"eu"`. The platform picks a cloud provider
+                and cloud region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -10051,6 +10125,8 @@ class HfApi:
             payload["compute"]["instanceSize"] = instance_size
         if instance_type is not None:
             payload["compute"]["instanceType"] = instance_type
+        if region is not None:
+            payload["compute"]["geoRegion"] = region
         if max_replica is not None:
             payload["compute"]["scaling"]["maxReplica"] = max_replica
         if min_replica is not None:
@@ -10263,8 +10339,9 @@ class HfApi:
     ) -> list[InferenceEndpointHardware]:
         """List the hardware available to deploy an Inference Endpoint on.
 
-        Each entry carries the exact `vendor`, `region`, `accelerator`, `instance_type` and `instance_size` values
-        expected by [`create_inference_endpoint`], along with the price and the accelerator quota of the namespace.
+        Each entry is an instance type and size, with the exact `accelerator`, `instance_type` and `instance_size`
+        values expected by [`create_inference_endpoint`], its availability in each region (`region`),
+        its price and the accelerator quota of the namespace.
 
         Args:
             namespace (`str`, *optional*):
@@ -10275,7 +10352,7 @@ class HfApi:
                 https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
 
         Returns:
-            `list[InferenceEndpointHardware]`: The hardware available in every vendor and region, including the
+            `list[InferenceEndpointHardware]`: The hardware available in any region, including the
             hardware that is currently unavailable or deprecated.
 
         Example:
@@ -10283,24 +10360,19 @@ class HfApi:
         >>> from huggingface_hub import HfApi
         >>> api = HfApi()
         >>> hardware = api.list_inference_endpoints_hardware()
-        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.status == "available"]
-        ['aws-us-east-1-nvidia-l4-x1', 'aws-us-east-1-nvidia-l4-x4', ...]
+        >>> [hw.id for hw in hardware if hw.accelerator == "gpu" and hw.regions.get("eu") == "available"]
+        ['nvidia-l4-x1', 'nvidia-l4-x4', ...]
         ```
         """
         namespace = namespace or self._get_namespace(token=token)
 
         response = get_session().get(
-            f"{constants.INFERENCE_ENDPOINTS_ENDPOINT}/provider/{namespace}",
+            f"{constants.INFERENCE_ENDPOINTS_ENDPOINT}/compute/{namespace}",
             headers=self._build_hf_headers(token=token),
         )
         hf_raise_for_status(response)
 
-        return [
-            InferenceEndpointHardware.from_raw(compute, vendor=vendor["name"], region=region["name"])
-            for vendor in response.json()["vendors"]
-            for region in vendor["regions"]
-            for compute in region["computes"]
-        ]
+        return [InferenceEndpointHardware.from_raw(compute) for compute in response.json()["computes"]]
 
     def _get_namespace(self, token: bool | str | None = None) -> str:
         """Get the default namespace for the current user."""
@@ -10870,18 +10942,15 @@ class HfApi:
         >>> len(requests)
         411
         >>> requests[0]
-        [
-            AccessRequest(
-                username='clem',
-                request_id='655f3a1c9e6b2d4f8a7c1e05',
-                fullname='Clem 🤗',
-                email='***',
-                timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
-                status='pending',
-                fields=None,
-            ),
-            ...
-        ]
+        AccessRequest(
+            username='clem',
+            request_id='655f3a1c9e6b2d4f8a7c1e05',
+            fullname='Clem 🤗',
+            email='***',
+            timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
+            status='pending',
+            fields=None,
+        )
 
         # Accept Clem's request
         >>> accept_access_request("meta-llama/Llama-2-7b", "clem")
@@ -10936,18 +11005,15 @@ class HfApi:
         >>> len(requests)
         411
         >>> requests[0]
-        [
-            AccessRequest(
-                username='clem',
-                request_id='655f3a1c9e6b2d4f8a7c1e05',
-                fullname='Clem 🤗',
-                email='***',
-                timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
-                status='accepted',
-                fields=None,
-            ),
-            ...
-        ]
+        AccessRequest(
+            username='clem',
+            request_id='655f3a1c9e6b2d4f8a7c1e05',
+            fullname='Clem 🤗',
+            email='***',
+            timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
+            status='accepted',
+            fields=None,
+        )
         ```
         """
         yield from self._list_access_requests(repo_id, "accepted", repo_type=repo_type, token=token)
@@ -10999,18 +11065,15 @@ class HfApi:
         >>> len(requests)
         411
         >>> requests[0]
-        [
-            AccessRequest(
-                username='clem',
-                request_id='655f3a1c9e6b2d4f8a7c1e05',
-                fullname='Clem 🤗',
-                email='***',
-                timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
-                status='rejected',
-                fields=None,
-            ),
-            ...
-        ]
+        AccessRequest(
+            username='clem',
+            request_id='655f3a1c9e6b2d4f8a7c1e05',
+            fullname='Clem 🤗',
+            email='***',
+            timestamp=datetime.datetime(2023, 11, 23, 18, 4, 53, 828000, tzinfo=datetime.timezone.utc),
+            status='rejected',
+            fields=None,
+        )
         ```
         """
         yield from self._list_access_requests(repo_id, "rejected", repo_type=repo_type, token=token)
@@ -11996,6 +12059,224 @@ class HfApi:
         return Organization(**r.json())
 
     @validate_hf_hub_args
+    def list_resource_groups(self, organization: str, *, token: bool | str | None = None) -> list[ResourceGroup]:
+        """List the resource groups of an organization.
+
+        Only the groups you administer are returned, or all groups if you are an admin of the organization.
+        Fine-grained tokens need the "Write to resource groups" permission on the organization (without it, the list
+        is empty).
+
+        Args:
+            organization (`str`):
+                Name of the organization.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Returns:
+            `list[ResourceGroup]`: the resource groups of the organization.
+
+        Example:
+
+        ```py
+        >>> from huggingface_hub import list_resource_groups
+        >>> [group.name for group in list_resource_groups("my-org")]
+        ['research', 'production']
+        ```
+        """
+        r = get_session().get(
+            f"{self.endpoint}/api/organizations/{organization}/resource-groups",
+            headers=self._build_hf_headers(token=token),
+        )
+        hf_raise_for_status(r)
+        return [ResourceGroup(**group) for group in r.json()]
+
+    def get_resource_group(
+        self, organization: str, resource_group_id: str, *, token: bool | str | None = None
+    ) -> ResourceGroup:
+        """Get a resource group of an organization.
+
+        Requires being an admin of the group or of the organization.
+
+        Args:
+            organization (`str`):
+                Name of the organization.
+            resource_group_id (`str`):
+                ID of the resource group, as a 24-character hexadecimal string.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Returns:
+            [`ResourceGroup`]: the resource group, with its members and resources.
+        """
+        r = get_session().get(
+            f"{self.endpoint}/api/organizations/{organization}/resource-groups/{resource_group_id}",
+            headers=self._build_hf_headers(token=token),
+        )
+        hf_raise_for_status(r)
+        return ResourceGroup(**r.json())
+
+    def create_resource_group(
+        self,
+        organization: str,
+        name: str,
+        *,
+        description: str | None = None,
+        users: dict[str, ResourceGroupRole_T] | None = None,
+        repos: list[str] | None = None,
+        auto_join_role: ResourceGroupRole_T | None = None,
+        auto_join_scope: ResourceGroupAutoJoinScope_T | None = None,
+        token: bool | str | None = None,
+    ) -> ResourceGroup:
+        """Create a resource group in an organization.
+
+        Args:
+            organization (`str`):
+                Name of the organization.
+            name (`str`):
+                Name of the resource group.
+            description (`str`, *optional*):
+                Description of the resource group.
+            users (`dict[str, str]`, *optional*):
+                Members to add to the group, as a mapping of username to role (`"admin"`, `"write"`, `"contributor"`,
+                `"read"`, `"no_access"` or `"inherit"`).
+            repos (`list[str]`, *optional*):
+                Repositories to assign to the group. Non-model repositories are prefixed by their type, e.g.
+                `"datasets/my-org/my-data"`, `"spaces/my-org/my-space"`, `"buckets/my-org/my-bucket"` or
+                `"containers/my-org/my-container"`. A repository already in another group is moved to this one.
+            auto_join_role (`str`, *optional*):
+                If set, organization members automatically join the group with this role.
+            auto_join_scope (`str`, *optional*):
+                Which members auto-join: `"all"` (default on the Hub) or `"read_plus"` (members with at least the read
+                role in the organization). Requires `auto_join_role`.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Returns:
+            [`ResourceGroup`]: the created resource group.
+
+        Example:
+
+        ```py
+        >>> from huggingface_hub import create_resource_group
+        >>> group = create_resource_group(
+        ...     "my-org", "research", users={"alice": "admin"}, repos=["my-org/my-model", "datasets/my-org/my-data"]
+        ... )
+        >>> group.id
+        '66980ecfc1e12a49c8f0e42d'
+        ```
+        """
+        if auto_join_scope is not None and auto_join_role is None:
+            raise ValueError("`auto_join_scope` requires `auto_join_role`.")
+        payload: dict[str, Any] = {"name": name}
+        if description is not None:
+            payload["description"] = description
+        if users:
+            payload["users"] = [{"user": user, "role": role} for user, role in users.items()]
+        if repos:
+            payload["repos"] = [_resource_group_repo_payload(repo) for repo in repos]
+        if auto_join_role is not None:
+            auto_join: dict[str, Any] = {"enabled": True, "role": auto_join_role}
+            if auto_join_scope is not None:
+                auto_join["scope"] = auto_join_scope
+            payload["autoJoin"] = auto_join
+        r = get_session().post(
+            f"{self.endpoint}/api/organizations/{organization}/resource-groups",
+            headers=self._build_hf_headers(token=token),
+            json=payload,
+        )
+        hf_raise_for_status(r)
+        return ResourceGroup(**r.json())
+
+    def update_resource_group(
+        self,
+        organization: str,
+        resource_group_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        spend_limits: dict[ResourceGroupSpendLimit_T, int | None] | None = None,
+        token: bool | str | None = None,
+    ) -> ResourceGroup:
+        """Update the name, description or spend limits of a resource group.
+
+        Requires being an admin of the group or of the organization.
+
+        Args:
+            organization (`str`):
+                Name of the organization.
+            resource_group_id (`str`):
+                ID of the resource group, as a 24-character hexadecimal string.
+            name (`str`, *optional*):
+                New name of the resource group.
+            description (`str`, *optional*):
+                New description of the resource group.
+            spend_limits (`dict[str, int | None]`, *optional*):
+                Spend limits to set, in cents, keyed by `"total"`, `"inferenceProviders"`, `"spaces"`, `"jobs"` or
+                `"endpoints"`. A `None` value removes that limit. Limits not listed are left unchanged.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Returns:
+            [`ResourceGroup`]: the updated resource group.
+
+        Example:
+
+        ```py
+        >>> from huggingface_hub import update_resource_group
+        >>> update_resource_group("my-org", "66980ecfc1e12a49c8f0e42d", spend_limits={"total": 50_000, "jobs": None})
+        ```
+        """
+        payload: dict[str, Any] = {}
+        if name is not None:
+            payload["name"] = name
+        if description is not None:
+            payload["description"] = description
+        if spend_limits:
+            payload["spendLimits"] = spend_limits
+        r = get_session().patch(
+            f"{self.endpoint}/api/organizations/{organization}/resource-groups/{resource_group_id}",
+            headers=self._build_hf_headers(token=token),
+            json=payload,
+        )
+        hf_raise_for_status(r)
+        return ResourceGroup(**r.json())
+
+    def delete_resource_group(
+        self, organization: str, resource_group_id: str, *, token: bool | str | None = None
+    ) -> None:
+        """Delete a resource group of an organization.
+
+        Requires being an admin of the organization.
+
+        Args:
+            organization (`str`):
+                Name of the organization.
+            resource_group_id (`str`):
+                ID of the resource group, as a 24-character hexadecimal string.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+        """
+        r = get_session().delete(
+            f"{self.endpoint}/api/organizations/{organization}/resource-groups/{resource_group_id}",
+            headers=self._build_hf_headers(token=token),
+        )
+        hf_raise_for_status(r)
+
     def list_organization_followers(self, organization: str, token: bool | str | None = None) -> Iterable[User]:
         """
         List followers of an organization on the Hub.
@@ -12352,6 +12633,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -12390,6 +12672,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts, including the initial run. Defaults to 1. For example, 3 retries a
@@ -12487,6 +12773,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -12770,7 +13057,7 @@ class HfApi:
         >>> api = HfApi()
         >>> hardware_list = api.list_jobs_hardware()
         >>> hardware_list[0]
-        JobHardwareInfo(name='cpu-basic', pretty_name='CPU Basic', cpu='2 vCPU', ram='16 GB', ephemeral_storage='20 GB', accelerator=None, unit_cost_micro_usd=167, unit_cost_usd=0.000167, unit_label='minute')
+        JobHardwareInfo(name='cpu-basic', pretty_name='CPU Basic', cpu='2 vCPU', ram='16 GB', ephemeral_storage='20 GB', accelerator=None, unit_cost_micro_usd=167, unit_cost_usd=0.000167, unit_label='minute', availability='available')
         >>> hardware_list[0].name
         'cpu-basic'
 
@@ -13106,6 +13393,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13156,6 +13444,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts, including the initial run. Defaults to 1.
@@ -13280,6 +13572,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13306,6 +13599,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13351,6 +13645,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts for each run, including the initial attempt. Defaults to 1.
@@ -13428,6 +13726,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -13789,6 +14088,7 @@ class HfApi:
         secrets: dict[str, Any] | None = None,
         flavor: JobHardware | str | None = None,
         timeout: int | float | str | None = None,
+        scheduling_timeout: int | float | str | None = None,
         attempts: int | None = None,
         name: str | None = None,
         labels: dict[str, str] | None = None,
@@ -13846,6 +14146,10 @@ class HfApi:
             timeout (`Union[int, float, str]`, *optional*):
                 Max duration for the Job: int with s (seconds, default), m (minutes), h (hours) or d (days).
                 Example: `300` or `"5m"` for 5 minutes.
+
+            scheduling_timeout (`Union[int, float, str]`, *optional*):
+                Max time to wait for hardware before the Job starts running. If the Job is still scheduling after
+                that, it fails. Same format as `timeout`, between 5 seconds and 1 day. Example: `"30m"`.
 
             attempts (`int`, *optional*):
                 Maximum number of attempts for each run, including the initial attempt. Defaults to 1.
@@ -13943,6 +14247,7 @@ class HfApi:
             secrets=secrets,
             flavor=flavor,
             timeout=timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             name=name,
             labels=labels,
@@ -14656,10 +14961,10 @@ class HfApi:
 
         Args:
             source (`str`):
-                Source location as an `hf://` URI. Can be a bucket path (e.g. `"hf://buckets/my-bucket/path/to/file"`)
+                Source location as an `hf://` URI. Can be a bucket path (e.g. `"hf://buckets/username/my-bucket/path/to/file"`)
                 or a repo path (e.g. `"hf://username/my-model/weights.bin"`, `"hf://datasets/username/my-dataset/data/"`).
             destination (`str`):
-                Destination location as an `hf://` URI pointing to a bucket (e.g. `"hf://buckets/my-bucket/target/path"`)
+                Destination location as an `hf://` URI pointing to a bucket (e.g. `"hf://buckets/username/my-bucket/target/path"`)
                 or a repository (e.g. `"hf://username/my-model/target/path"`).
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
@@ -14676,19 +14981,19 @@ class HfApi:
             >>> from huggingface_hub import copy_files
 
             # Copy a single file between buckets
-            >>> copy_files("hf://buckets/my-bucket/data.bin", "hf://buckets/other-bucket/data.bin")
+            >>> copy_files("hf://buckets/username/my-bucket/data.bin", "hf://buckets/username/other-bucket/data.bin")
 
             # Copy a folder into another bucket (nests: backup/models/...)
-            >>> copy_files("hf://buckets/my-bucket/models", "hf://buckets/other-bucket/backup/")
+            >>> copy_files("hf://buckets/username/my-bucket/models", "hf://buckets/username/other-bucket/backup/")
 
             # Copy folder contents (trailing /): files go directly into backup/
-            >>> copy_files("hf://buckets/my-bucket/models/", "hf://buckets/other-bucket/backup/")
+            >>> copy_files("hf://buckets/username/my-bucket/models/", "hf://buckets/username/other-bucket/backup/")
 
             # Copy a file from a model repo to a bucket
-            >>> copy_files("hf://username/my-model/model.safetensors", "hf://buckets/my-bucket/")
+            >>> copy_files("hf://username/my-model/model.safetensors", "hf://buckets/username/my-bucket/")
 
             # Copy an entire dataset to a bucket
-            >>> copy_files("hf://datasets/username/my-dataset/", "hf://buckets/my-bucket/datasets/")
+            >>> copy_files("hf://datasets/username/my-dataset/", "hf://buckets/username/my-bucket/datasets/")
 
             # Copy files between repositories
             >>> copy_files("hf://username/source-model/", "hf://username/dest-model/")
@@ -15337,7 +15642,7 @@ class HfApi:
             ```
 
             ```python
-            >>> from huggingface_hub import download_bucket_files
+            >>> from huggingface_hub import download_bucket_files, list_bucket_tree
 
             >>> parquet_files = [file for file in list_bucket_tree(bucket_id="username/my-bucket") if file.path.endswith(".parquet")]
             >>> download_bucket_files(
@@ -15888,6 +16193,11 @@ update_webhook = api.update_webhook
 # User API
 get_user_overview = api.get_user_overview
 get_organization_overview = api.get_organization_overview
+list_resource_groups = api.list_resource_groups
+get_resource_group = api.get_resource_group
+create_resource_group = api.create_resource_group
+update_resource_group = api.update_resource_group
+delete_resource_group = api.delete_resource_group
 list_organization_followers = api.list_organization_followers
 list_organization_members = api.list_organization_members
 list_user_followers = api.list_user_followers

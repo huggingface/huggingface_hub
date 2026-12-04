@@ -112,6 +112,8 @@ Learn more
 
 Login from your browser, or using a token from huggingface.co/settings/tokens.
 
+If you are already logged in, the new token is saved alongside the existing ones and becomes the active one.
+
 **Usage**:
 
 ```console
@@ -122,7 +124,6 @@ $ hf auth login [OPTIONS]
 
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--add-to-git-credential / --no-add-to-git-credential`: Save to git credential helper. Useful only if you plan to run git commands directly.  [default: no-add-to-git-credential]
-* `--force / --no-force`: Force re-login even if already logged in.  [default: no-force]
 * `--help`: Show this message and exit.
 
 Also accepts the global [formatting options](#formatting-options).
@@ -131,7 +132,6 @@ Examples
   $ hf auth login
   $ hf auth login --token $HF_TOKEN
   $ hf auth login --token $HF_TOKEN --add-to-git-credential
-  $ hf auth login --force
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -247,7 +247,7 @@ Learn more
 
 ### `hf auth whoami`
 
-Find out which huggingface.co account you are logged in as.
+Find out which huggingface.co account you are logged in as. Use `--raw` to see the raw whoami response including token's permissions.
 
 **Usage**:
 
@@ -257,6 +257,7 @@ $ hf auth whoami [OPTIONS]
 
 **Options**:
 
+* `--raw / --no-raw`: Print the raw whoami response from the Hub as JSON (token role and fine-grained permissions, orgs, etc.).  [default: no-raw]
 * `--help`: Show this message and exit.
 
 Also accepts the global [formatting options](#formatting-options).
@@ -264,6 +265,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf auth whoami
   $ hf auth whoami --format json
+  $ hf auth whoami --raw
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -1928,8 +1930,8 @@ Learn more
 
 Deploy an Inference Endpoint from a Hub repository.
 
-Run `hf endpoints hardware` to list the valid `--vendor`, `--region`, `--accelerator`, `--instance-type` and
-`--instance-size` combinations.
+Run `hf endpoints hardware` to list the valid `--accelerator`, `--instance-type` and `--instance-size`
+combinations.
 
 **Usage**:
 
@@ -1948,8 +1950,8 @@ $ hf endpoints deploy [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').  [required]
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').  [required]
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').  [required]
-* `--region TEXT`: The cloud region in which the Inference Endpoint will be created (e.g. 'us-east-1').  [required]
-* `--vendor TEXT`: The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. 'aws').  [required]
+* `--region [us|eu]`: Region to deploy in. The platform picks a cloud provider and cloud region there that offers the instance. With the deprecated --vendor, a cloud region to pin the Inference Endpoint to (e.g. 'us-east-1').
+* `--vendor TEXT`: Deprecated, set --region alone. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'), in the cloud region given by --region.
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
@@ -2021,8 +2023,9 @@ Learn more
 
 List the hardware available to deploy an Inference Endpoint on.
 
-Only the hardware the namespace can deploy on right now is listed: a usable status, and enough accelerator
-quota left for one replica. Use `--all` to list every combination the API returns.
+Each instance type and size is listed once, with the regions it is offered in. Only the hardware
+the namespace can deploy on right now is listed: offered in a region (`--region` when set), not
+deprecated, and enough accelerator quota left for one replica. Use `--all` to list every one the API returns.
 
 Quota is per namespace, so pass the same `--namespace` you will pass to `hf endpoints deploy`. Prices are in
 USD, per replica per hour.
@@ -2036,8 +2039,7 @@ $ hf endpoints hardware [OPTIONS]
 **Options**:
 
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
-* `--vendor TEXT`: Only show hardware hosted by this cloud provider (e.g. 'aws').
-* `--region TEXT`: Only show hardware available in this cloud region (e.g. 'us-east-1').
+* `--region [us|eu]`: Only show hardware offered in this region.
 * `--accelerator TEXT`: Only show hardware with this accelerator (e.g. 'cpu', 'gpu', 'neuron').
 * `--instance-type TEXT`: Only show hardware of this instance type (e.g. 'nvidia-l4').
 * `-a, --all`: Also show hardware that cannot be deployed on right now (unavailable, deprecated or out of quota).
@@ -2048,7 +2050,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf endpoints hardware
-  $ hf endpoints hardware --vendor aws --accelerator gpu
+  $ hf endpoints hardware --region eu --accelerator gpu
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -2220,6 +2222,7 @@ $ hf endpoints update [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').
+* `--region [us|eu]`: Region to move the Inference Endpoint to ('us' or 'eu'). The platform picks a cloud provider and cloud region there that offers the instance.
 * `--framework TEXT`: The machine learning framework used for the model (e.g. 'custom').
 * `--revision TEXT`: The specific model revision to deploy on the Inference Endpoint (e.g. '6c0e6080953db56375760c0471a8c5f2929baf11').
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').
@@ -2783,6 +2786,7 @@ $ hf jobs run [OPTIONS] IMAGE COMMAND...
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
 * `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `-d, --detach`: Run the Job in the background and print the Job ID.
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
@@ -3060,6 +3064,7 @@ $ hf jobs scheduled run [OPTIONS] SCHEDULE IMAGE COMMAND...
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
 * `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
 * `--expose INTEGER`: Expose a container port through the jobs proxy. Repeat the flag for multiple ports (e.g. `--expose 8000 --expose 8001`). Each exposed port is reachable on the public jobs domain; access requires an HF token with read access to the job's namespace.
@@ -3188,6 +3193,7 @@ $ hf jobs scheduled uv run [OPTIONS] SCHEDULE SCRIPT [SCRIPT_ARGS]...
 * `--env-file TEXT`: Read in a file of environment variables. Use `-` to read them from stdin.
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
 * `--expose INTEGER`: Expose a container port through the jobs proxy. Repeat the flag for multiple ports (e.g. `--expose 8000 --expose 8001`). Each exposed port is reachable on the public jobs domain; access requires an HF token with read access to the job's namespace.
@@ -3330,6 +3336,7 @@ $ hf jobs uv run [OPTIONS] SCRIPT [SCRIPT_ARGS]...
 * `--env-file TEXT`: Read in a file of environment variables. Use `-` to read them from stdin.
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `-d, --detach`: Run the Job in the background and print the Job ID.
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
@@ -4283,7 +4290,12 @@ $ hf resource-groups [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `assign`: Assign an item to a resource group.
+* `create`: Create a resource group in an organization.
+* `delete`: Delete a resource group.
+* `info`: Show a resource group.
+* `list`: List the resource groups of an organization. [alias: ls]
 * `unassign`: Remove an item from its resource group.
+* `update`: Update the name, description or spend limits of a resource group.
 
 ### `hf resource-groups assign`
 
@@ -4318,6 +4330,138 @@ Learn more
   Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
 
 
+### `hf resource-groups create`
+
+Create a resource group in an organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups create [OPTIONS] NAME
+```
+
+**Arguments**:
+
+* `NAME`: Name of the resource group.  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--description TEXT`: Description of the resource group.
+* `--user TEXT`: Member to add, as `username:role` (role: admin, write, contributor, read, no_access or inherit). Can be used multiple times.
+* `--repo TEXT`: Repo to assign to the group. Prefix non-model repos by their type (e.g. `datasets/my-org/my-data`, `spaces/...`, `buckets/...`, `containers/...`). A repo already in another group is moved. Can be used multiple times.
+* `--auto-join [admin|write|contributor|read|no_access|inherit]`: Make organization members join the group automatically, with this role.
+* `--auto-join-scope [all|read_plus]`: Which members auto-join: all of them, or those with at least the read role (read_plus).
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups create research --org my-org
+  $ hf resource-groups create research --org my-org --description "Research team" --user alice:admin --user bob:write
+  $ hf resource-groups create research --org my-org --repo my-org/my-model --repo datasets/my-org/my-data
+  $ hf resource-groups create research --org my-org --auto-join read --auto-join-scope read_plus
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups delete`
+
+Delete a resource group. Its items stay in the organization, without a group.
+
+**Usage**:
+
+```console
+$ hf resource-groups delete [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `-y, --yes`: Skip confirmation prompt.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups info`
+
+Show a resource group.
+
+Prints its description, auto-join setting, spend limits, members and resources.
+Requires being an admin of the group or of the organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups info [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups list`
+
+List the resource groups of an organization. [alias: ls]
+
+Only the groups you administer are listed, or all of them if you are an admin of the organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups list [OPTIONS]
+```
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups ls --org my-org
+  $ hf resource-groups ls --org my-org -q
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
 ### `hf resource-groups unassign`
 
 Remove an item from its resource group. An item belongs to at most one group, so no group is needed.
@@ -4343,6 +4487,42 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf resource-groups unassign my-org/my-model
   $ hf resource-groups unassign my-org/my-data --type dataset
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups update`
+
+Update the name, description or spend limits of a resource group.
+
+**Usage**:
+
+```console
+$ hf resource-groups update [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--name TEXT`: New name of the resource group.
+* `--description TEXT`: New description of the resource group.
+* `--spend-limit TEXT`: Spend limit to set, in cents, as `key=value` (key: total, inferenceProviders, spaces, jobs, endpoints). Can be used multiple times.
+* `--no-spend-limit TEXT`: Spend limit to remove (same keys). Can be used multiple times.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --description "ML research team"
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --spend-limit total=50000 --spend-limit jobs=10000
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
 
 Learn more
   Use `hf <command> --help` for more information about a command.

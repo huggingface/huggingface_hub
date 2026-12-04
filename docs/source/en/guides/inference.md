@@ -122,10 +122,10 @@ code as before, changing only the `model` parameter:
 
 ```python
 >>> from huggingface_hub import InferenceClient
->>> client = InferenceClient(model="https://uu149rez6gw9ehej.eu-west-1.aws.endpoints.huggingface.cloud/deepfloyd-if")
+>>> client = InferenceClient(model="https://uu149rez6gw9ehej.endpoints.huggingface.cloud/deepfloyd-if")
 # or
 >>> client = InferenceClient()
->>> client.text_to_image(..., model="https://uu149rez6gw9ehej.eu-west-1.aws.endpoints.huggingface.cloud/deepfloyd-if")
+>>> client.text_to_image(..., model="https://uu149rez6gw9ehej.endpoints.huggingface.cloud/deepfloyd-if")
 ```
 
 Note that you cannot specify both a URL and a provider - they are mutually exclusive. URLs are used to connect directly to deployed endpoints.

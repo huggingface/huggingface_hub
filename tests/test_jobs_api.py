@@ -9,6 +9,7 @@ from huggingface_hub._jobs_api import (
     JobNetwork,
     _default_job_name_from_image,
     _default_job_name_from_script,
+    _parse_timeout_seconds,
 )
 from huggingface_hub.errors import HfHubHTTPError
 
@@ -223,3 +224,25 @@ def test_job_info_parses_network(network, expected) -> None:
         network=network,
     )
     assert job.network == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (600, 600),
+        (600.7, 600),
+        ("600", 600),
+        ("45s", 45),
+        ("10m", 600),
+        ("1.5h", 5400),
+        ("1d", 86400),
+    ],
+)
+def test_parse_timeout_seconds(value: int | float | str, expected: int) -> None:
+    assert _parse_timeout_seconds(value, name="timeout") == expected
+
+
+@pytest.mark.parametrize("value", ["1h30m", "10min", "abc", "m", ""])
+def test_parse_timeout_seconds_invalid(value: str) -> None:
+    with pytest.raises(ValueError, match=rf"Could not parse scheduling_timeout '{value}'"):
+        _parse_timeout_seconds(value, name="scheduling_timeout")

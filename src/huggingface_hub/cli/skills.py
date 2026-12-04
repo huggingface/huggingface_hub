@@ -69,6 +69,25 @@ Use `hf --help` to view available functions. Note that auth commands are now all
 """
 
 _SKILL_TIPS = """
+## Scripting with `--json` and `jq`
+
+Every `hf` command accepts `--format json` (or `--json`) and prints structured JSON to stdout (hints and warnings go to stderr). Pipe it into `jq` to extract exactly the fields you need instead of parsing tables or reading a large dump. Use `-q` when you only need IDs.
+
+Examples:
+```
+# get the status of a Job (e.g. to poll it) without printing its whole spec
+hf jobs inspect <job_id> --json | jq -r '.[0].status.stage'
+
+# list the files of a repo
+hf models info openai-community/gpt2 --json | jq -r '.siblings[].rfilename'
+
+# pick a few fields from a search
+hf models ls --search qwen --sort downloads --limit 5 --json | jq -r '.[] | "\\(.id)\\t\\(.downloads)"'
+
+# check whether a Space is running
+hf spaces info <space_id> --json | jq -r '.runtime.stage'
+```
+
 ## Mounting repos as local filesystems
 
 To mount Hub repositories or buckets as local filesystems — no download, no copy, no waiting — use `hf-mount`. Files are fetched on demand. GitHub: https://github.com/huggingface/hf-mount
@@ -79,6 +98,18 @@ Some command examples:
 - `hf-mount start repo openai-community/gpt2 /tmp/gpt2` — mount a repo (read-only)
 - `hf-mount start --hf-token $HF_TOKEN bucket myuser/my-bucket /tmp/data` — mount a bucket (read-write)
 - `hf-mount status` / `hf-mount stop /tmp/data` — list or unmount
+
+## Uploading agent session traces
+
+The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a dataset.
+
+Examples:
+- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`: upload a single session trace to a dataset
+- `hf upload myuser/agent-sessions <sessions-dir> . --type dataset --private`: upload a folder of session traces to a dataset
+
+Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
+
+How to pick between a dataset and a bucket? Choose a Storage Bucket for quick one-off sharing of a session trace or syncing sessions as you work, and a dataset for more structured publishing of multiple traces (for instance, to use them for model fine-tuning or RL post-training, or for statistical analysis)
 
 ## Tips
 
