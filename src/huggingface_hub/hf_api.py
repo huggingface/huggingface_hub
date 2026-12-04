@@ -126,7 +126,12 @@ from .utils import (
     validate_hf_hub_args,
 )
 from .utils._auth import _get_token_from_environment, _get_token_from_file, _get_token_from_google_colab
-from .utils._http import _httpx2_follow_hub_redirects_with_backoff, flag_as_download_call
+from .utils._http import (
+    _DEFAULT_RETRY_ON_EXCEPTIONS,
+    _DEFAULT_RETRY_ON_STATUS_CODES,
+    _httpx2_follow_hub_redirects_with_backoff,
+    flag_as_download_call,
+)
 from .utils._runtime import is_xet_available
 from .utils._typing import CallableT
 from .utils.endpoint_helpers import _is_emission_within_threshold
@@ -301,6 +306,13 @@ SPECIAL_REFS_REVISION_REGEX = re.compile(
 )
 
 logger = logging.get_logger(__name__)
+
+
+def _is_transient_error(err: Exception) -> bool:
+    """Whether an error is worth retrying when polling: network errors and 408/429/5xx responses."""
+    if isinstance(err, HfHubHTTPError):
+        return err.response.status_code in _DEFAULT_RETRY_ON_STATUS_CODES
+    return isinstance(err, _DEFAULT_RETRY_ON_EXCEPTIONS)
 
 
 def _resolve_repo_visibility(
@@ -9010,6 +9022,7 @@ class HfApi:
         is no longer intermediate (`BUILDING`, `RUNNING_BUILDING`, `APP_STARTING`,
         `RUNNING_APP_STARTING`). Returns the final [`SpaceRuntime`] in all cases — check
         `runtime.stage` to act on the outcome (e.g. `RUNNING` vs `BUILD_ERROR`).
+        Transient errors (network errors, 408/429/5xx responses) are retried at the next poll.
 
         Args:
             repo_id (`str`):
@@ -9046,14 +9059,23 @@ class HfApi:
             raise ValueError("`poll_interval` must be positive.")
 
         deadline = None if timeout is None else time.monotonic() + timeout
+        stage = None
         while True:
-            runtime = self.get_space_runtime(repo_id, token=token)
-            if runtime.stage not in INTERMEDIATE_SPACE_STAGES:
-                return runtime
+            try:
+                runtime = self.get_space_runtime(repo_id, token=token)
+                if runtime.stage not in INTERMEDIATE_SPACE_STAGES:
+                    return runtime
+                stage = runtime.stage
+            except Exception as err:
+                if not _is_transient_error(err):
+                    raise
+                logger.warning(f"Transient error while waiting for Space '{repo_id}', retrying: {err}")
             remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise TimeoutError(f"Space '{repo_id}' is still in stage '{runtime.stage}' after {timeout} seconds.")
-            time.sleep(poll_interval if remaining is None else min(poll_interval, remaining))
+            if remaining is not None and remaining <= poll_interval:
+                # Don't poll again past the deadline: wait for it, then time out
+                time.sleep(max(remaining, 0))
+                raise TimeoutError(f"Space '{repo_id}' is still in stage '{stage}' after {timeout} seconds.")
+            time.sleep(poll_interval)
 
     @validate_hf_hub_args
     def duplicate_repo(
@@ -13080,6 +13102,7 @@ class HfApi:
 
         Terminal stages always stop the wait, even when not listed in `stages`. This avoids waiting forever for
         a stage the Job will never reach (e.g. waiting for `"RUNNING"` on a Job that fails during scheduling).
+        Transient errors (network errors, 408/429/5xx responses) are retried at the next poll.
 
         Args:
             job_id (`str` or `list[str]`):
@@ -13135,16 +13158,23 @@ class HfApi:
         deadline = None if timeout is None else time.monotonic() + timeout
 
         def _wait_single(single_job_id: str) -> JobInfo:
+            stage = None
             while True:
-                job = self.inspect_job(job_id=single_job_id, namespace=namespace, token=token)
-                if job.status.stage in target_stages:
-                    return job
+                try:
+                    job = self.inspect_job(job_id=single_job_id, namespace=namespace, token=token)
+                    if job.status.stage in target_stages:
+                        return job
+                    stage = job.status.stage
+                except Exception as err:
+                    if not _is_transient_error(err):
+                        raise
+                    logger.warning(f"Transient error while waiting for Job '{single_job_id}', retrying: {err}")
                 remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise TimeoutError(
-                        f"Job '{single_job_id}' is still in stage '{job.status.stage}' after {timeout} seconds."
-                    )
-                time.sleep(poll_interval if remaining is None else min(poll_interval, remaining))
+                if remaining is not None and remaining <= poll_interval:
+                    # Don't poll again past the deadline: wait for it, then time out
+                    time.sleep(max(remaining, 0))
+                    raise TimeoutError(f"Job '{single_job_id}' is still in stage '{stage}' after {timeout} seconds.")
+                time.sleep(poll_interval)
 
         if isinstance(job_id, str):
             return _wait_single(job_id)
