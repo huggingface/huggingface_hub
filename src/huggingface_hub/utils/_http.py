@@ -39,6 +39,7 @@ from ..errors import (
     BadRequestError,
     BucketNotFoundError,
     DisabledRepoError,
+    EgressLimitError,
     GatedRepoError,
     HfHubHTTPError,
     JobNotFoundError,
@@ -178,7 +179,7 @@ REPO_API_REGEX = re.compile(
         ^https://[^/]+
         (
             # on /api/repo_type/repo_id
-            /api/(models|datasets|spaces)/(.+)
+            /api/(models|datasets|spaces|kernels)/(.+)
             |
             # or /repo_id/resolve/revision/...
             /(.+)/resolve/(.+)
@@ -202,8 +203,8 @@ BUCKET_API_REGEX = re.compile(
 _JOB_ID_FROM_URL_REGEX = re.compile(r"^https?://[^/]+/api/(?:scheduled-jobs|jobs)/[^/]+/([^/?]+)")
 
 # Regex to extract repo_type and repo_id from API URLs.
-# Captures: group(1) = repo_type plural (models/datasets/spaces), group(2) = first path segment, group(3) = optional second segment.
-_REPO_ID_FROM_URL_REGEX = re.compile(r"^https?://[^/]+/api/(models|datasets|spaces)/([^/?]+)(?:/([^/?]+))?")
+# Captures: group(1) = repo_type plural (models/datasets/spaces/kernels), group(2) = first path segment, group(3) = optional second segment.
+_REPO_ID_FROM_URL_REGEX = re.compile(r"^https?://[^/]+/api/(models|datasets|spaces|kernels)/([^/?]+)(?:/([^/?]+))?")
 
 # Regex to extract repo_type and repo_id from download URLs: /[{repo_type}s/]{repo_id}/resolve/...
 # Captures: group(1) = optional repo_type plural (datasets/spaces/kernels), group(2) = repo_id.
@@ -392,7 +393,7 @@ def set_async_client_factory(async_client_factory: ASYNC_CLIENT_FACTORY_T) -> No
 
     The async client factory is a method that returns a `httpx2.AsyncClient` object.
     This can be useful if you are running your scripts in a specific environment requiring custom configuration (e.g. custom proxy or certifications).
-    Use [`get_async_client`] to get a correctly configured `httpx2.AsyncClient`.
+    Use [`get_async_session`] to get a correctly configured `httpx2.AsyncClient`.
 
     > [!WARNING]
     > Contrary to the `httpx2.Client` that is shared between all calls made by `huggingface_hub`, the `httpx2.AsyncClient` is not shared.
@@ -502,6 +503,7 @@ def _http_backoff_base(
         # Fetched on each attempt: a previous attempt may have closed the shared client (see `close_session` below),
         # and closed `httpx2.Client` objects cannot be reused.
         client = get_session()
+        response_yielded = False
         try:
             # If `data` is used and is a file object (or any IO), set back cursor to
             # initial position.
@@ -539,15 +541,19 @@ def _http_backoff_base(
             if stream:
                 with client.stream(method=method, url=url, **kwargs) as response:
                     if not _should_retry(response):
+                        response_yielded = True
                         yield response
                         return
             else:
                 response = client.request(method=method, url=url, **kwargs)
                 if not _should_retry(response):
+                    response_yielded = True
                     yield response
                     return
 
         except retry_on_exceptions as err:
+            if response_yielded:
+                raise
             logger.warning(f"'{err}' thrown while requesting {method} {url}")
 
             if isinstance(err, httpx2.ConnectError):
@@ -741,6 +747,8 @@ def _httpx2_follow_hub_redirects_with_backoff(
 
     Redirects to the same host or another Hub host are followed. Redirects to any other host (CDN, storage
     bucket) are not: the file metadata is on the redirect response itself and the auth header must not leave the Hub.
+    A redirect that already describes the linked file (`X-Linked-Etag`) is not followed either, even to a Hub host
+    (e.g. the Hub's S3 proxy for internal callers): its target serves the file content, not its metadata.
 
     A backoff mechanism retries the HTTP call on errors (429, 5xx, timeout, network errors).
 
@@ -773,10 +781,14 @@ def _httpx2_follow_hub_redirects_with_backoff(
         if not response.has_redirect_location:
             return response
 
+        if constants.HUGGINGFACE_HEADER_X_LINKED_ETAG in response.headers:
+            # This response already carries the file metadata => stop here.
+            return response
+
         target = urljoin(url, response.headers["Location"])
         if not _is_same_or_hub_host(url, target):
-            # Redirect to a CDN or storage host (signed URL): the file metadata is carried by this very response,
-            # and the authorization header must not be forwarded off the Hub => stop here.
+            # Redirect to a CDN or storage host (signed URL): the authorization header must not be forwarded off the
+            # Hub => stop here.
             return response
 
         url = target
@@ -784,10 +796,30 @@ def _httpx2_follow_hub_redirects_with_backoff(
     raise httpx2.TooManyRedirects(f"Exceeded {_MAX_REDIRECTS} redirects while resolving '{url}'.")
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _url_origin(url: str) -> tuple[str, str, int]:
+    """Origin of a url: (scheme, hostname, port), with the scheme's default port if not explicit."""
+    parsed = urlparse(url)
+    return (parsed.scheme, (parsed.hostname or "").lower(), parsed.port or _DEFAULT_PORTS.get(parsed.scheme, 0))
+
+
+# Origins considered to be Hub endpoints. The auth header is forwarded to these: only add trusted ones.
+_HUB_ORIGINS = frozenset(
+    _url_origin(endpoint)
+    for endpoint in (
+        constants._HF_DEFAULT_ENDPOINT,
+        constants._HF_DEFAULT_STAGING_ENDPOINT,
+        constants.ENDPOINT,
+        "https://hf.co",
+    )
+)
+
+
 def _is_same_or_hub_host(url: str, target: str) -> bool:
-    """Whether `target` is served by the same host as `url`, or by a known Hub host."""
-    target_host = (urlparse(target).hostname or "").lower()
-    return target_host == (urlparse(url).hostname or "").lower() or target_host in constants.HF_URL_HOSTS
+    """Whether `target` is served by the same origin as `url`, or by a known Hub origin."""
+    return _url_origin(target) in {_url_origin(url), *_HUB_ORIGINS}
 
 
 def fix_hf_endpoint_in_url(url: str, endpoint: str | None) -> str:
@@ -831,6 +863,8 @@ def hf_raise_for_status(response: httpx2.Response, endpoint_name: str | None = N
     >     - [`~utils.EntryNotFoundError`]
     >         If the repository exists but the entry (e.g. the requested file) couldn't be
     >         find.
+    >     - [`~utils.EgressLimitError`]
+    >         If the account reached its egress (download) allowance.
     >     - [`~utils.BadRequestError`]
     >         If request failed with a HTTP 400 BadRequest error.
     >     - [`~utils.HfHubHTTPError`]
@@ -870,6 +904,12 @@ def hf_raise_for_status(response: httpx2.Response, endpoint_name: str | None = N
                 f"{response.status_code} Client Error." + "\n\n" + f"Cannot access gated repo for url {response.url}."
             )
             raise _format(GatedRepoError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+
+        elif error_code == "EgressLimitReached":
+            message = (
+                f"{response.status_code} Client Error." + "\n\n" + f"Egress limit reached for url: {response.url}."
+            )
+            raise _format(EgressLimitError, message, response) from e
 
         elif error_message == "Access to this resource is disabled.":
             message = (

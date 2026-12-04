@@ -146,7 +146,7 @@ Most `hf` commands accept the same set of global formatting flags. They are docu
 | `-q`, `--quiet` | `--format quiet` | Print only IDs (one per line). Useful for piping IDs into other commands. |
 | `--no-truncate` | — | Show full values in human tables instead of shortening long values with `...`. The table may overflow the terminal width. Use `--format json` for structured output of list/dict columns. |
 
-`auto` (the default) picks `human` for an interactive terminal and `agent` when the CLI is invoked by an AI agent. `human` adds colors and pretty tables; `agent` produces tab-separated values without truncation; `json` emits a compact JSON object or array. Mixing two output-mode flags (e.g. `--json` together with `--format table`) raises a usage error.
+`auto` (the default) picks `human` for an interactive terminal and `agent` when the CLI is invoked by an AI agent. `human` adds colors and pretty tables; `agent` produces tab-separated values without truncation; `json` emits a compact JSON object or array. Mixing two output-mode flags (e.g. `--json` together with `--format human`) raises a usage error.
 
 Human tables auto-fit your terminal width: the widest columns are shortened only when the natural widths overflow the screen (so on a wide terminal you usually see full values without `...`). Pass `--no-truncate` to force full values regardless of width; use `--format json` for structured output of list/dict columns.
 
@@ -170,11 +170,7 @@ In many cases, you must be logged in to a Hugging Face account to interact with 
 >>> hf auth login
 ```
 
-If you are already logged in, this command will skip the prompt and display a message. To force re-login (e.g. to switch tokens), use `--force`:
-
-```bash
->>> hf auth login --force
-```
+If you are already logged in, the command logs you in again: the new token is saved alongside the existing ones and becomes the active one. Use `hf auth switch` to switch back.
 
 By default, the command logs you in with your browser: it prints a URL and a short code. Open the URL, enter the code, approve the request, and the CLI retrieves and saves an access token on your machine. The token expires after a while but is refreshed automatically as long as you keep using it.
 
@@ -222,12 +218,32 @@ For more details about authentication, check out [this section](../quick-start#a
 
 ## hf auth whoami
 
-If you want to know if you are logged in, you can use `hf auth whoami`. This command doesn't have any options and simply prints your username and the organizations you are a part of on the Hub:
+If you want to know if you are logged in, you can use `hf auth whoami`. It prints your username and the organizations you are a part of on the Hub:
 
 ```bash
-hf auth whoami
-Wauplin
-orgs:  huggingface,eu-test,OAuthTesters,hf-accelerate,HFSmolCluster
+>>> hf auth whoami
+✓ Logged in
+  user: Wauplin
+  orgs: huggingface,hf-internal-testing,templates
+```
+
+Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`) when applicable:
+
+```bash
+>>> hf auth whoami --raw
+{
+  "type": "user",
+  "name": "Wauplin",
+  ...
+  "auth": {
+    "type": "access_token",
+    "accessToken": {
+      "displayName": "my-token",
+      "role": "fineGrained",
+      "fineGrained": {...}
+    }
+  }
+}
 ```
 
 If you are not logged in, an error message will be printed.
@@ -237,6 +253,18 @@ If you are not logged in, an error message will be printed.
 This command logs you out. In practice, it will delete all tokens stored on your machine. If you want to remove a specific token, you can specify the token name as an argument.
 
 This command will not log you out if you are logged in using the `HF_TOKEN` environment variable (see [reference](../package_reference/environment_variables#hftoken)). If that is the case, you must unset the environment variable in your machine configuration.
+
+## hf auth revoke
+
+If you come across a leaked token (in a repo, a log, a pasted snippet…), you can revoke it right away with `hf auth revoke`. Anyone holding the raw value of a token can revoke it: you don't need to be logged in, and the owner of the token gets an email. Your own token is never sent with this request.
+
+```bash
+>>> hf auth revoke hf_xxx hf_yyy
+✓ Revocation requested for 2 token(s)
+  count: 2
+```
+
+The Hub doesn't say whether a token existed: any valid token passed to the command is revoked. The same is available in Python with [`revoke_tokens`].
 
 ## hf download
 
@@ -758,7 +786,7 @@ To filter by prefix, append the prefix to the bucket path:
 Use `hf cp` to copy a single file between your local machine, repositories, and buckets. The source and destination can each be a local path, an `hf://` URI (repo or bucket), or `-` (stdin/stdout).
 
 > [!TIP]
-> `hf cp` is also exposed as `hf repos cp` and `hf buckets cp` — all three are the exact same command. Use whichever reads best for your workflow.
+> `hf cp` accepts both repositories and buckets. The grouped commands restrict the remote endpoint: use `hf repos cp` for a repository or `hf buckets cp` for a bucket. For downloads, the source determines which command to use. For uploads and copies between Hub locations, use the destination.
 
 To upload a file (local → repo or bucket):
 
@@ -1031,12 +1059,12 @@ The default table output includes subset, split, and parquet file URL from the H
 
 ### Run SQL on dataset parquet
 
-Use `hf datasets sql` to execute raw SQL queries with DuckDB against dataset parquet URLs.
-Discover URLs first with `hf datasets parquet`, then query them directly with `read_parquet(...)`.
+Use `hf datasets sql` to execute raw SQL queries with DuckDB against dataset parquet files.
+Query them directly with `hf_dataset(...)`.
 
 ```bash
->>> hf datasets sql "SELECT COUNT(*) AS rows FROM read_parquet('https://huggingface.co/api/datasets/cfahlgren1/hub-stats/parquet/models/train/0.parquet')"
->>> hf datasets sql "SELECT * FROM read_parquet('https://huggingface.co/api/datasets/cfahlgren1/hub-stats/parquet/models/train/0.parquet') LIMIT 5" --format json
+>>> hf datasets sql "SELECT COUNT(*) AS rows FROM hf_dataset('cfahlgren1/hub-stats', config:='models');"
+>>> hf datasets sql "SELECT * FROM hf_dataset('cfahlgren1/hub-stats', config:='models') LIMIT 5" --format json
 ```
 
 Install DuckDB first if needed:
@@ -1349,6 +1377,17 @@ Edit an existing comment in place by passing the discussion number and the comme
 >>> hf discussions edit username/my-model 5 abc123 --body-file fixed.md
 ```
 
+### Attach images and videos
+
+Pass `--attach` to `hf discussions create`, `comment` or `edit` to upload an image, video or audio file and embed it in the body, as when you drag a file into the comment box on the Hub. If the body already references the file, as in `![Before the fix](./before.png)`, the reference points to the uploaded file. Otherwise, the file is appended to the body. To set the alt text of an appended image, add it after a `#`:
+
+```bash
+>>> hf discussions create username/my-model --title "Fix rendering" --pr --body "Before: ![Before the fix](./before.png)" --attach ./before.png --attach "./after.png#After the fix"
+>>> hf discussions comment username/my-model 5 --body "Here is a demo:" --attach demo.mp4
+```
+
+Supported formats are PNG, JPEG, GIF, WebP, MP4, MOV, WebM, MP3 and WAV, up to 10MB (50MB for videos).
+
 ### Close, reopen, and merge
 
 You can close a discussion or PR with `hf discussions close`. By default, you will be prompted for confirmation. Pass `--yes` to skip the prompt, and `--comment` to leave a closing message:
@@ -1545,6 +1584,54 @@ Use `hf repos branch` to create and delete branches for repositories on the Hub.
 > [!TIP]
 > All commands accept `--repo-type` (one of `model`, `dataset`, `space`) and `--token` if you need to authenticate explicitly. Use `--help` on any command to see all options.
 
+## hf resource-groups
+
+Resource groups let organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
+> [!WARNING]
+> Resource groups are a paid feature, available to organizations on the Team & Enterprise plans. See the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
+### Assign an item to a resource group
+
+Use `hf resource-groups assign` to assign an item (a repo, a collection or a blog post) to a resource group, one item per call. The group ID is the last part of the group's URL in your organization settings (e.g. `https://huggingface.co/organizations/my-org/settings/resource-groups/66980ecfc1e12a49c8f0e42d`). An item belongs to at most one resource group: an item that is already in another group is moved to this one. Use `hf resource-groups unassign` to remove an item from its group.
+
+```bash
+>>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model
+>>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
+>>> hf resource-groups unassign my-org/my-data --type dataset
+```
+
+The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`).
+
+Taking an item out of a group (unassigning or moving it) requires being an admin of that group or of the organization. Adding it requires the admin, write or contributor role in the target group. Fine-grained tokens need the "Write to resource groups" permission on the organization.
+
+### Manage resource groups
+
+Use `hf resource-groups ls`, `info`, `create`, `update` and `delete` to manage the resource groups of an organization. Groups are passed by their 24-character hexadecimal ID, shown by `hf resource-groups ls`.
+
+```bash
+# List the groups you administer (all groups if you are an organization admin)
+>>> hf resource-groups ls --org my-org
+
+# Show a group: description, auto-join, spend limits, members and resources
+>>> hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
+
+# Create a group with members, repos and auto-join
+>>> hf resource-groups create research --org my-org --description "Research team" \
+    --user alice:admin --user bob:write \
+    --repo my-org/my-model --repo datasets/my-org/my-data \
+    --auto-join read --auto-join-scope read_plus
+
+# Rename it and set spend limits (in cents), or remove one
+>>> hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --spend-limit total=50000 --spend-limit jobs=10000
+>>> hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
+
+# Delete it (its items stay in the organization, without a group)
+>>> hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
+```
+
+Members, invitations and per-group settings are not supported by the CLI yet.
+
 ## hf cache
 
 Use `hf cache` to manage your local Hugging Face cache directory. The cache stores models, datasets, Spaces and kernels downloaded from the Hub.
@@ -1592,18 +1679,15 @@ model/microsoft/UserLM-8b be8f2069189bdf443e554c24e488ff3ff6952691    32.1G 4 da
 Found 1 repo(s) for a total of 1 revision(s) and 32.1G on disk.
 ```
 
-The command supports several output formats for scripting: `--format json` prints structured objects, `--format csv` writes comma-separated rows, and `--quiet` prints only IDs. Use `--sort` to order entries by `accessed`, `modified`, `name`, or `size` (append `:asc` or `:desc` to control order), and `--limit` to restrict results to the top N entries. Combine these with `--cache-dir` to target alternative cache locations. See the [Manage your cache](./manage-cache) guide for advanced workflows.
+The command supports several output formats for scripting: `--format json` prints structured objects and `--quiet` prints only IDs. Use `--sort` to order entries by `accessed`, `modified`, `name`, or `size` (append `:asc` or `:desc` to control order), and `--limit` to restrict results to the top N entries. Combine these with `--cache-dir` to target alternative cache locations. See the [Manage your cache](./manage-cache) guide for advanced workflows.
 
-Delete cache entries selected with `hf cache ls --q` by piping the IDs into `hf cache rm`:
+Delete cache entries selected with `hf cache ls -q` by piping the IDs into `hf cache rm`:
 
 ```bash
 >>> hf cache rm $(hf cache ls --filter "accessed>1y" -q) -y
 About to delete 2 repo(s) totalling 5.31G.
   - model/meta-llama/Llama-3.2-1B-Instruct (entire repo)
   - model/hexgrad/Kokoro-82M (entire repo)
-Delete repo: ~/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B-Instruct
-Delete repo: ~/.cache/huggingface/hub/models--hexgrad--Kokoro-82M
-Cache deletion done. Saved 5.31G.
 Deleted 2 repo(s) and 2 revision(s); freed 5.31G.
 ```
 
@@ -1616,8 +1700,6 @@ Deleted 2 repo(s) and 2 revision(s); freed 5.31G.
 About to delete 1 repo(s) totalling 3.2G.
   - model/LiquidAI/LFM2-VL-1.6B (entire repo)
 Proceed with deletion? [y/N]: y
-Delete repo: ~/.cache/huggingface/hub/models--LiquidAI--LFM2-VL-1.6B
-Cache deletion done. Saved 3.2G.
 Deleted 1 repo(s) and 2 revision(s); freed 3.2G.
 ```
 
@@ -1892,6 +1974,8 @@ This command runs the job and shows the logs. You can pass `--detach` to run the
 >>> hf jobs stats
 # View resources usage stats and metrics of some jobs
 >>> hf jobs stats [job_ids]...
+# Follow live stats until the jobs complete
+>>> hf jobs stats -f [job_ids]...
 
 # Cancel a job
 >>> hf jobs cancel <job_id>
@@ -1987,16 +2071,24 @@ secrets file should be readable by you only (`chmod 600`) — the CLI warns if i
 
 Inside the job container, the following environment variables are automatically available:
 
-| Variable      | Description                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------- |
-| `JOB_ID`      | The unique identifier of the current job. Use this to reference the job programmatically.               |
-| `ACCELERATOR` | The type of accelerator available (e.g., `t4-medium`, `a10g-small`, `a100x4`). Empty if no accelerator. |
-| `CPU_CORES`   | The number of CPU cores available to the job (e.g., `2`, `4`, `8`).                                     |
-| `MEMORY`      | The amount of memory available to the job (e.g., `16Gi`, `32Gi`).                                       |
+| Variable           | Description                                                                                                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HF_JOB_ID`        | The unique identifier of the current job. Use this to reference the job programmatically, for example to store outputs in a dataset with a unique name.                                                           |
+| `HF_JOB_OWNER`     | The user or organization the job runs under.                                                                                                                                                                      |
+| `HF_JOB_FLAVOR`    | The hardware flavor of the job (e.g., `a10g-small`).                                                                                                                                                              |
+| `HF_JOB_GPU_COUNT` | The number of GPUs available to the job: `0` on CPU and Neuron flavors.                                                                                                                                           |
+| `HF_JOB_DISK_GB`   | The disk space available to the job, in GB (e.g., `110`). Unset when the flavor has no disk limit.                                                                                                                |
+| `HF_JOB_TIMEOUT`   | The job's timeout in seconds. It applies to each attempt and counts from the start of the attempt, image pull and volume mounts included. For information only: changing the variable doesn't change the timeout. |
+| `HF_JOB_IMAGE`     | The Docker image of the job, as submitted (e.g., `python:3.12`). Only set for jobs that run a Docker image.                                                                                                       |
+| `HF_JOB_SPACE_ID`  | The ID of the Space whose image the job runs (e.g., `username/my-space`). Only set for jobs started from a Space (`hf.co/spaces/...`).                                                                            |
+| `ACCELERATOR`      | The type of device: `cpu` for CPU flavors, `gpu` for GPU flavors, `neuron` for Neuron flavors.                                                                                                                    |
+| `CPU_CORES`        | The number of CPU cores available to the job (e.g., `2`, `4`, `8`).                                                                                                                                               |
+| `MEMORY`           | The amount of memory available to the job (e.g., `16.0G`, `32.0G`).                                                                                                                                               |
+
 
 ```bash
 # Access job environment information
->>> hf jobs run python:3.12 python -c "import os; print(f'Job: {os.environ.get(\"JOB_ID\")}, CPU: {os.environ.get(\"CPU_CORES\")}, Mem: {os.environ.get(\"MEMORY\")}')"
+>>> hf jobs run python:3.12 python -c "import os; print(f'Job: {os.environ.get(\"HF_JOB_ID\")}, Flavor: {os.environ.get(\"HF_JOB_FLAVOR\")}, CPU: {os.environ.get(\"CPU_CORES\")}, Mem: {os.environ.get(\"MEMORY\")}')"
 ```
 
 ### Job Timeout
@@ -2025,6 +2117,12 @@ The `--timeout` option also works with UV scripts and scheduled jobs:
 
 > [!WARNING]
 > If your job exceeds the timeout, it will be automatically terminated. Always set an appropriate timeout with some buffer for long-running tasks to avoid unexpected job terminations.
+
+Use `--scheduling-timeout` to fail a Job that waits too long for hardware, instead of leaving it in the scheduling stage. It takes the same format as `--timeout`, between 5 seconds and 1 day, and works with Docker, UV, and scheduled Jobs:
+
+```bash
+>>> hf jobs run --flavor h200 --scheduling-timeout 30m python:3.12 python train.py
+```
 
 ### Retry and rerun a Job
 
@@ -2196,11 +2294,8 @@ Members are resolvable before they are ready, so connect with retries. Group nam
 Run UV scripts (Python scripts with inline dependencies) on HF infrastructure. UV scripts are Python scripts that include their dependencies directly in the file using a special comment syntax.
 
 ```bash
-# Run a UV script (creates temporary repo)
+# Run a local UV script (uploaded to your `jobs-artifacts` bucket)
 >>> hf jobs uv run my_script.py
-
-# Run with persistent repo
->>> hf jobs uv run --repo my-uv-scripts my_script.py
 
 # Run with GPU
 >>> hf jobs uv run --flavor t4-small ml_training.py
@@ -2311,7 +2406,7 @@ The schedule should be one of `@annually`, `@yearly`, `@monthly`, `@weekly`, `@d
 
 # Schedule with GPU
 >>> hf jobs scheduled run @hourly --flavor a10g-small pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel \
-... python -c "import torch; print(f"This code ran with the following GPU: {torch.cuda.get_device_name()}")"
+... python -c 'import torch; print(f"This code ran with the following GPU: {torch.cuda.get_device_name()}")'
 
 # Schedule a UV script
 >>> hf jobs scheduled uv run @hourly --name hourly-script my_script.py
@@ -2405,6 +2500,20 @@ warns about it on stderr, including in quiet mode. Pooled sandboxes reject `--se
 encrypted-secrets channel, and `hf sandbox create --pool <id> -s KEY=value` errors out with a pointer to
 `--env`.
 
+### Restrict network access
+
+Pass `--network none` to block all outbound connections from the sandbox, or a comma-separated allowlist to allow only some destinations. Entries can be IP ranges, IPs and hostnames, with an optional port. Mounted volumes keep working. It works for pooled sandboxes too.
+
+```bash
+# No internet access
+>>> hf sandbox create --network none
+
+# Only an internal network range and the Hub
+>>> hf sandbox create --network 10.0.0.0/8,huggingface.co:443
+```
+
+See [Sandboxes without internet access](./sandbox#sandboxes-without-internet-access) for details.
+
 ## hf webhooks
 
 `hf webhooks` lets you manage webhooks on the Hugging Face Hub directly from the terminal. Webhooks allow you to listen for events (pushes, discussions, etc.) on repos, users, or organizations and trigger actions — either by pinging a remote URL or by running a Job on Hugging Face infrastructure.
@@ -2454,21 +2563,20 @@ The source Job's secrets are not copied to the webhook. Use `--secrets` or `--se
 >>> hf webhooks create --job-id 687f911eaea852de79c4a50a --watch bucket:my-org/my-bucket --secrets HF_TOKEN
 ```
 
-The `--watch` option uses the format `type:name` where type is one of `model`, `dataset`, `space`, `bucket`, `org`, or `user`. It can be repeated to watch multiple items. Use `--domain` to filter events to `repo` or `discussions`, and `--secret` to set a signing secret.
+The `--watch` option uses the format `type:name` where type is one of `model`, `dataset`, `space`, `bucket`, `org`, or `user`. It can be repeated to watch multiple items. Use `--domain` to filter events to `repo` or `discussion`, and `--secret` to set a signing secret.
 
 ### Update a webhook
 
 ```bash
->>> hf webhooks update wh-abc123 --url https://new-url.com/hook
->>> hf webhooks update wh-abc123 --watch model:gpt2 --domain repo
+>>> hf webhooks update wh-abc123 --url https://new-url.com/hook --watch model:gpt2 --domain repo
 ```
 
-Only the provided options are changed. Note that `--watch` replaces the entire watched list when specified.
+Every update must include the complete watched list, domains, and destination (`--url` or `--job-id`), including values that are unchanged. `--watch` and `--domain` replace the entire existing lists.
 
 To update the secrets of a Job-triggered webhook, pass `--job-id` together with `--secrets`. Listed secrets replace the stored values and all other secrets are kept:
 
 ```bash
->>> hf webhooks update wh-abc123 --job-id 687f911eaea852de79c4a50a --secrets HF_TOKEN
+>>> hf webhooks update wh-abc123 --job-id 687f911eaea852de79c4a50a --watch user:julien-c --domain repo --secrets HF_TOKEN
 ```
 
 ### Enable / disable a webhook
@@ -2497,8 +2605,7 @@ Use `--yes` to skip the confirmation prompt:
 
 ## hf endpoints
 
-Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints directly from the terminal. The legacy
-`hf inference-endpoints` alias remains available for compatibility.
+Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints directly from the terminal.
 
 ```bash
 # Lists endpoints in your namespace
@@ -2511,7 +2618,9 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 >>> hf endpoints catalog deploy --repo openai/gpt-oss-120b --name my-endpoint
 
 # Deploy an endpoint from the Hugging Face Hub
->>> hf endpoints deploy my-endpoint --repo gpt2 --framework pytorch --accelerator cpu --instance-size x2 --instance-type intel-icl
+>>> hf endpoints deploy my-endpoint --repo gpt2 --framework pytorch \
+      --accelerator cpu --region eu \
+      --instance-size x2 --instance-type intel-icl
 
 # List catalog entries
 >>> hf endpoints catalog ls
@@ -2531,23 +2640,23 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 #### Find hardware to deploy on
 
-`hf endpoints deploy` needs five hardware flags (`--vendor`, `--region`, `--accelerator`, `--instance-type` and `--instance-size`). `hf endpoints hardware` lists the valid combinations, with the price per replica per hour in USD and the accelerator quota of your namespace:
+`hf endpoints deploy` needs three hardware flags (`--accelerator`, `--instance-type` and `--instance-size`), and optionally `--region` (`us` or `eu`) to choose where it runs: the platform picks a cloud provider and cloud region there that offers the instance. `hf endpoints hardware` lists the valid combinations, with the regions each one is available in, the price per replica per hour in USD and the accelerator quota of your namespace:
 
 ```bash
->>> hf endpoints hardware --vendor aws --region eu-west-1
-VENDOR REGION    ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB GPU_MEMORY_GB PRICE_PER_HOUR QUOTA STATUS
------- --------- ----------- ------------- ------------- --------- ------------- -------------- ----- ---------
-aws    eu-west-1 cpu         intel-spr     x1                  2.0                        0.033 0/60  available
-aws    eu-west-1 cpu         intel-spr     x2                  4.0                        0.067 0/60  available
-aws    eu-west-1 cpu         intel-spr     x4                  8.0                        0.134 0/60  available
-aws    eu-west-1 cpu         intel-spr     x8                 16.0                        0.268 0/60  available
-aws    eu-west-1 cpu         intel-spr     x16                32.0                        0.536 0/60  available
-aws    eu-west-1 gpu         nvidia-a10g   x1                 30.0            24            1.0 0/16  available
-aws    eu-west-1 gpu         nvidia-t4     x1                 15.0            16            0.5 1/30  available
-Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --vendor aws --region eu-west-1 --accelerator cpu --instance-type intel-spr --instance-size x1
+>>> hf endpoints hardware --region eu
+ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB PRICE_PER_HOUR QUOTA AVAILABILITY
+----------- ------------- ------------- --------- -------------- ----- ------------
+cpu         intel-spr     x1                  2.0          0.033 0/60  us, eu
+cpu         intel-spr     x2                  4.0          0.067 0/60  us, eu
+cpu         intel-spr     x4                  8.0          0.134 0/60  us, eu
+cpu         intel-spr     x8                 16.0          0.268 0/60  us, eu
+cpu         intel-spr     x16                32.0          0.536 0/60  us, eu
+gpu         nvidia-a10g   x1                   24            1.0 0/16  us, eu (low)
+gpu         nvidia-t4     x1                   16            0.5 1/30  us, eu
+Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --accelerator cpu --instance-type intel-spr --instance-size x1 --region eu
 ```
 
-The filter flags are the deploy flags (`--vendor`, `--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: a usable status, and enough accelerator quota left in your namespace for one replica. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (vCPUs, architecture, number of accelerators) to each entry.
+The filter flags are the deploy flags (`--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: available in a region (the one given by `--region`, if any), not deprecated, and enough accelerator quota left in your namespace for one replica. `MEMORY_GB` is the RAM of a CPU instance and the accelerator memory of a GPU or Neuron one. `(low)` marks a region with low availability. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (architecture, number of accelerators, and vCPUs on CPU instances) and the status per region to each entry.
 
 > [!TIP]
 > Quota is per namespace, and it decides which rows are listed at all. If you are deploying into an organization, pass the same `--namespace` you will pass to `deploy` — otherwise you are looking at your personal quota, which can both hide hardware the organization can deploy on and show hardware it cannot.
@@ -2560,7 +2669,7 @@ To deploy your own Docker image instead of a Hugging Face managed one, pass `--f
 >>> hf endpoints deploy nex-n2-pro \
       --repo nex-agi/Nex-N2-Pro \
       --framework custom \
-      --accelerator gpu --vendor aws --region us-east-1 \
+      --accelerator gpu \
       --instance-type nvidia-h200 --instance-size x8 \
       --custom-image nexagi/sglang:v0.5.12 \
       --health-route /health --port 30000 \
@@ -2584,7 +2693,7 @@ To deploy your own Docker image instead of a Hugging Face managed one, pass `--f
 >>> hf endpoints deploy gpt-oss-120b-vllm \
       --repo openai/gpt-oss-120b \
       --framework custom \
-      --accelerator gpu --vendor aws --region us-east-1 \
+      --accelerator gpu \
       --instance-type nvidia-h200 --instance-size x8 \
       --engine vllm --custom-image vllm/vllm-openai:v0.23.0 \
       --tensor-parallel-size 8

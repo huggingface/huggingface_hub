@@ -24,6 +24,7 @@ import stat
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,7 +38,6 @@ from .utils import (
     StatusLine,
     XetFileData,
     disable_progress_bars,
-    enable_progress_bars,
     parse_datetime,
     parse_hf_uri,
 )
@@ -389,7 +389,8 @@ def _parse_filter_file(filter_file: str) -> list[tuple[str, str]]:
     - Empty lines and lines starting with "#" are ignored
     """
     rules = []
-    with open(filter_file) as f:
+    # "utf-8-sig" also strips the BOM that some Windows editors write (e.g. PowerShell 5's `Out-File`)
+    with open(filter_file, encoding="utf-8-sig") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -948,6 +949,7 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
 
         # Collect download operations
         download_files: list[tuple[str | BucketFile, str | Path]] = []
+        download_mtimes: list[tuple[str, str]] = []  # (local file, remote mtime in ISO format)
         delete_files: list[str] = []
 
         for op in plan.operations:
@@ -963,6 +965,8 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
                 else:
                     remote_path = f"{prefix}/{op.path}" if prefix else op.path
                     download_files.append((remote_path, local_file))
+                if op.remote_mtime is not None:
+                    download_mtimes.append((local_file, op.remote_mtime))
             elif op.action == "delete":
                 local_file = os.path.join(local_path, op.path)
                 if verbose:
@@ -976,6 +980,13 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
             if status:
                 status.done(f"Downloading {len(download_files)} files")
             api.download_bucket_files(bucket_id, download_files)
+
+            # Keep the remote mtime (like `rsync -a`). Otherwise the next sync back to the bucket sees every
+            # downloaded file as "local newer" and uploads it again.
+            for local_file, remote_mtime in download_mtimes:
+                if os.path.exists(local_file):
+                    mtime = datetime.fromisoformat(remote_mtime).timestamp()
+                    os.utime(local_file, (mtime, mtime))
 
         # Execute deletes
         if status and delete_files:
@@ -1149,13 +1160,8 @@ def sync_bucket_internal(
             _print_plan_summary(sync_plan)
             print("Executing plan...")
 
-        if quiet:
-            disable_progress_bars()
-        try:
+        with disable_progress_bars() if quiet else nullcontext():
             _execute_plan(sync_plan, api, verbose=verbose, status=status)
-        finally:
-            if quiet:
-                enable_progress_bars()
 
         if not quiet:
             print("Sync completed.")
@@ -1242,13 +1248,8 @@ def sync_bucket_internal(
     if not quiet:
         print("Syncing...")
 
-    if quiet:
-        disable_progress_bars()
-    try:
+    with disable_progress_bars() if quiet else nullcontext():
         _execute_plan(sync_plan, api, verbose=verbose, status=status)
-    finally:
-        if quiet:
-            enable_progress_bars()
 
     if not quiet:
         print("Sync completed.")

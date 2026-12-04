@@ -40,6 +40,8 @@ from collections.abc import Iterable
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any, Literal, Optional, Union, overload
 
+import httpx2
+
 from huggingface_hub import constants
 from huggingface_hub.errors import BadRequestError, HfHubHTTPError, InferenceTimeoutError
 from huggingface_hub.inference._common import (
@@ -56,6 +58,7 @@ from huggingface_hub.inference._common import (
     _set_unsupported_text_generation_kwargs,
     _stream_chat_completion_response,
     _stream_text_generation_response,
+    _yield_from,
     raise_text_generation_error,
 )
 from huggingface_hub.inference._generated.types import (
@@ -134,7 +137,8 @@ class InferenceClient:
             Note: for better compatibility with OpenAI's client, `model` has been aliased as `base_url`. Those 2
             arguments are mutually exclusive. If a URL is passed as `model` or `base_url` for chat completion, the `(/v1)/chat/completions` suffix path will be appended to the URL.
         provider (`str`, *optional*):
-            Name of the provider to use for inference. Can be `"baseten"`, `"cerebras"`, `"cohere"`, `"deepinfra"`, `"fal-ai"`, `"featherless-ai"`, `"fireworks-ai"`, `"groq"`, `"hf-inference"`, `"novita"`, `"nscale"`, `"openai"`, `"ovhcloud"`, `"publicai"`, `"replicate"`, `"scaleway"`, `"together"`, `"wavespeed"` or `"zai-org"`.
+            Name of the provider to use for inference. Can be `"deepinfra"`, `"fal-ai"`, `"hf-inference"`, `"openai"`, `"replicate"` or `"wavespeed"`.
+            For chat completion, any provider serving the model can be passed (e.g. `"deepinfra"`): the request goes through the Hugging Face router with the model pinned as `"model:provider"`.
             Defaults to "auto": automatic routing, which defaults to "fastest" provider; you can
             switch to "cheapest" or "preferred" provider order at https://hf.co/settings/inference-providers.
             If model is a URL or `base_url` is passed, then `provider` is not used.
@@ -255,24 +259,24 @@ class InferenceClient:
             request_parameters.headers["Accept"] = "image/png"
 
         try:
-            response = self.exit_stack.enter_context(
-                get_session().stream(
-                    "POST",
-                    request_parameters.url,
-                    json=request_parameters.json,
-                    content=request_parameters.data,
-                    headers=request_parameters.headers,
-                    cookies=self.cookies,
-                    timeout=self.timeout,
-                )
+            response_cm = get_session().stream(
+                "POST",
+                request_parameters.url,
+                json=request_parameters.json,
+                content=request_parameters.data,
+                headers=request_parameters.headers,
+                cookies=self.cookies,
+                timeout=self.timeout,
             )
-            hf_raise_for_status(response)
             if stream:
-                return response.iter_lines()
-            else:
+                response = self.exit_stack.enter_context(response_cm)
+                hf_raise_for_status(response)
+                return _yield_from(self, response)
+            with response_cm as response:
+                hf_raise_for_status(response)
                 return response.read()
-        except TimeoutError as error:
-            # Convert any `TimeoutError` to a `InferenceTimeoutError`
+        except httpx2.TimeoutException as error:
+            # Convert any httpx timeout to a `InferenceTimeoutError`
             raise InferenceTimeoutError(f"Inference call timed out: {request_parameters.url}") from error  # type: ignore
         except HfHubHTTPError as error:
             if error.response.status_code == 422 and request_parameters.task != "unknown":
@@ -702,29 +706,15 @@ class InferenceClient:
             print(chunk.choices[0].delta.content)
         ```
 
-        Example using a third-party provider directly with extra (provider-specific) parameters. Usage will be billed on your Together AI account.
+        Example pinning a specific provider. Usage will be billed on your Hugging Face account.
         ```py
         >>> from huggingface_hub import InferenceClient
         >>> client = InferenceClient(
-        ...     provider="together",  # Use Together AI provider
-        ...     api_key="<together_api_key>",  # Pass your Together API key directly
-        ... )
-        >>> client.chat_completion(
-        ...     model="meta-llama/Meta-Llama-3-8B-Instruct",
-        ...     messages=[{"role": "user", "content": "What is the capital of France?"}],
-        ...     extra_body={"safety_model": "Meta-Llama/Llama-Guard-7b"},
-        ... )
-        ```
-
-        Example using a third-party provider through Hugging Face Routing. Usage will be billed on your Hugging Face account.
-        ```py
-        >>> from huggingface_hub import InferenceClient
-        >>> client = InferenceClient(
-        ...     provider="novita",  # Use Novita provider
+        ...     provider="deepinfra",
         ...     api_key="hf_...",  # Pass your HF token
         ... )
         >>> client.chat_completion(
-        ...     model="meta-llama/Meta-Llama-3-8B-Instruct",
+        ...     model="moonshotai/Kimi-K3.1-Pro",
         ...     messages=[{"role": "user", "content": "What is the capital of France?"}],
         ... )
         ```
@@ -3319,7 +3309,7 @@ class InferenceClient:
         Example:
         ```py
         >>> from huggingface_hub import InferenceClient
-        >>> client = InferenceClient("https://jzgu0buei5.us-east-1.aws.endpoints.huggingface.cloud")
+        >>> client = InferenceClient("https://jzgu0buei5.endpoints.huggingface.cloud")
         >>> client.health_check()
         True
         ```

@@ -65,6 +65,7 @@ from huggingface_hub.hf_api import (
     InferenceProviderMapping,
     ModelInfo,
     Organization,
+    PaperInfo,
     RepoSibling,
     RepoUrl,
     SpaceInfo,
@@ -73,6 +74,7 @@ from huggingface_hub.hf_api import (
     User,
     WebhookInfo,
     WebhookWatchedItem,
+    _resource_group_repo_payload,
 )
 from huggingface_hub.repocard_data import DatasetCardData, ModelCardData
 from huggingface_hub.utils import (
@@ -97,6 +99,8 @@ from .testing_constants import (
     ENDPOINT_PRODUCTION,
     ENDPOINT_STAGING,
     ENTERPRISE_ORG,
+    ENTERPRISE_OTHER_RESOURCE_GROUP_ID,
+    ENTERPRISE_RESOURCE_GROUP_ID,
     ENTERPRISE_TOKEN,
     FULL_NAME,
     OTHER_TOKEN,
@@ -278,6 +282,67 @@ class TestHfApiEndpoints:
         info = api.dataset_info(repo_id)
         assert info.gated == "auto"
         assert info.private
+
+
+class TestResourceGroupItems:
+    def test_assign_move_unassign_repo(self, api: HfApi, repo_factory: RepoFactory) -> None:
+        repo_id = repo_factory("dataset", repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+
+        def current_group() -> str | None:
+            info = api.repo_info(repo_id, repo_type="dataset", expand=["resourceGroup"], token=ENTERPRISE_TOKEN)
+            return info.resource_group["id"] if info.resource_group else None
+
+        api.assign_resource_group_item(
+            ENTERPRISE_RESOURCE_GROUP_ID, repo_id, item_type="dataset", token=ENTERPRISE_TOKEN
+        )
+        assert current_group() == ENTERPRISE_RESOURCE_GROUP_ID
+
+        # Assigning to another group moves the repo
+        api.assign_resource_group_item(
+            ENTERPRISE_OTHER_RESOURCE_GROUP_ID, repo_id, item_type="dataset", token=ENTERPRISE_TOKEN
+        )
+        assert current_group() == ENTERPRISE_OTHER_RESOURCE_GROUP_ID
+
+        api.unassign_resource_group_item(repo_id, item_type="dataset", token=ENTERPRISE_TOKEN)
+        assert current_group() is None
+
+        # Unassigning an item that is not in a group fails
+        with pytest.raises(HfHubHTTPError, match="not in a resource group"):
+            api.unassign_resource_group_item(repo_id, item_type="dataset", token=ENTERPRISE_TOKEN)
+
+    def test_assign_unassign_collection(self, api: HfApi) -> None:
+        collection = api.create_collection(repo_name("collection"), namespace=ENTERPRISE_ORG, token=ENTERPRISE_TOKEN)
+        try:
+            api.assign_resource_group_item(
+                ENTERPRISE_RESOURCE_GROUP_ID, collection.slug, item_type="collection", token=ENTERPRISE_TOKEN
+            )
+            # Unassign only succeeds if the collection was in a group
+            api.unassign_resource_group_item(collection.slug, item_type="collection", token=ENTERPRISE_TOKEN)
+        finally:
+            api.delete_collection(collection.slug, token=ENTERPRISE_TOKEN)
+
+    def test_assign_unknown_group(self, api: HfApi, repo_factory: RepoFactory) -> None:
+        repo_id = repo_factory(repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+        with pytest.raises(HfHubHTTPError, match="Resource group not found"):
+            api.assign_resource_group_item("0" * 24, repo_id, token=ENTERPRISE_TOKEN)
+
+    def test_invalid_item_type(self, api: HfApi) -> None:
+        with pytest.raises(ValueError, match="Invalid item type"):
+            api.unassign_resource_group_item("my-org/my-repo", item_type="kernel")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "repo, expected",
+        [
+            ("my-org/m", {"type": "model", "name": "my-org/m"}),
+            ("datasets/my-org/d", {"type": "dataset", "name": "my-org/d"}),
+            ("spaces/my-org/s", {"type": "space", "name": "my-org/s"}),
+            ("buckets/my-org/b", {"type": "bucket", "name": "my-org/b"}),
+            ("containers/my-org/c", {"type": "container", "name": "my-org/c"}),
+            ("kernels/my-org/k", {"type": "model", "name": "kernels/my-org/k"}),  # not a resource group repo type
+        ],
+    )
+    def test_resource_group_repo_payload(self, repo: str, expected: dict) -> None:
+        assert _resource_group_repo_payload(repo) == expected
 
 
 class TestCommitApi:
@@ -2232,9 +2297,10 @@ class TestHfApiPublicProduction:
         assert isinstance(entry.value, (int, float))
         assert isinstance(entry.filename, str)
         assert isinstance(entry.verified, bool)
-        assert isinstance(entry.source, dict)
         assert isinstance(entry.author, (User, Organization))
         # Optional fields should be accessible (may be None)
+        # `source` is optional: the top entry of this live leaderboard can lack it (e.g. SoMarkAI/OXR-1.0)
+        assert entry.source is None or isinstance(entry.source, dict)
         assert entry.pull_request is None or isinstance(entry.pull_request, int)
         assert entry.notes is None or isinstance(entry.notes, str)
 
@@ -2552,6 +2618,13 @@ class TestHfApiPublicProduction:
 
         assert info.parameter_count == {"BF16": 7241732096}
 
+    def test_get_sharded_safetensors_metadata(self, api: HfApi) -> None:
+        info = api.get_sharded_safetensors_metadata("HuggingFaceH4/zephyr-7b-beta")
+        parsed = api.get_safetensors_metadata("HuggingFaceH4/zephyr-7b-beta")
+        assert info.files_metadata == parsed.files_metadata
+        assert info.weight_map == parsed.weight_map
+        assert info.metadata == parsed.metadata
+
     def test_not_a_safetensors_repo(self, api: HfApi) -> None:
         with pytest.raises(NotASafetensorsRepoError):
             api.get_safetensors_metadata("huggingface-hub-ci/test_safetensors_metadata")
@@ -2591,19 +2664,25 @@ class TestHfApiPublicProduction:
             api.parse_safetensors_file_metadata("HuggingFaceH4/zephyr-7b-beta", "pytorch_model-00001-of-00008.bin")
 
     def test_inference_provider_mapping_model_info(self, api: HfApi):
-        model = api.model_info("deepseek-ai/DeepSeek-R1-0528", expand="inferenceProviderMapping")
+        model = api.model_info("black-forest-labs/FLUX.1-dev", expand="inferenceProviderMapping")
         mapping = model.inference_provider_mapping
         assert isinstance(mapping, list)
         assert len(mapping) > 0
         for item in mapping:
             assert isinstance(item, InferenceProviderMapping)
             assert item.provider is not None
-            assert item.hf_model_id == "deepseek-ai/DeepSeek-R1-0528"
+            assert item.hf_model_id == "black-forest-labs/FLUX.1-dev"
             assert item.provider_id is not None
 
     def test_inference_provider_mapping_list_models(self, api: HfApi):
         models = list(
-            api.list_models(author="deepseek-ai", expand="inferenceProviderMapping", limit=1, inference_provider="all")
+            api.list_models(
+                author="black-forest-labs",
+                search="FLUX.1-dev",
+                expand="inferenceProviderMapping",
+                limit=1,
+                inference_provider="all",
+            )
         )
         assert len(models) > 0
         mapping = models[0].inference_provider_mapping
@@ -4063,6 +4142,7 @@ class TestAccessRequestAPI:
         request = requests[0]
         assert isinstance(request, AccessRequest)
         assert request.username == OTHER_USER
+        assert isinstance(request.request_id, str)
         assert request.email is None  # email not shared when granted access manually
         assert request.status == "accepted"
         assert isinstance(request.timestamp, datetime.datetime)
@@ -4085,8 +4165,8 @@ class TestAccessRequestAPI:
         assert len(requests) == 1
         assert requests[0].username == OTHER_USER
 
-        # Accept again
-        api.accept_access_request(self.repo_id, OTHER_USER)
+        # Accept again (using request id instead of username)
+        api.accept_access_request(self.repo_id, request_id=requests[0].request_id)
         time.sleep(1)  # hub-ci: give the server time to propagate the write before reading it back
         requests = list(api.list_accepted_access_requests(self.repo_id))
         assert len(requests) == 1
@@ -4113,6 +4193,28 @@ class TestAccessRequestAPI:
         api.cancel_access_request(self.repo_id, OTHER_USER)
         with pytest.raises(HfHubHTTPError):
             api.cancel_access_request(self.repo_id, OTHER_USER)
+
+
+class TestAccessRequestHiddenPII:
+    def test_list_access_requests_without_username_and_email(self):
+        # Repos can be configured to not share username/email of requesters
+        request = {
+            "requestId": "655f3a1c9e6b2d4f8a7c1e05",
+            "status": "pending",
+            "timestamp": "2023-11-23T18:04:53.828Z",
+        }
+        with patch("huggingface_hub.hf_api.paginate", return_value=[request]):
+            requests = list(HfApi().list_pending_access_requests("user/repo"))
+        assert requests[0].username is None
+        assert requests[0].fullname is None
+        assert requests[0].email is None
+        assert requests[0].request_id == "655f3a1c9e6b2d4f8a7c1e05"
+
+    def test_handle_access_request_requires_exactly_one_of_user_or_request_id(self):
+        with pytest.raises(ValueError, match="One of `user` or `request_id` must be provided"):
+            HfApi().accept_access_request("user/repo")
+        with pytest.raises(ValueError, match="Cannot provide both `user` and `request_id`"):
+            HfApi().accept_access_request("user/repo", "clem", request_id="655f3a1c9e6b2d4f8a7c1e05")
 
 
 @pytest.mark.production
@@ -4251,6 +4353,36 @@ class TestPaperApi:
     def test_daily_papers_limit(self) -> None:
         papers = list(self.api.list_daily_papers(date="2025-10-29", limit=10))
         assert len(papers) == 10
+
+    def test_paper_info_nested_metadata(self) -> None:
+        data = {
+            "title": "The Llama 3 Herd of Models",
+            "paper": {
+                "id": "2407.21783",
+                "authors": [{"name": "Meta AI"}],
+                "summary": "This paper presents...",
+                "upvotes": 100,
+                "projectPage": "https://ai.meta.com/llama/",
+                "githubRepo": "https://github.com/meta-llama/llama3",
+                "githubStars": 0,
+                "ai_summary": "AI summary text",
+                "ai_keywords": ["llama", "llm"],
+            },
+            "numComments": 5,
+        }
+        paper = PaperInfo(**data)
+        assert paper.id == "2407.21783"
+        assert paper.title == "The Llama 3 Herd of Models"
+        assert paper.project_page == "https://ai.meta.com/llama/"
+        assert paper.github_repo == "https://github.com/meta-llama/llama3"
+        assert paper.github_stars == 0
+        assert paper.ai_summary == "AI summary text"
+        assert paper.ai_keywords == ["llama", "llm"]
+
+        # Ensure explicit empty collections and zero values are preserved
+        empty_paper = PaperInfo(id="2407.21783", ai_keywords=[], github_stars=0)
+        assert empty_paper.ai_keywords == []
+        assert empty_paper.github_stars == 0
 
 
 class TestWebhookApi:
@@ -4592,8 +4724,6 @@ def test_create_inference_endpoint_custom_image_payload(
         accelerator="gpu",
         instance_size="medium",
         instance_type="nvidia-a10g",
-        region="us-east-1",
-        vendor="aws",
         type="authenticated",
         task="text-generation",
         namespace="Wauplin",
@@ -4625,8 +4755,6 @@ def test_create_inference_endpoint_private_link_payload(mocker):
         "accelerator": "cpu",
         "instance_size": "x2",
         "instance_type": "intel-icl",
-        "region": "us-east-1",
-        "vendor": "aws",
         "namespace": "Wauplin",
     }
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
@@ -4672,8 +4800,6 @@ def test_create_inference_endpoint_rejects_invalid_registry_credentials(
             accelerator="gpu",
             instance_size="medium",
             instance_type="nvidia-a10g",
-            region="us-east-1",
-            vendor="aws",
             namespace="Wauplin",
             custom_image=custom_image,
             **registry_credentials,
@@ -4706,8 +4832,6 @@ def test_create_inference_endpoint_container_command_and_args_payload(mocker):
         accelerator="gpu",
         instance_size="x8",
         instance_type="nvidia-h200",
-        region="us-east-1",
-        vendor="aws",
         type="authenticated",
         namespace="Wauplin",
         custom_image={"url": "nexagi/sglang:v0.5.12", "healthRoute": "/health", "port": 30000},

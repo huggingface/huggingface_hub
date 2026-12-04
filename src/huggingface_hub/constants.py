@@ -153,7 +153,7 @@ DiscussionStatusFilter = Literal["all", "open", "closed"]
 DISCUSSION_STATUS: tuple[DiscussionTypeFilter, ...] = typing.get_args(DiscussionStatusFilter)
 
 # Webhook subscription types
-WEBHOOK_DOMAIN_T = Literal["repo", "discussions"]
+WEBHOOK_DOMAIN_T = Literal["repo", "discussion"]
 
 # default cache
 default_home = os.path.join(os.path.expanduser("~"), ".cache")
@@ -233,7 +233,7 @@ AGENTS_SKILLS_GLOBAL_PATH = Path("~/.agents/skills")
 CLAUDE_SKILLS_LOCAL_PATH = Path(".claude/skills")
 CLAUDE_SKILLS_GLOBAL_PATH = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude") / "skills"
 
-# Set to skip the CLI update check (PyPI query + "new version available" warning at startup).
+# Set to skip the CLI update checks (PyPI, `hf-cli` skill and installed extensions) and their hints.
 HF_HUB_DISABLE_UPDATE_CHECK = _is_true(os.environ.get("HF_HUB_DISABLE_UPDATE_CHECK"))
 
 # If set, log level will be set to DEBUG and all requests made to the Hub will be logged
@@ -325,6 +325,9 @@ OAUTH_CLIENT_ID = os.environ.get("OAUTH_CLIENT_ID")
 OAUTH_CLIENT_SECRET = os.environ.get("OAUTH_CLIENT_SECRET")
 OAUTH_SCOPES = os.environ.get("OAUTH_SCOPES")
 OPENID_PROVIDER_URL = os.environ.get("OPENID_PROVIDER_URL")
+
+# Stable per-Space secret injected in every Space (used to sign OAuth session cookies)
+SPACE_SIGNING_SECRET = os.environ.get("SPACE_SIGNING_SECRET")
 
 # OAuth client ID of the Device Code login flow (RFC 8628) used by `hf auth login` / `login()`.
 # Overridable for Hub deployments (staging, Enterprise) where the default client ID is not provisioned.

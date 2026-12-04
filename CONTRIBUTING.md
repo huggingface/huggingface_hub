@@ -32,6 +32,17 @@ If you want to report a bug or suggest a technical improvement, **please open an
 A well-written issue with concrete details (*what* is wrong or missing, *why* it matters, *how* you'd expect it to work)
 is the most helpful thing you can do. It helps us prioritize, design the right solution, and ship a fix quickly.
 
+For every bug-related issue or pull request, **you must state in the description how the bug was discovered**:
+was it encountered while using the library in a real-life situation (briefly describe the use case), or found through
+static code analysis (for example, reading the code or using an analysis tool)? If a finding from static analysis was
+later reproduced, still state that it was originally found through static analysis.
+
+**Issues and pull requests that originate only from a static analysis of the codebase are not welcome.** Reading the code
+(or running an AI agent or analysis tool on it) will always surface some theoretical edge cases, but fixing them adds
+review and maintenance cost for little benefit to our users. We are much more interested in contributions that come
+from a real failure that happened while using the library in a real use case: tell us what you were doing, what went
+wrong and how it affected you. Static-analysis findings with no real-world failure behind them will usually be closed.
+
 In practice, **we prefer to implement most code changes ourselves**. As maintainers we can iterate fast, keep the code
 consistent, and ship fixes in a single pass. We will typically pick up issues and open a PR on our side when the timing
 is right. This is not about gatekeeping. It is simply how we work most efficiently on a fast-moving codebase, and it
@@ -221,13 +232,13 @@ We use `pytest` to run the tests. From the root of the repository:
 
 ```bash
 $ pytest tests/                          # run all tests (slow, many require network)
-$ pytest tests/test_repository.py        # run a specific test file
+$ pytest tests/test_utils_sha.py         # run a specific test file
 $ pytest tests -k tag                    # run tests matching a name
 ```
 
 #### Test suites
 
-Each test belongs to exactly one suite. CI runs each suite in its own job, on Ubuntu and Windows, with Python 3.10 and 3.14. Suites are declared with markers and enforced in `tests/conftest.py`:
+Each test belongs to exactly one suite. CI runs each suite in its own job, on Ubuntu and Windows, with Python 3.10 and 3.15. Suites are declared with markers and enforced in `tests/conftest.py`:
 
 - `api` (default) — everything that doesn't transfer files: repo, discussion, collection and settings APIs, CLI output, utils, etc. Tests without a suite marker get it automatically, so there is nothing to add.
 - `@pytest.mark.transfer` — the test covers upload or download logic, which **behaves differently without** `hf_xet`: LFS upload, HTTP download, file streaming, `upload_folder` without the Xet pipeline, etc. CI runs it twice: once with `hf_xet` installed and once without. Use it for tests that target the transfer logic itself, not for tests that merely upload or download a file as part of their setup.

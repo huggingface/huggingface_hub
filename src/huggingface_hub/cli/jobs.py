@@ -28,6 +28,8 @@ from queue import Empty, Queue
 from typing import Annotated, Any, TypeVar
 from urllib.parse import urlsplit
 
+import httpx2
+
 from huggingface_hub import HfApi, JobHardware, JobInfo, JobNetwork, JobStage, Volume, constants
 from huggingface_hub._jobs_api import (
     DEFAULT_UV_IMAGE,
@@ -62,7 +64,7 @@ from ._cli_utils import (
     typer_factory,
 )
 from ._framework import Argument, Option
-from ._output import _dataclass_to_dict, out
+from ._output import OutputFormat, _dataclass_to_dict, out
 from ._uv_script_header import TABLE_NAME, UvScriptHeader, load_uv_script
 
 
@@ -485,6 +487,14 @@ TimeoutOpt = Annotated[
     ),
 ]
 
+SchedulingTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--scheduling-timeout",
+        help="Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.",
+    ),
+]
+
 AttemptsOpt = Annotated[
     int | None,
     Option("--attempts", min=1, help="Maximum attempts, including the first run. Defaults to 1."),
@@ -662,12 +672,47 @@ JobVolumesOpt = Annotated[
 jobs_cli = typer_factory(help="Run and manage Jobs on the Hub.")
 
 
+def _wait_while_scheduling(api: HfApi, job: JobInfo) -> JobInfo:
+    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long.
+
+    Returns the last known state of the Job.
+    """
+    status = out.status()
+    start = time.monotonic()
+    try:
+        while job.status.stage == JobStage.SCHEDULING:
+            for _ in range(2):  # refresh the timer every second, poll the Job every 2s
+                status.update(
+                    f"{job.status.message or 'Scheduling'} ({format_duration(int(time.monotonic() - start))})"
+                )
+                time.sleep(1)
+            job = api.inspect_job(job_id=job.id, namespace=job.owner.name)
+    except httpx2.HTTPError:
+        pass  # best effort: if a poll fails, start streaming the logs right away
+    finally:
+        status.update("")
+    return job
+
+
 def _stream_logs_and_check_status(api: HfApi, job: JobInfo) -> None:
     """Stream Job logs until the Job ends, then fail the command if the Job did not complete successfully."""
-    for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=True):
-        out.text(log)
-    # The log stream can end while the Job is still scheduling or shutting down: settle the final state.
-    final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
+    try:
+        final = _wait_while_scheduling(api, job)
+        # A Job may already be over (it ran between two polls, or hit its scheduling timeout): only replay its
+        # logs then, as following the logs of a Job that never started would not end.
+        follow = final.status.stage not in TERMINAL_JOB_STAGES
+        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=follow):
+            out.text(log)
+        if follow:
+            # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
+            final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
+    except KeyboardInterrupt:
+        job_ref = f"{job.owner.name}/{job.id}"
+        out.hint(
+            f"Job {job_ref} was not canceled. Use `hf jobs logs -f {job_ref}` to follow it again,"
+            f" or `hf jobs cancel {job_ref}` to cancel it."
+        )
+        raise
     if final.status.stage != JobStage.COMPLETED:
         message = f": {final.status.message}" if final.status.message else ""
         raise CLIError(f"Job {final.id} finished with stage '{final.status.stage}'{message}")
@@ -719,6 +764,7 @@ def jobs_run(
     secrets_file: SecretsFileOpt = None,
     flavor: FlavorOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     detach: DetachOpt = False,
     dry_run: DryRunOpt = False,
@@ -766,6 +812,7 @@ def jobs_run(
             "command": shlex.join(command),
             "flavor": flavor or JobHardware.CPU_BASIC.value,
             "timeout": timeout,
+            "scheduling_timeout": scheduling_timeout,
             "attempts": attempts,
             "env": env_map,
             "secrets": secrets_map,
@@ -792,6 +839,7 @@ def jobs_run(
         volumes=volumes,
         flavor=flavor,
         timeout=timeout,
+        scheduling_timeout=scheduling_timeout,
         attempts=attempts,
         expose=expose,
         expose_public=expose_public,
@@ -856,9 +904,13 @@ def jobs_logs(
     logs = api.fetch_job_logs(job_id=job_id, namespace=namespace, follow=follow, tail=tail)
     for log in logs:
         out.text(log)
+    job_ref = f"{namespace}/{job_id}" if namespace else job_id
     if follow:
-        job_ref = f"{namespace}/{job_id}" if namespace else job_id
         out.hint(f"Stream ended. Run `hf jobs inspect {job_ref}` to check the final status (e.g. COMPLETED or ERROR).")
+    else:
+        out.hint(
+            f"If the job is still running, use `hf jobs logs -f {job_ref}` to stream new logs until it completes."
+        )
 
 
 def _clear_line(n: int) -> None:
@@ -868,41 +920,68 @@ def _clear_line(n: int) -> None:
         print(LINE_UP, end=LINE_CLEAR)
 
 
+def _format_job_stats_rows(job_id: str, metrics: dict[str, Any], table_headers: list[str]) -> list[list[str | int]]:
+    row: list[str | int] = [
+        job_id,
+        f"{metrics['cpu_usage_pct']}%",
+        round(metrics["cpu_millicores"] / 1000.0, 1),
+        f"{round(100 * metrics['memory_used_bytes'] / metrics['memory_total_bytes'], 2)}%",
+        f"{_format_size(metrics['memory_used_bytes'])}B / {_format_size(metrics['memory_total_bytes'])}B",
+        f"{_format_size(metrics['rx_bps'])}bps / {_format_size(metrics['tx_bps'])}bps",
+    ]
+    if metrics["gpus"] and isinstance(metrics["gpus"], dict):
+        rows: list[list[str | int]] = [row] + [[""] * len(row) for _ in range(len(metrics["gpus"]) - 1)]
+        for row, gpu_id in zip(rows, sorted(metrics["gpus"])):
+            gpu = metrics["gpus"][gpu_id]
+            row += [
+                f"{gpu['utilization']}%",
+                f"{round(100 * gpu['memory_used_bytes'] / gpu['memory_total_bytes'], 2)}%",
+                f"{_format_size(gpu['memory_used_bytes'])}B / {_format_size(gpu['memory_total_bytes'])}B",
+            ]
+        return rows
+    row += ["N/A"] * (len(table_headers) - len(row))
+    return [row]
+
+
 def _get_jobs_stats_rows(
     job_id: str, metrics_stream: Iterable[dict[str, Any]], table_headers: list[str]
 ) -> Iterable[tuple[bool, str, list[list[str | int]]]]:
     for metrics in metrics_stream:
-        row = [
-            job_id,
-            f"{metrics['cpu_usage_pct']}%",
-            round(metrics["cpu_millicores"] / 1000.0, 1),
-            f"{round(100 * metrics['memory_used_bytes'] / metrics['memory_total_bytes'], 2)}%",
-            f"{_format_size(metrics['memory_used_bytes'])}B / {_format_size(metrics['memory_total_bytes'])}B",
-            f"{_format_size(metrics['rx_bps'])}bps / {_format_size(metrics['tx_bps'])}bps",
-        ]
-        if metrics["gpus"] and isinstance(metrics["gpus"], dict):
-            rows = [row] + [[""] * len(row) for _ in range(len(metrics["gpus"]) - 1)]
-            for row, gpu_id in zip(rows, sorted(metrics["gpus"])):
-                gpu = metrics["gpus"][gpu_id]
-                row += [
-                    f"{gpu['utilization']}%",
-                    f"{round(100 * gpu['memory_used_bytes'] / gpu['memory_total_bytes'], 2)}%",
-                    f"{_format_size(gpu['memory_used_bytes'])}B / {_format_size(gpu['memory_total_bytes'])}B",
-                ]
-        else:
-            row += ["N/A"] * (len(table_headers) - len(row))
-            rows = [row]
-        yield False, job_id, rows
+        yield False, job_id, _format_job_stats_rows(job_id, metrics, table_headers)
     yield True, job_id, []
 
 
-@jobs_cli.command("stats", examples=["hf jobs stats <job_id>"])
+@jobs_cli.command(
+    "stats",
+    examples=[
+        "hf jobs stats",
+        "hf jobs stats <job_id>",
+        "hf jobs stats -f <job_id>",
+    ],
+)
 def jobs_stats(
     job_ids: JobIdsArg = None,
+    follow: Annotated[
+        bool,
+        Option(
+            "-f",
+            "--follow",
+            help="Follow stats output (live view until the Jobs complete). Without this flag, a single snapshot is printed.",
+        ),
+    ] = False,
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Fetch the resource usage statistics and metrics of Jobs"""
+    """Fetch the resource usage statistics and metrics of Jobs.
+
+    By default, prints a snapshot of the current stats and exits (non-blocking).
+    Use --follow/-f to display live stats until the Jobs complete.
+    """
+    if follow and out.mode != OutputFormat.human:
+        raise CLIError(
+            f"`--follow` displays a live terminal view and is not supported with '{out.mode.value}' output."
+            " Run without `--follow` to get a snapshot."
+        )
     if job_ids is not None:
         parsed_ids = []
         for job_id in job_ids:
@@ -913,13 +992,10 @@ def jobs_stats(
     if namespace is None:
         namespace = api.whoami()["name"]
     if job_ids is None:
-        job_ids = [
-            job.id
-            for job in api.list_jobs(namespace=namespace)
-            if (job.status.stage if job.status else "UNKNOWN") in ("RUNNING", "UPDATING")
-        ]
+        job_ids = [job.id for job in api.list_jobs(namespace=namespace, status=JobStage.RUNNING)]
     if len(job_ids) == 0:
-        out.text("No running jobs found")
+        out.table([])
+        out.hint("No running jobs. Use `hf jobs ps -a` to list finished (and failed) jobs.")
         return
     table_headers = [
         "JOB ID",
@@ -932,6 +1008,27 @@ def jobs_stats(
         "GPU MEM %",
         "GPU MEM USAGE",
     ]
+    if not follow:
+
+        def fetch_latest_metrics(job_id: str) -> dict[str, Any] | None:
+            return next(iter(api.fetch_job_metrics(job_id=job_id, namespace=namespace)), None)
+
+        with multiprocessing.pool.ThreadPool(len(job_ids)) as pool:
+            latest_metrics = pool.map(fetch_latest_metrics, job_ids)
+        items = []
+        for job_id, metrics in zip(job_ids, latest_metrics):
+            if metrics is None:
+                out.warning(f"No stats available for Job {job_id}. Is it running?")
+            else:
+                items.append({"job_id": job_id, **metrics})
+        if out.mode == OutputFormat.human and items:
+            rows = [row for item in items for row in _format_job_stats_rows(item["job_id"], item, table_headers)]
+            out.text(_tabulate(rows, headers=table_headers))
+            job_refs = " ".join(f"{namespace}/{item['job_id']}" for item in items)
+            out.hint(f"Use `hf jobs stats -f {job_refs}` to follow live stats.")
+        else:
+            out.table(items, id_key="job_id")
+        return
     with multiprocessing.pool.ThreadPool(len(job_ids)) as pool:
         rows_per_job_id: dict[str, list[list[str | int]]] = {}
         for job_id in job_ids:
@@ -947,7 +1044,7 @@ def jobs_stats(
         kwargs_list = [
             {
                 "job_id": job_id,
-                "metrics_stream": api.fetch_job_metrics(job_id=job_id, namespace=namespace),
+                "metrics_stream": api.fetch_job_metrics(job_id=job_id, namespace=namespace, follow=True),
                 "table_headers": table_headers,
             }
             for job_id in job_ids
@@ -963,6 +1060,8 @@ def jobs_stats(
                 total_rows = [row for job_id in rows_per_job_id for row in rows_per_job_id[job_id]]
                 print(_tabulate(total_rows, headers=table_headers))
                 last_update_time = now
+    job_refs = " ".join(f"{namespace}/{job_id}" for job_id in job_ids)
+    out.hint(f"Stream ended. Run `hf jobs inspect {job_refs}` to check the final status (e.g. COMPLETED or ERROR).")
 
 
 @jobs_cli.command(
@@ -1121,9 +1220,10 @@ def jobs_hardware() -> None:
                 "accelerator": accelerator_info,
                 "cost/min": cost_min,
                 "cost/hour": cost_hour,
+                "availability": hw.availability,
             }
         )
-    out.table(items)
+    out.table(items, keep_id=True)
     out.hint("Use `hf jobs run --flavor <name> ...` to request a specific hardware flavor.")
 
 
@@ -1390,6 +1490,7 @@ def jobs_uv_run(
     env_file: EnvFileOpt = None,
     secrets_file: SecretsFileOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     detach: DetachOpt = False,
     dry_run: DryRunOpt = False,
@@ -1441,6 +1542,7 @@ def jobs_uv_run(
                 "flavor": config.flavor or JobHardware.CPU_BASIC.value,
                 "python": config.python,
                 "timeout": config.timeout,
+                "scheduling_timeout": scheduling_timeout,
                 "attempts": attempts,
                 "env": config.env,
                 "secrets": config.secrets,
@@ -1471,6 +1573,7 @@ def jobs_uv_run(
             volumes=config.volumes,
             flavor=config.flavor,
             timeout=config.timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             expose=expose,
             expose_public=expose_public,
@@ -1524,6 +1627,7 @@ def scheduled_run(
     secrets_file: SecretsFileOpt = None,
     flavor: FlavorOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     dry_run: DryRunOpt = False,
     expose: ExposeOpt = None,
@@ -1568,6 +1672,7 @@ def scheduled_run(
             "command": shlex.join(command),
             "flavor": flavor or JobHardware.CPU_BASIC.value,
             "timeout": timeout,
+            "scheduling_timeout": scheduling_timeout,
             "attempts": attempts,
             "env": env_map,
             "secrets": secrets_map,
@@ -1594,6 +1699,7 @@ def scheduled_run(
         volumes=volumes,
         flavor=flavor,
         timeout=timeout,
+        scheduling_timeout=scheduling_timeout,
         attempts=attempts,
         expose=expose,
         expose_public=expose_public,
@@ -1915,6 +2021,7 @@ def scheduled_uv_run(
     env_file: EnvFileOpt = None,
     secrets_file: SecretsFileOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     dry_run: DryRunOpt = False,
     expose: ExposeOpt = None,
@@ -1971,6 +2078,7 @@ def scheduled_uv_run(
                 "flavor": config.flavor or JobHardware.CPU_BASIC.value,
                 "python": config.python,
                 "timeout": config.timeout,
+                "scheduling_timeout": scheduling_timeout,
                 "attempts": attempts,
                 "env": config.env,
                 "secrets": config.secrets,
@@ -2001,6 +2109,7 @@ def scheduled_uv_run(
             volumes=config.volumes,
             flavor=config.flavor,
             timeout=config.timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             expose=expose,
             expose_public=expose_public,

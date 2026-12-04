@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+import httpx2
 import pytest
 
 from huggingface_hub import HfApi, JobStage
@@ -8,7 +9,16 @@ from huggingface_hub._jobs_api import (
     JobNetwork,
     _default_job_name_from_image,
     _default_job_name_from_script,
+    _parse_timeout_seconds,
 )
+from huggingface_hub.errors import HfHubHTTPError
+
+
+def _http_error(status_code: int) -> HfHubHTTPError:
+    response = httpx2.Response(
+        status_code, request=httpx2.Request("GET", "https://huggingface.co/api/jobs/user/job-id")
+    )
+    return HfHubHTTPError(f"HTTP {status_code}", response=response)
 
 
 def _job_info(stage: str, job_id: str = "job-id") -> JobInfo:
@@ -80,6 +90,33 @@ class TestWaitForJob:
             job = self.api.wait_for_job(job_id="job-id", namespace="user", stages=[JobStage.RUNNING])
         assert job.status.stage == "ERROR"
 
+    def test_retries_transient_errors(self) -> None:
+        with (
+            patch.object(
+                self.api,
+                "inspect_job",
+                side_effect=[httpx2.ReadError("reset"), _http_error(503), _job_info("COMPLETED")],
+            ) as mock_inspect,
+            patch("huggingface_hub.hf_api.time.sleep"),
+        ):
+            job = self.api.wait_for_job(job_id="job-id", namespace="user")
+        assert job.status.stage == "COMPLETED"
+        assert mock_inspect.call_count == 3
+
+    def test_no_poll_past_deadline(self) -> None:
+        with (
+            patch.object(self.api, "inspect_job", side_effect=[_job_info("RUNNING"), _job_info("COMPLETED")]) as mock,
+            patch("huggingface_hub.hf_api.time.sleep"),
+        ):
+            with pytest.raises(TimeoutError):
+                self.api.wait_for_job(job_id="job-id", namespace="user", timeout=1, poll_interval=5)
+        assert mock.call_count == 1
+
+    def test_raises_immediately_on_client_errors(self) -> None:
+        with patch.object(self.api, "inspect_job", side_effect=[_http_error(404), _job_info("COMPLETED")]):
+            with pytest.raises(HfHubHTTPError):
+                self.api.wait_for_job(job_id="job-id", namespace="user")
+
 
 @pytest.mark.parametrize(
     "image, expected",
@@ -91,6 +128,9 @@ class TestWaitForJob:
         # Registry host and namespace are dropped, last component + tag is kept.
         ("pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel", "pytorch-2-6-0-cuda12-4-cudnn9-devel"),
         ("ghcr.io/astral-sh/uv:python3.12-bookworm", "uv-python3-12-bookworm"),
+        # The digest of a digest-pinned image is dropped (it would push the name past the Hub's limit).
+        ("docker.io/org/env-data-agent-train@sha256:" + "7b3f" * 16, "env-data-agent-train"),
+        ("org/env:v1@sha256:" + "7b3f" * 16, "env-v1"),
         # Space references keep the `namespace/repo` id (sanitized), for every supported prefix.
         ("hf.co/spaces/lhoestq/duckdb", "lhoestq-duckdb"),
         ("https://huggingface.co/spaces/lhoestq/duckdb", "lhoestq-duckdb"),
@@ -121,6 +161,18 @@ def test_default_job_name_from_script(script: str, expected: str) -> None:
     assert _default_job_name_from_script(script, []).startswith(expected + "-")
 
 
+def test_default_job_name_fits_hub_limit() -> None:
+    # The Hub rejects a `name` label over 100 characters, so long bases are truncated before the hash.
+    long_image = _default_job_name_from_image("org/image:" + "x" * 200, [])
+    long_script = _default_job_name_from_script("y" * 200 + ".py", [])
+    assert len(long_image) == len(long_script) == 100
+    assert long_image.startswith("image-xxx")
+    # Images differing only by digest share the base but not the hash.
+    a = _default_job_name_from_image("org/env@sha256:" + "a" * 64, [])
+    b = _default_job_name_from_image("org/env@sha256:" + "b" * 64, [])
+    assert a.startswith("env-") and b.startswith("env-") and a != b
+
+
 def test_default_job_name_hash_groups_and_splits_by_command() -> None:
     # Same image but different commands must yield different names (splits distinct runs)...
     truc = _default_job_name_from_image("python:3.12", ["foo", "--truc"])
@@ -149,3 +201,25 @@ def test_job_info_parses_network(network, expected) -> None:
         network=network,
     )
     assert job.network == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (600, 600),
+        (600.7, 600),
+        ("600", 600),
+        ("45s", 45),
+        ("10m", 600),
+        ("1.5h", 5400),
+        ("1d", 86400),
+    ],
+)
+def test_parse_timeout_seconds(value: int | float | str, expected: int) -> None:
+    assert _parse_timeout_seconds(value, name="timeout") == expected
+
+
+@pytest.mark.parametrize("value", ["1h30m", "10min", "abc", "m", ""])
+def test_parse_timeout_seconds_invalid(value: str) -> None:
+    with pytest.raises(ValueError, match=rf"Could not parse scheduling_timeout '{value}'"):
+        _parse_timeout_seconds(value, name="scheduling_timeout")

@@ -200,7 +200,7 @@ Let's reuse our example above:
 Finally, you can also remove an item using [`delete_collection_item`].
 
 ```py
->>> from huggingface_hub import get_collection, update_collection_item
+>>> from huggingface_hub import delete_collection_item, get_collection
 
 # Fetch collection
 >>> collection_slug = "osanseviero/os-week-highlights-sept-18-24-650bfed7f795a59f491afb80"

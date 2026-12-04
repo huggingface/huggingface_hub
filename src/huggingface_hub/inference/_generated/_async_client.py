@@ -124,7 +124,8 @@ class AsyncInferenceClient:
             Note: for better compatibility with OpenAI's client, `model` has been aliased as `base_url`. Those 2
             arguments are mutually exclusive. If a URL is passed as `model` or `base_url` for chat completion, the `(/v1)/chat/completions` suffix path will be appended to the URL.
         provider (`str`, *optional*):
-            Name of the provider to use for inference. Can be `"baseten"`, `"cerebras"`, `"cohere"`, `"deepinfra"`, `"fal-ai"`, `"featherless-ai"`, `"fireworks-ai"`, `"groq"`, `"hf-inference"`, `"novita"`, `"nscale"`, `"openai"`, `"ovhcloud"`, `"publicai"`, `"replicate"`, `"scaleway"`, `"together"`, `"wavespeed"` or `"zai-org"`.
+            Name of the provider to use for inference. Can be `"deepinfra"`, `"fal-ai"`, `"hf-inference"`, `"openai"`, `"replicate"` or `"wavespeed"`.
+            For chat completion, any provider serving the model can be passed (e.g. `"deepinfra"`): the request goes through the Hugging Face router with the model pinned as `"model:provider"`.
             Defaults to "auto": automatic routing, which defaults to "fastest" provider; you can
             switch to "cheapest" or "preferred" provider order at https://hf.co/settings/inference-providers.
             If model is a URL or `base_url` is passed, then `provider` is not used.
@@ -279,7 +280,7 @@ class AsyncInferenceClient:
                     )
                 )
                 hf_raise_for_status(response)
-                return _async_yield_from(client, response)
+                return _async_yield_from(self, response)
             else:
                 response = await client.post(
                     request_parameters.url,
@@ -291,8 +292,8 @@ class AsyncInferenceClient:
                 )
                 hf_raise_for_status(response)
                 return response.content
-        except asyncio.TimeoutError as error:
-            # Convert any `TimeoutError` to a `InferenceTimeoutError`
+        except httpx2.TimeoutException as error:
+            # Convert any httpx timeout to a `InferenceTimeoutError`
             raise InferenceTimeoutError(f"Inference call timed out: {request_parameters.url}") from error  # type: ignore
         except HfHubHTTPError as error:
             if error.response.status_code == 422 and request_parameters.task != "unknown":
@@ -468,7 +469,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response, request_params=request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, response, request_params=request_parameters)
         return AutomaticSpeechRecognitionOutput.parse_obj_as_instance(response)
 
     @overload
@@ -728,29 +729,15 @@ class AsyncInferenceClient:
             print(chunk.choices[0].delta.content)
         ```
 
-        Example using a third-party provider directly with extra (provider-specific) parameters. Usage will be billed on your Together AI account.
+        Example pinning a specific provider. Usage will be billed on your Hugging Face account.
         ```py
         >>> from huggingface_hub import InferenceClient
         >>> client = InferenceClient(
-        ...     provider="together",  # Use Together AI provider
-        ...     api_key="<together_api_key>",  # Pass your Together API key directly
-        ... )
-        >>> client.chat_completion(
-        ...     model="meta-llama/Meta-Llama-3-8B-Instruct",
-        ...     messages=[{"role": "user", "content": "What is the capital of France?"}],
-        ...     extra_body={"safety_model": "Meta-Llama/Llama-Guard-7b"},
-        ... )
-        ```
-
-        Example using a third-party provider through Hugging Face Routing. Usage will be billed on your Hugging Face account.
-        ```py
-        >>> from huggingface_hub import InferenceClient
-        >>> client = InferenceClient(
-        ...     provider="novita",  # Use Novita provider
+        ...     provider="deepinfra",
         ...     api_key="hf_...",  # Pass your HF token
         ... )
         >>> client.chat_completion(
-        ...     model="meta-llama/Meta-Llama-3-8B-Instruct",
+        ...     model="moonshotai/Kimi-K3.1-Pro",
         ...     messages=[{"role": "user", "content": "What is the capital of France?"}],
         ... )
         ```
@@ -1127,7 +1114,7 @@ class AsyncInferenceClient:
         )
         response = await self._inner_post(request_parameters)
         np = _import_numpy()
-        return np.array(provider_helper.get_response(response), dtype="float32")
+        return np.array(await asyncio.to_thread(provider_helper.get_response, response), dtype="float32")
 
     async def fill_mask(
         self,
@@ -1300,7 +1287,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response, request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, response, request_parameters)
         output = ImageSegmentationOutputElement.parse_obj_as_list(response)
         for item in output:
             item.mask = _b64_to_image(item.mask)  # type: ignore
@@ -1380,7 +1367,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response, request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, response, request_parameters)
         return _bytes_to_image(response)
 
     async def image_to_video(
@@ -1460,7 +1447,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response, request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, response, request_parameters)
         return response
 
     async def image_to_text(self, image: ContentT, *, model: str | None = None) -> ImageToTextOutput:
@@ -2456,7 +2443,7 @@ class AsyncInferenceClient:
         # Data can be a single element (dict) or an iterable of dicts where we select the first element of.
         if isinstance(data, list):
             data = data[0]
-        response = provider_helper.get_response(data, request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, data, request_parameters)
         return TextGenerationOutput.parse_obj_as_instance(response) if details else response["generated_text"]
 
     async def text_to_image(
@@ -2597,7 +2584,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response, request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, response, request_parameters)
         return _bytes_to_image(response)
 
     async def text_to_video(
@@ -2694,7 +2681,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response, request_parameters)
+        response = await asyncio.to_thread(provider_helper.get_response, response, request_parameters)
         return response
 
     async def text_to_speech(
@@ -2903,7 +2890,7 @@ class AsyncInferenceClient:
             api_key=self.token,
         )
         response = await self._inner_post(request_parameters)
-        response = provider_helper.get_response(response)
+        response = await asyncio.to_thread(provider_helper.get_response, response)
         return response
 
     async def token_classification(
@@ -3376,7 +3363,7 @@ class AsyncInferenceClient:
         ```py
         # Must be run in an async context
         >>> from huggingface_hub import AsyncInferenceClient
-        >>> client = AsyncInferenceClient("https://jzgu0buei5.us-east-1.aws.endpoints.huggingface.cloud")
+        >>> client = AsyncInferenceClient("https://jzgu0buei5.endpoints.huggingface.cloud")
         >>> await client.health_check()
         True
         ```

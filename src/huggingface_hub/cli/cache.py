@@ -31,6 +31,7 @@ from ..utils import (
     CachedRepoInfo,
     CachedRevisionInfo,
     CacheNotFound,
+    DeleteCacheStrategy,
     HFCacheInfo,
     HfUri,
     _format_size,
@@ -41,7 +42,7 @@ from ..utils import (
 from ..utils._parsing import parse_duration, parse_size
 from ._cli_utils import RepoIdArg, RepoTypeOpt, RevisionOpt, TokenOpt, get_hf_api, typer_factory
 from ._framework import Argument, Option
-from ._output import out
+from ._output import _ascii_safe, out
 
 
 cache_cli = typer_factory(help="Manage local cache directory.")
@@ -545,15 +546,17 @@ def ls(
         unique_repos = {repo for repo, _ in entries}
         repo_count = len(unique_repos)
         if revisions:
-            revision_count = sum(1 for _, rev in entries if rev is not None)
-            total_size = sum(rev.size_on_disk for _, rev in entries if rev is not None)
+            selected_revisions = [rev for _, rev in entries if rev is not None]
         else:
-            revision_count = sum(len(repo.revisions) for repo in unique_repos)
-            if filters or limit is not None:
-                total_size = sum(repo.size_on_disk for repo in unique_repos)
-            else:
-                # Per-repo sizes double-count blobs shared across repos: report the physical total.
-                total_size = hf_cache_info.size_on_disk
+            selected_revisions = [rev for repo in unique_repos for rev in repo.revisions]
+        revision_count = len(selected_revisions)
+        if filters or limit is not None:
+            # Revisions may reference the same blob, including cache-wide shared blobs.
+            blobs = {file.blob_path.resolve(): file.size_on_disk for rev in selected_revisions for file in rev.files}
+            total_size = sum(blobs.values())
+        else:
+            # Per-repo sizes double-count blobs shared across repos: report the physical total.
+            total_size = hf_cache_info.size_on_disk
         out.text(
             ANSI.bold(
                 f"\nFound {repo_count} repo(s) for a total of {revision_count} revision(s)"
@@ -577,6 +580,28 @@ def ls(
             f"{_format_size(hf_cache_info.incomplete_size_on_disk)}. "
             "Remove them with 'hf cache prune'."
         )
+
+    if hf_cache_info.cache_dir is not None and (
+        unreferenced_blobs := _shared_blobs.unreferenced_shared_blobs(hf_cache_info.cache_dir)
+    ):
+        out.hint(
+            f"Found {len(unreferenced_blobs)} unreferenced shared blob(s) totalling "
+            f"{_format_size(sum(unreferenced_blobs.values()))}. Remove them with 'hf cache prune'."
+        )
+
+
+def _execute_delete_strategy(strategy: DeleteCacheStrategy) -> None:
+    """Execute a deletion strategy and raise CLIError if any target paths remain."""
+    try:
+        strategy.execute()
+    except OSError as exc:
+        raise CLIError(f"Failed to delete cached files: {exc}") from exc
+
+    targets = strategy.files | strategy.repos | strategy.snapshots | strategy.refs | strategy.blobs
+    remaining = sorted(path for path in targets if path.exists())
+    if remaining:
+        details = "\n".join(f"  - {path}" for path in remaining)
+        raise CLIError(f"Failed to delete some cached files (check permissions):\n{details}")
 
 
 @cache_cli.command(
@@ -643,7 +668,7 @@ def rm(
             )
             return
         out.confirm("Proceed with deletion?", yes=yes)
-        strategy.execute()
+        _execute_delete_strategy(strategy)
         out.result(
             f"Deleted {len(resolution.files)} file(s); freed {strategy.expected_freed_size_str}.",
             files_deleted=len(resolution.files),
@@ -682,7 +707,7 @@ def rm(
 
     out.confirm("Proceed with deletion?", yes=yes)
 
-    strategy.execute()
+    _execute_delete_strategy(strategy)
     counts = summarize_deletions(resolution.selected)
     out.result(
         f"Deleted {counts.repo_count} repo(s) and {counts.total_revision_count} revision(s);"
@@ -764,17 +789,18 @@ def prune(
 
     out.confirm("Proceed?", yes=yes)
 
-    strategy.execute()
+    # Independent cleanups first: an undeletable revision must not block them.
     for incomplete_file in incomplete_files:
         try:
             incomplete_file.file_path.unlink()
         except FileNotFoundError:
-            pass  # already removed (e.g. by a full-repo deletion above)
+            pass  # already removed
         except OSError as exc:
             out.warning(f"Could not delete incomplete file {incomplete_file.file_path}: {exc}")
     if hf_cache_info.cache_dir is not None:
         for store_path in unreferenced_blobs:
             _shared_blobs.sweep_shared_blob(store_path, cache_dir=hf_cache_info.cache_dir)
+    _execute_delete_strategy(strategy)
     out.result(
         f"Deleted {summary}; freed {_format_size(total_freed)}.",
         revisions_deleted=counts.total_revision_count,
@@ -848,19 +874,20 @@ def verify(
     )
 
     exit_code = 0
+    failed = _ascii_safe("❌", "[FAIL]")  # stdout may not be able to encode "❌" (e.g. redirected on Windows)
 
     if result.mismatches:
         details = "\n".join(
             f"  - {m['path']}: expected {m['expected']} ({m['algorithm']}), got {m['actual']}"
             for m in result.mismatches
         )
-        out.text(f"❌ Checksum verification failed for the following file(s):\n{details}")
+        out.text(f"{failed} Checksum verification failed for the following file(s):\n{details}")
         exit_code = 1
 
     if result.missing_paths:
         if fail_on_missing_files:
             details = "\n".join(f"  - {p}" for p in result.missing_paths)
-            out.text(f"❌ Missing files (present remotely, absent locally):\n{details}")
+            out.text(f"{failed} Missing files (present remotely, absent locally):\n{details}")
             exit_code = 1
         else:
             out.warning(
@@ -871,7 +898,7 @@ def verify(
     if result.extra_paths:
         if fail_on_extra_files:
             details = "\n".join(f"  - {p}" for p in result.extra_paths)
-            out.text(f"❌ Extra files (present locally, absent remotely):\n{details}")
+            out.text(f"{failed} Extra files (present locally, absent remotely):\n{details}")
             exit_code = 1
         else:
             out.warning(
