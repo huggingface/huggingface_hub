@@ -32,7 +32,7 @@ from ._skills import DEFAULT_SKILL_ID
 
 
 _SKILL_DESCRIPTION = (
-    "Hugging Face Hub CLI (`hf`) for downloading, uploading, and managing"
+    "Requires a terminal. Hugging Face Hub CLI (`hf`) for downloading, uploading, and managing"
     " models, datasets, spaces, buckets, repos, papers, jobs, and more on the Hugging Face Hub."
     " Use when: handling authentication;"
     " managing local cache;"
@@ -49,7 +49,7 @@ _SKILL_DESCRIPTION = (
     " or deploying and managing HF Inference Endpoints."
     " Make sure to use this skill whenever the user mentions"
     " 'hf', 'huggingface', 'Hugging Face', 'huggingface-cli', or 'hugging face cli',"
-    " or wants to do anything related to the Hugging Face ecosystem and to AI and ML in general."
+    " or wants to do anything related to the Hugging Face ecosystem."
     " Also use for cloud storage needs like training checkpoints, data pipelines, or agent traces."
     " Use even if the user doesn't explicitly ask for a CLI command."
     " Replaces the deprecated `huggingface-cli`."
@@ -59,6 +59,7 @@ _SKILL_YAML_PREFIX = f"""\
 ---
 name: hf-cli
 description: "{_SKILL_DESCRIPTION}"
+compatibility: Requires a terminal where the `hf` CLI can be installed and run.
 ---
 
 Install: `curl -LsSf https://hf.co/cli/install.sh | bash -s`.
@@ -101,11 +102,7 @@ Some command examples:
 
 ## Uploading agent session traces
 
-The Hub natively renders raw `.jsonl` / `.json` session traces in its trace viewer (no conversion needed) when uploaded to a dataset.
-
-Examples:
-- `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`: upload a single session trace to a dataset
-- `hf upload myuser/agent-sessions <sessions-dir> . --type dataset --private`: upload a folder of session traces to a dataset
+The Hub renders raw `.jsonl` / `.json` session traces in its trace viewer, no conversion needed. Upload one with `hf upload myuser/agent-sessions <session.jsonl> --type dataset --private`, or `hf sync` a sessions folder to a bucket to keep sharing as you work.
 
 Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
 
@@ -114,28 +111,30 @@ How to pick between a dataset and a bucket? Choose a Storage Bucket for quick on
 ## Tips
 
 - Use `hf <command> --help` for full options, descriptions, usage, and real-world examples
-- Authenticate with `HF_TOKEN` env var (recommended) or with `--token`
+- Authenticate with `hf auth login` or the `HF_TOKEN` env var
 - Update the CLI with `hf update` (uses the correct command for the detected install method)
+- Print this skill with `hf --skills`
 """
 
 # Flags worth explaining in the common-options glossary. Self-explanatory flags
 # (--namespace, --yes, --private, …) are omitted even if they appear frequently.
-_COMMON_FLAG_ALLOWLIST = {"--token", "--quiet", "--type", "--format", "--revision"}
-# Keep token out of inline command signatures to encourage env based auth.
-_INLINE_FLAG_EXCLUDE = {"--token"}
+_COMMON_FLAG_ALLOWLIST = {"--quiet", "--type", "--format", "--revision"}
+# Keep token out of inline command signatures to encourage env based auth, and formatting flags (documented once).
+_INLINE_FLAG_EXCLUDE = {"--token", "--format", "--json", "--quiet"}
 
 _COMMON_FLAG_HELP_OVERRIDES: dict[str, str] = {
     "--format": (
         "Output format: `auto` (default), `human`, `agent`, `json` or `quiet`; `--json` and `-q` are shortcuts. "
         "Accepted by every command except `hf sandbox exec`, `hf sandbox spawn` and `hf extensions exec`."
     ),
-    "--token": "Use a User Access Token. Prefer setting `HF_TOKEN` env var instead of passing `--token`.",
+    "--type": "Repository type. Accepted values depend on the command: see the choices in its signature.",
 }
 
 # Consumed globally by `_consume_format_flags_for_leaf`, so documented once in the common-options glossary.
 _GLOBAL_COMMON_FLAGS: dict[str, tuple[str, str]] = {
     "--format": ("--format", "Output format."),
     "--quiet": ("-q / --quiet", "Quiet output (one ID per line)."),
+    "--no-truncate": ("--no-truncate", "Do not truncate values in human tables."),
 }
 
 skills_cli = typer_factory(help="Manage skills for AI assistants.")
@@ -153,12 +152,14 @@ def _type_hint(param) -> str:
 
 
 def _format_params(cmd: Command) -> str:
-    """Format required params: positional as UPPER_CASE, options as ``--name TYPE``."""
+    """Format positional params as UPPER_CASE (``[UPPER_CASE]`` if optional) and required options as ``--name TYPE``."""
     parts = []
     for p in cmd.params:
-        if not p.required or p.human_readable_name == "--help":
+        if p.human_readable_name == "--help" or (p.name and p.name.startswith("_")):
             continue
-        if p.name and p.name.startswith("_"):
+        if not p.required:
+            if p.param_type_name == "argument":
+                parts.append(f"[{p.human_readable_name}]")
             continue
         long_name = next((o for o in getattr(p, "opts", []) if o.startswith("--")), None)
         if long_name is not None:
@@ -169,9 +170,17 @@ def _format_params(cmd: Command) -> str:
     return " ".join(parts)
 
 
-def _collect_leaf_commands(group: Group, ctx: Context, path_parts: list[str]) -> list[tuple[list[str], Command]]:
-    """Recursively walk a Click Group, returning (full_path_parts, cmd) for every leaf command."""
-    leaves: list[tuple[list[str], Command]] = []
+def _alias_map(group: Group) -> dict[str, list[str]]:
+    """Map each command name of a group to its aliases (e.g. ``{"list": ["ls"]}``)."""
+    return getattr(group, "_alias_map", dict)()
+
+
+def _collect_leaf_commands(
+    group: Group, ctx: Context, path_parts: list[str]
+) -> list[tuple[list[str], Command, list[str]]]:
+    """Recursively walk a Click Group, returning (full_path_parts, cmd, aliases) for every leaf command."""
+    leaves: list[tuple[list[str], Command, list[str]]] = []
+    aliases = _alias_map(group)
     sub_ctx = Context(group, parent=ctx, info_name=path_parts[-1])
     for name in group.list_commands(sub_ctx):
         cmd = group.get_command(sub_ctx, name)
@@ -184,7 +193,7 @@ def _collect_leaf_commands(group: Group, ctx: Context, path_parts: list[str]) ->
         if isinstance(cmd, Group):
             leaves.extend(_collect_leaf_commands(cmd, sub_ctx, child_path))
         else:
-            leaves.append((child_path, cmd))
+            leaves.append((child_path, cmd, aliases.get(name, [])))
     return leaves
 
 
@@ -231,12 +240,12 @@ def _get_flag_names(cmd: Command, *, exclude: set[str] | None = None) -> list[st
 
 
 def _compute_common_flags(
-    leaf_commands: list[tuple[list[str], Command]],
+    leaf_commands: list[tuple[list[str], Command, list[str]]],
 ) -> dict[str, tuple[str, str]]:
     """Collect display info for flags in the allowlist."""
     flag_info: dict[str, tuple[str, str]] = {}
 
-    for _path, cmd in leaf_commands:
+    for _path, cmd, _aliases in leaf_commands:
         for p, long_name, short_name in _iter_optional_params(cmd):
             if long_name not in _COMMON_FLAG_ALLOWLIST:
                 continue
@@ -248,16 +257,18 @@ def _compute_common_flags(
 
     # Inject the global formatting flags as common flags whenever any leaf
     # command accepts them (the vast majority do).
-    if any(_accepts_global_format_flags(cmd) for _path, cmd in leaf_commands):
+    if any(_accepts_global_format_flags(cmd) for _path, cmd, _aliases in leaf_commands):
         for long_name, entry in _GLOBAL_COMMON_FLAGS.items():
             flag_info.setdefault(long_name, entry)
 
     return flag_info
 
 
-def _render_leaf(path_parts: list[str], cmd: Command) -> str:
+def _render_leaf(path_parts: list[str], cmd: Command, aliases: list[str]) -> str:
     """Render a single leaf command as a markdown list entry."""
     help_text = (cmd.help or "").split("\n")[0].strip()
+    if aliases:
+        help_text = f"{help_text} [alias: {', '.join(aliases)}]"
     params = _format_params(cmd)
     parts = ["hf", *path_parts] + ([params] if params else [])
     entry = f"- `{' '.join(parts)}` — {help_text}"
@@ -275,7 +286,8 @@ def build_skill_md() -> str:
     click_app = app  # the app is already a click.Group
     ctx = Context(click_app, info_name="hf")
 
-    top_level: list[tuple[list[str], Command]] = []
+    top_level_aliases = _alias_map(click_app)
+    top_level: list[tuple[list[str], Command, list[str]]] = []
     groups: list[tuple[str, Group]] = []
     for name in sorted(click_app.list_commands(ctx)):  # type: ignore[attr-defined]
         cmd = click_app.get_command(ctx, name)  # type: ignore[attr-defined]
@@ -287,10 +299,10 @@ def build_skill_md() -> str:
         if isinstance(cmd, Group):
             groups.append((name, cmd))
         else:
-            top_level.append(([name], cmd))
+            top_level.append(([name], cmd, top_level_aliases.get(name, [])))
 
-    group_leaves: list[tuple[str, list[tuple[list[str], Command]]]] = []
-    all_leaf_commands: list[tuple[list[str], Command]] = list(top_level)
+    group_leaves: list[tuple[str, list[tuple[list[str], Command, list[str]]]]] = []
+    all_leaf_commands: list[tuple[list[str], Command, list[str]]] = list(top_level)
     for name, group in groups:
         leaves = _collect_leaf_commands(group, ctx, [name])
         group_leaves.append((name, leaves))
@@ -301,23 +313,27 @@ def build_skill_md() -> str:
     # wrap in list to widen list[LiteralString] -> list[str] for `ty`
     lines: list[str] = list(_SKILL_YAML_PREFIX.splitlines())
     lines.append("")
-    lines.append(f"Generated with `huggingface_hub v{__version__}`. Run `hf skills add --force` to regenerate.")
+    lines.append(
+        f"Generated with `huggingface_hub v{__version__}`. Run `hf skills update hf-cli -g` to regenerate (drop `-g` for a project-level install)."
+    )
     lines.append("")
     lines.append("## Commands")
     lines.append("")
 
-    for path_parts, cmd in top_level:
-        lines.append(_render_leaf(path_parts, cmd))
+    for path_parts, cmd, aliases in top_level:
+        lines.append(_render_leaf(path_parts, cmd, aliases))
 
     groups_dict = dict(groups)
     for name, leaves in group_leaves:
         group_cmd = groups_dict[name]
         help_text = (group_cmd.help or "").split("\n")[0].strip()
+        if group_aliases := top_level_aliases.get(name):
+            help_text = f"{help_text} [alias: {', '.join(group_aliases)}]"
         lines.append("")
         lines.append(f"### `hf {name}` — {help_text}")
         lines.append("")
-        for path_parts, cmd in leaves:
-            lines.append(_render_leaf(path_parts, cmd))
+        for path_parts, cmd, aliases in leaves:
+            lines.append(_render_leaf(path_parts, cmd, aliases))
 
     if common_flags:
         lines.append("")
