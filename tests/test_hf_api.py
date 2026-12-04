@@ -28,6 +28,7 @@ from typing import Optional, Union, get_args
 from unittest.mock import Mock, patch
 from urllib.parse import urlparse
 
+import httpx2
 import pytest
 
 from huggingface_hub import HfApi, SpaceHardware, SpaceStage, constants
@@ -47,6 +48,7 @@ from huggingface_hub.errors import (
     EntryNotFoundError,
     GatedRepoError,
     HfHubHTTPError,
+    LocalTokenNotFoundError,
     RepositoryNotFoundError,
     RevisionNotFoundError,
 )
@@ -5041,6 +5043,88 @@ class TestHfApiVerifyChecksums:
 
         res = api.verify_repo_checksums(repo_id=repo_id, revision=commit, cache_dir=storage.parent)
         assert res.revision == commit and res.checked_count == 1 and not res.mismatches
+
+
+class TestBillingRouting:
+    """`namespace` can be a user or an org: the org route is tried first, with a strict fallback to the user route."""
+
+    CREDITS = {"balanceUsd": 2, "billingMode": "prepaid", "balances": []}
+    ORG_URL = f"{ENDPOINT_STAGING}/api/organizations/{{}}/billing/credits"
+    USER_URL = f"{ENDPOINT_STAGING}/api/settings/billing/credits"
+
+    @staticmethod
+    def _response(status_code: int, json: dict) -> httpx2.Response:
+        return httpx2.Response(status_code, json=json, request=httpx2.Request("GET", "https://hub/api"))
+
+    @pytest.fixture
+    def api(self, mocker):
+        api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
+        api.whoami = Mock(return_value={"name": "me"})
+        self.request = mocker.patch("huggingface_hub.hf_api.get_session").return_value.request
+        return api
+
+    def _urls(self) -> list[str]:
+        return [c.args[1] for c in self.request.call_args_list]
+
+    def test_namespace_omitted_uses_current_user(self, api):
+        self.request.return_value = self._response(200, self.CREDITS)
+        assert api.get_credits().balance_usd == 2
+        assert self._urls() == [self.USER_URL]
+        api.whoami.assert_not_called()
+
+    def test_org(self, api):
+        self.request.return_value = self._response(200, self.CREDITS)
+        assert api.get_credits(namespace="my-org").balance_usd == 2
+        assert self._urls() == [self.ORG_URL.format("my-org")]
+        api.whoami.assert_not_called()
+
+    def test_not_an_org_and_own_namespace_uses_user_route(self, api):
+        self.request.side_effect = [self._response(404, {"error": "Not found"}), self._response(200, self.CREDITS)]
+        assert api.get_credits(namespace="me").balance_usd == 2
+        assert self._urls() == [self.ORG_URL.format("me"), self.USER_URL]
+
+    def test_not_an_org_and_other_namespace_raises_org_error(self, api):
+        org_response = self._response(404, {"error": "Not found"})
+        self.request.return_value = org_response
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="someone-else")
+        assert exc_info.value.response is org_response
+        assert self._urls() == [self.ORG_URL.format("someone-else")]
+
+    @pytest.mark.parametrize(
+        "whoami_error",
+        [
+            HfHubHTTPError(
+                "Invalid user token.", response=httpx2.Response(401, request=httpx2.Request("GET", "https://hub/api"))
+            ),
+            LocalTokenNotFoundError("No token found."),
+        ],
+    )
+    def test_not_an_org_and_whoami_fails_raises_org_error(self, api, whoami_error):
+        org_response = self._response(404, {"error": "Not found"})
+        self.request.return_value = org_response
+        api.whoami.side_effect = whoami_error
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="me")
+        assert exc_info.value.response is org_response
+        assert self._urls() == [self.ORG_URL.format("me")]
+
+    @pytest.mark.parametrize("status_code", [400, 401, 403, 500])
+    def test_other_org_error_is_raised(self, api, status_code):
+        org_response = self._response(status_code, {"error": "Authorization error."})
+        self.request.return_value = org_response
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="me")
+        assert exc_info.value.response is org_response
+        api.whoami.assert_not_called()
+
+    def test_user_route_error_after_fallback_is_raised(self, api):
+        user_response = self._response(403, {"error": "Missing billing permission"})
+        self.request.side_effect = [self._response(404, {"error": "Not found"}), user_response]
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="me")
+        assert exc_info.value.response is user_response
+        assert self._urls() == [self.ORG_URL.format("me"), self.USER_URL]
 
 
 def _to_snake_case(name: str) -> str:
