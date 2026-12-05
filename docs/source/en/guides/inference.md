@@ -28,15 +28,14 @@ Let's get started with a text-to-image task:
 
 # Example with an external provider (e.g. replicate)
 >>> replicate_client = InferenceClient(
-    provider="replicate",
-    api_key="my_replicate_api_key",
-)
+...     provider="replicate",
+...     api_key="my_replicate_api_key",
+... )
 >>> replicate_image = replicate_client.text_to_image(
-    "A flying car crossing a futuristic cityscape.",
-    model="black-forest-labs/FLUX.1-schnell",
-)
+...     "A flying car crossing a futuristic cityscape.",
+...     model="black-forest-labs/FLUX.1-schnell",
+... )
 >>> replicate_image.save("flying_car.png")
-
 ```
 
 In the example above, we initialized an [`InferenceClient`] with a third-party provider, [Replicate](https://replicate.com/). When using a provider, you must specify the model you want to use. The model id must be the id of the model on the Hugging Face Hub, not the id of the model from the third-party provider.
@@ -47,15 +46,15 @@ Let's now see an example using the [`~InferenceClient.chat_completion`] API. Thi
 ```python
 >>> from huggingface_hub import InferenceClient
 >>> messages = [
-    {
-        "role": "user",
-        "content": "What is the capital of France?",
-    }
-]
+...     {
+...         "role": "user",
+...         "content": "What is the capital of France?",
+...     }
+... ]
 >>> client = InferenceClient(
-    model="deepseek-ai/DeepSeek-V4.1-Flash",
-    api_key="hf_****",  # Your Hugging Face token
-)
+...     model="deepseek-ai/DeepSeek-V4.1-Flash",
+...     api_key="hf_****",  # Your Hugging Face token
+... )
 >>> client.chat_completion(messages, max_tokens=100)
 ChatCompletionOutput(
     choices=[
@@ -74,7 +73,7 @@ ChatCompletionOutput(
 )
 ```
 
-In the example above, we specified which model we want to use (`"deepseek-ai/DeepSeek-V4.1-Flash"`). Inference is powered by [OpenRouter](https://openrouter.ai): each request goes to a provider serving the model, and switches to another one automatically if it's down or rate limited. We then gave a list of messages to complete (here, a single question) and passed an additional parameter to the API (`max_token=100`). The output is a `ChatCompletionOutput` object that follows the OpenAI specification. The generated content can be accessed with `output.choices[0].message.content`. For more details, check out the [`~InferenceClient.chat_completion`] documentation.
+In the example above, we specified which model we want to use (`"deepseek-ai/DeepSeek-V4.1-Flash"`). Inference is powered by [OpenRouter](https://openrouter.ai): each request goes to a provider serving the model, and switches to another one automatically if it's down or rate limited. We then gave a list of messages to complete (here, a single question) and passed an additional parameter to the API (`max_tokens=100`). The output is a `ChatCompletionOutput` object that follows the OpenAI specification. The generated content can be accessed with `output.choices[0].message.content`. For more details, check out the [`~InferenceClient.chat_completion`] documentation.
 
 
 > [!WARNING]
@@ -99,10 +98,10 @@ What if you want to use a specific model? You can specify it either as a paramet
 >>> from huggingface_hub import InferenceClient
 # Initialize client for a specific model
 >>> client = InferenceClient(provider="fal-ai", model="black-forest-labs/FLUX.1-schnell")
->>> client.text_to_image(...)
+>>> client.text_to_image("An astronaut riding a horse on the moon.")
 # Or use a generic client but pass your model as an argument
 >>> client = InferenceClient(provider="fal-ai")
->>> client.text_to_image(..., model="black-forest-labs/FLUX.1-schnell")
+>>> client.text_to_image("An astronaut riding a horse on the moon.", model="black-forest-labs/FLUX.1-schnell")
 ```
 
 > [!TIP]
@@ -122,10 +121,10 @@ code as before, changing only the `model` parameter:
 
 ```python
 >>> from huggingface_hub import InferenceClient
->>> client = InferenceClient(model="https://uu149rez6gw9ehej.eu-west-1.aws.endpoints.huggingface.cloud/deepfloyd-if")
+>>> client = InferenceClient(model="https://uu149rez6gw9ehej.endpoints.huggingface.cloud/deepfloyd-if")
 # or
 >>> client = InferenceClient()
->>> client.text_to_image(..., model="https://uu149rez6gw9ehej.eu-west-1.aws.endpoints.huggingface.cloud/deepfloyd-if")
+>>> client.text_to_image(..., model="https://uu149rez6gw9ehej.endpoints.huggingface.cloud/deepfloyd-if")
 ```
 
 Note that you cannot specify both a URL and a provider - they are mutually exclusive. URLs are used to connect directly to deployed endpoints.
@@ -160,26 +159,26 @@ You can authenticate using a [User Access Token](https://huggingface.co/docs/hub
 
 ```python
 >>> client = InferenceClient(
-    provider="replicate",
-    api_key="hf_****"  # Your HF token
-)
+...     provider="replicate",
+...     api_key="hf_****"  # Your HF token
+... )
 ```
 
 If you *don't* pass an `api_key`, the client will attempt to find and use a token stored locally on your machine. This typically happens if you've previously logged in. See the [Authentication Guide](https://huggingface.co/docs/huggingface_hub/quick-start#authentication) for details on login.
 
 ```python
 >>> client = InferenceClient(
-    provider="replicate",
-    token="hf_****"  # Your HF token
-)
+...     provider="replicate",
+...     token="hf_****"  # Your HF token
+... )
 ```
 
 **Direct access to provider**: Use your own API key to interact directly with the provider's service:
 ```python
 >>> client = InferenceClient(
-    provider="replicate",
-    api_key="r8_****"  # Your Replicate API key
-)
+...     provider="replicate",
+...     api_key="r8_****"  # Your Replicate API key
+... )
 ```
 
 For more details, refer to the [Inference Providers pricing documentation](https://huggingface.co/docs/inference-providers/pricing#routed-requests-vs-direct-calls).
@@ -299,7 +298,6 @@ response = client.chat.completions.create(
 )
 
 print(response.choices[0].message.tool_calls[0].function.arguments)
-
 ```
 
 > [!TIP]

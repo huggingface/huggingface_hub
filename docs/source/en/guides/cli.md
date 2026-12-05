@@ -170,11 +170,7 @@ In many cases, you must be logged in to a Hugging Face account to interact with 
 >>> hf auth login
 ```
 
-If you are already logged in, this command will skip the prompt and display a message. To force re-login (e.g. to switch tokens), use `--force`:
-
-```bash
->>> hf auth login --force
-```
+If you are already logged in, the command logs you in again: the new token is saved alongside the existing ones and becomes the active one. Use `hf auth switch` to switch back.
 
 By default, the command logs you in with your browser: it prints a URL and a short code. Open the URL, enter the code, approve the request, and the CLI retrieves and saves an access token on your machine. The token expires after a while but is refreshed automatically as long as you keep using it.
 
@@ -1529,12 +1525,12 @@ Datasets and Spaces:
 
 ```bash
 >>> hf repos settings Wauplin/my-cool-model --gated auto
->>> hf repos settings Wauplin/my-cool-model --private true
->>> hf repos settings Wauplin/my-cool-model --private false
+>>> hf repos settings Wauplin/my-cool-model --private
+>>> hf repos settings Wauplin/my-cool-model --public
 ```
 
 - `--gated`: one of `auto`, `manual`, `false`
-- `--private true|false`: set repository privacy
+- `--private` / `--public`: set repository privacy
 
 ### Delete files from a repo
 
@@ -2623,7 +2619,7 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 # Deploy an endpoint from the Hugging Face Hub
 >>> hf endpoints deploy my-endpoint --repo gpt2 --framework pytorch \
-      --accelerator cpu --vendor aws --region us-east-1 \
+      --accelerator cpu --region eu \
       --instance-size x2 --instance-type intel-icl
 
 # List catalog entries
@@ -2644,23 +2640,23 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 #### Find hardware to deploy on
 
-`hf endpoints deploy` needs five hardware flags (`--vendor`, `--region`, `--accelerator`, `--instance-type` and `--instance-size`). `hf endpoints hardware` lists the valid combinations, with the price per replica per hour in USD and the accelerator quota of your namespace:
+`hf endpoints deploy` needs three hardware flags (`--accelerator`, `--instance-type` and `--instance-size`), and optionally `--region` (`us` or `eu`) to choose where it runs: the platform picks a cloud provider and cloud region there that offers the instance. `hf endpoints hardware` lists the valid combinations, with the regions each one is available in, the price per replica per hour in USD and the accelerator quota of your namespace:
 
 ```bash
->>> hf endpoints hardware --vendor aws --region eu-west-1
-VENDOR REGION    ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB GPU_MEMORY_GB PRICE_PER_HOUR QUOTA STATUS
------- --------- ----------- ------------- ------------- --------- ------------- -------------- ----- ---------
-aws    eu-west-1 cpu         intel-spr     x1                  2.0                        0.033 0/60  available
-aws    eu-west-1 cpu         intel-spr     x2                  4.0                        0.067 0/60  available
-aws    eu-west-1 cpu         intel-spr     x4                  8.0                        0.134 0/60  available
-aws    eu-west-1 cpu         intel-spr     x8                 16.0                        0.268 0/60  available
-aws    eu-west-1 cpu         intel-spr     x16                32.0                        0.536 0/60  available
-aws    eu-west-1 gpu         nvidia-a10g   x1                 30.0            24            1.0 0/16  available
-aws    eu-west-1 gpu         nvidia-t4     x1                 15.0            16            0.5 1/30  available
-Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --vendor aws --region eu-west-1 --accelerator cpu --instance-type intel-spr --instance-size x1
+>>> hf endpoints hardware --region eu
+ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB PRICE_PER_HOUR QUOTA AVAILABILITY
+----------- ------------- ------------- --------- -------------- ----- ------------
+cpu         intel-spr     x1                  2.0          0.033 0/60  us, eu
+cpu         intel-spr     x2                  4.0          0.067 0/60  us, eu
+cpu         intel-spr     x4                  8.0          0.134 0/60  us, eu
+cpu         intel-spr     x8                 16.0          0.268 0/60  us, eu
+cpu         intel-spr     x16                32.0          0.536 0/60  us, eu
+gpu         nvidia-a10g   x1                   24            1.0 0/16  us, eu (low)
+gpu         nvidia-t4     x1                   16            0.5 1/30  us, eu
+Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --accelerator cpu --instance-type intel-spr --instance-size x1 --region eu
 ```
 
-The filter flags are the deploy flags (`--vendor`, `--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: a usable status, and enough accelerator quota left in your namespace for one replica. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (vCPUs, architecture, number of accelerators) to each entry.
+The filter flags are the deploy flags (`--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: available in a region (the one given by `--region`, if any), not deprecated, and enough accelerator quota left in your namespace for one replica. `MEMORY_GB` is the RAM of a CPU instance and the accelerator memory of a GPU or Neuron one. `(low)` marks a region with low availability. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (architecture, number of accelerators, and vCPUs on CPU instances) and the status per region to each entry.
 
 > [!TIP]
 > Quota is per namespace, and it decides which rows are listed at all. If you are deploying into an organization, pass the same `--namespace` you will pass to `deploy` — otherwise you are looking at your personal quota, which can both hide hardware the organization can deploy on and show hardware it cannot.
@@ -2673,7 +2669,7 @@ To deploy your own Docker image instead of a Hugging Face managed one, pass `--f
 >>> hf endpoints deploy nex-n2-pro \
       --repo nex-agi/Nex-N2-Pro \
       --framework custom \
-      --accelerator gpu --vendor aws --region us-east-1 \
+      --accelerator gpu \
       --instance-type nvidia-h200 --instance-size x8 \
       --custom-image nexagi/sglang:v0.5.12 \
       --health-route /health --port 30000 \
@@ -2697,7 +2693,7 @@ To deploy your own Docker image instead of a Hugging Face managed one, pass `--f
 >>> hf endpoints deploy gpt-oss-120b-vllm \
       --repo openai/gpt-oss-120b \
       --framework custom \
-      --accelerator gpu --vendor aws --region us-east-1 \
+      --accelerator gpu \
       --instance-type nvidia-h200 --instance-size x8 \
       --engine vllm --custom-image vllm/vllm-openai:v0.23.0 \
       --tensor-parallel-size 8
