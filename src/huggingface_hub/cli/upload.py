@@ -134,12 +134,11 @@ def upload(
         uri = parse_hf_uri(repo_id)
         if uri.is_bucket:
             raise CLIError("Buckets are not supported by `hf upload`. Use `hf sync` instead.")
-        raw_repo_id = repo_id
-        repo_id, repo_type_str, revision = uri.id, uri.type, uri.revision
         # `parse_hf_uri` strips trailing slashes, so restore it when the URI targets a folder (e.g. `weights/`).
         uri_path = uri.path_in_repo
-        if uri_path and raw_repo_id.endswith("/"):
+        if uri_path and repo_id.endswith("/"):
             uri_path += "/"
+        repo_id, repo_type_str, revision = uri.id, uri.type, uri.revision
         if uri_path:
             if path_in_repo is not None:
                 raise CLIError(
