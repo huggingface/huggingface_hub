@@ -126,7 +126,12 @@ from .utils import (
     validate_hf_hub_args,
 )
 from .utils._auth import _get_token_from_environment, _get_token_from_file, _get_token_from_google_colab
-from .utils._http import _httpx2_follow_hub_redirects_with_backoff, flag_as_download_call
+from .utils._http import (
+    _DEFAULT_RETRY_ON_EXCEPTIONS,
+    _DEFAULT_RETRY_ON_STATUS_CODES,
+    _httpx2_follow_hub_redirects_with_backoff,
+    flag_as_download_call,
+)
 from .utils._runtime import is_xet_available
 from .utils._typing import CallableT
 from .utils.endpoint_helpers import _is_emission_within_threshold
@@ -301,6 +306,13 @@ SPECIAL_REFS_REVISION_REGEX = re.compile(
 )
 
 logger = logging.get_logger(__name__)
+
+
+def _is_transient_error(err: Exception) -> bool:
+    """Whether an error is worth retrying when polling: network errors and 408/429/5xx responses."""
+    if isinstance(err, HfHubHTTPError):
+        return err.response.status_code in _DEFAULT_RETRY_ON_STATUS_CODES
+    return isinstance(err, _DEFAULT_RETRY_ON_EXCEPTIONS)
 
 
 def _resolve_repo_visibility(
@@ -1605,6 +1617,80 @@ class RepoStorageInfo:
         self.visibility = kwargs["visibility"]
         self.storage = kwargs["storage"]
         self.storage_percent = kwargs.get("storagePercent") or 0
+
+
+@dataclass
+class CreditBalance:
+    """
+    Contains information about one credit balance of a user or an organization.
+
+    Part of [`CreditsInfo`].
+
+    Attributes:
+        type (`str`):
+            Type of credits: `"included"` (e.g. monthly credits of a PRO subscription), `"purchased"` or `"granted"`.
+        balance_usd (`float`):
+            Remaining credits, in USD.
+        name (`str`, *optional*):
+            Name of the balance, if any.
+        expires_at (`datetime`, *optional*):
+            Expiration date of the credits, if any.
+    """
+
+    type: Literal["included", "purchased", "granted"]
+    balance_usd: float
+    name: str | None = None
+    expires_at: datetime | None = None
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.type = kwargs["type"]
+        self.balance_usd = kwargs["balanceUsd"]
+        self.name = kwargs.get("name")
+        self.expires_at = parse_datetime(expires_at) if (expires_at := kwargs.get("expiresAt")) else None
+
+
+@dataclass
+class CreditsInfo:
+    """
+    Contains information about the credits of a user or an organization.
+
+    Returned by [`HfApi.get_credits`].
+
+    Attributes:
+        balance_usd (`float`):
+            Total remaining credits, in USD.
+        billing_mode (`str`):
+            Billing mode of the account: `"prepaid"` or `"postpaid"`.
+        balances (`list[CreditBalance]`):
+            Detail of the credit balances.
+    """
+
+    balance_usd: float
+    billing_mode: Literal["prepaid", "postpaid"]
+    balances: list[CreditBalance]
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.balance_usd = kwargs["balanceUsd"]
+        self.billing_mode = kwargs["billingMode"]
+        self.balances = [CreditBalance(**balance) for balance in kwargs.get("balances", [])]
+
+
+@dataclass
+class CreditsPurchaseLink:
+    """
+    Contains a link to purchase credits.
+
+    Returned by [`HfApi.create_credits_purchase_link`].
+
+    Attributes:
+        url (`str`):
+            URL to open in a browser to confirm the purchase. Nothing is charged until the purchase is confirmed.
+    """
+
+    url: str
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.url = kwargs["url"]
 
 
 @dataclass
@@ -9010,6 +9096,7 @@ class HfApi:
         is no longer intermediate (`BUILDING`, `RUNNING_BUILDING`, `APP_STARTING`,
         `RUNNING_APP_STARTING`). Returns the final [`SpaceRuntime`] in all cases — check
         `runtime.stage` to act on the outcome (e.g. `RUNNING` vs `BUILD_ERROR`).
+        Transient errors (network errors, 408/429/5xx responses) are retried at the next poll.
 
         Args:
             repo_id (`str`):
@@ -9046,14 +9133,23 @@ class HfApi:
             raise ValueError("`poll_interval` must be positive.")
 
         deadline = None if timeout is None else time.monotonic() + timeout
+        stage = None
         while True:
-            runtime = self.get_space_runtime(repo_id, token=token)
-            if runtime.stage not in INTERMEDIATE_SPACE_STAGES:
-                return runtime
+            try:
+                runtime = self.get_space_runtime(repo_id, token=token)
+                if runtime.stage not in INTERMEDIATE_SPACE_STAGES:
+                    return runtime
+                stage = runtime.stage
+            except Exception as err:
+                if not _is_transient_error(err):
+                    raise
+                logger.warning(f"Transient error while waiting for Space '{repo_id}', retrying: {err}")
             remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                raise TimeoutError(f"Space '{repo_id}' is still in stage '{runtime.stage}' after {timeout} seconds.")
-            time.sleep(poll_interval if remaining is None else min(poll_interval, remaining))
+            if remaining is not None and remaining <= poll_interval:
+                # Don't poll again past the deadline: wait for it, then time out
+                time.sleep(max(remaining, 0))
+                raise TimeoutError(f"Space '{repo_id}' is still in stage '{stage}' after {timeout} seconds.")
+            time.sleep(poll_interval)
 
     @validate_hf_hub_args
     def duplicate_repo(
@@ -10298,6 +10394,112 @@ class HfApi:
                 "Cannot determine default namespace. You must provide a 'namespace' as input or be logged in as a"
                 " user."
             )
+
+    #####################
+    # Billing Endpoints #
+    #####################
+
+    def _billing_request(
+        self, method: str, path: str, *, namespace: str | None, token: bool | str | None, **kwargs: Any
+    ) -> httpx2.Response:
+        """Call a billing route of the authenticated user (`/settings`) or of an organization (`/organizations`).
+
+        The server has no route that accepts both. When `namespace` is set, the organization route is tried first
+        (most common case). It answers a plain 404 for anything that is not an organization (a username or a missing
+        org). Only in that case, and only if `namespace` is the authenticated user, the request is retried on the
+        user route. Any other error, or a 404 for a namespace that cannot be confirmed as the user's own, is raised
+        as-is.
+        """
+        headers = self._build_hf_headers(token=token)
+        user_url = f"{self.endpoint}/api/settings/billing/{path}"
+        if namespace is None:
+            r = get_session().request(method, user_url, headers=headers, **kwargs)
+            hf_raise_for_status(r)
+            return r
+
+        r = get_session().request(
+            method, f"{self.endpoint}/api/organizations/{namespace}/billing/{path}", headers=headers, **kwargs
+        )
+        try:
+            hf_raise_for_status(r)
+            return r
+        except HfHubHTTPError as org_error:
+            if r.status_code != 404:
+                raise
+            try:
+                is_own_namespace = namespace == self.whoami(token=token, cache=True)["name"]
+            except Exception as whoami_error:
+                raise org_error from whoami_error
+            if not is_own_namespace:
+                raise
+
+        r = get_session().request(method, user_url, headers=headers, **kwargs)
+        hf_raise_for_status(r)
+        return r
+
+    def get_credits(self, *, namespace: str | None = None, token: bool | str | None = None) -> CreditsInfo:
+        """Get the credits balance of a user or an organization.
+
+        Credits are used across Hugging Face products (Jobs, Inference Providers, Spaces, ...).
+
+        Args:
+            namespace (`str`, *optional*):
+                The user or organization to get the credits of. Defaults to the authenticated user.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                A fine-grained token must have the "Billing > Read billing usage and payment method status"
+                permission and an OAuth token must have the `read-billing` scope.
+
+        Returns:
+            [`CreditsInfo`]: The total balance, the billing mode and the detail of each credit balance.
+
+        Example:
+            ```py
+            >>> from huggingface_hub import get_credits
+            >>> credits = get_credits()
+            >>> credits.balance_usd
+            12.5
+            >>> credits = get_credits(namespace="my-org")
+            ```
+        """
+        r = self._billing_request("GET", "credits", namespace=namespace, token=token)
+        return CreditsInfo(**r.json())
+
+    def create_credits_purchase_link(
+        self, amount_usd: int, *, namespace: str | None = None, token: bool | str | None = None
+    ) -> CreditsPurchaseLink:
+        """Create a link to purchase prepaid credits for a user or an organization.
+
+        Nothing is charged: the purchase must be confirmed by opening the link in a browser. The same link is also
+        sent by email to the token owner. Useful for agents that need a human to add credits before continuing.
+
+        Args:
+            amount_usd (`int`):
+                The amount of credits to purchase, in USD. Allowed values are checked by the server.
+            namespace (`str`, *optional*):
+                The user or organization to purchase credits for. Defaults to the authenticated user.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                A fine-grained token or an OAuth token must have the billing write permission.
+
+        Returns:
+            [`CreditsPurchaseLink`]: The link to open to confirm the purchase.
+
+        Example:
+            ```py
+            >>> from huggingface_hub import create_credits_purchase_link
+            >>> link = create_credits_purchase_link(50)
+            >>> print(f"Open {link.url} to confirm the purchase.")
+            ```
+        """
+        r = self._billing_request(
+            "POST", "prepaid-credits/purchase-link", namespace=namespace, token=token, json={"amountUsd": amount_usd}
+        )
+        return CreditsPurchaseLink(**r.json())
 
     ########################
     # Collection Endpoints #
@@ -13080,6 +13282,7 @@ class HfApi:
 
         Terminal stages always stop the wait, even when not listed in `stages`. This avoids waiting forever for
         a stage the Job will never reach (e.g. waiting for `"RUNNING"` on a Job that fails during scheduling).
+        Transient errors (network errors, 408/429/5xx responses) are retried at the next poll.
 
         Args:
             job_id (`str` or `list[str]`):
@@ -13135,16 +13338,23 @@ class HfApi:
         deadline = None if timeout is None else time.monotonic() + timeout
 
         def _wait_single(single_job_id: str) -> JobInfo:
+            stage = None
             while True:
-                job = self.inspect_job(job_id=single_job_id, namespace=namespace, token=token)
-                if job.status.stage in target_stages:
-                    return job
+                try:
+                    job = self.inspect_job(job_id=single_job_id, namespace=namespace, token=token)
+                    if job.status.stage in target_stages:
+                        return job
+                    stage = job.status.stage
+                except Exception as err:
+                    if not _is_transient_error(err):
+                        raise
+                    logger.warning(f"Transient error while waiting for Job '{single_job_id}', retrying: {err}")
                 remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise TimeoutError(
-                        f"Job '{single_job_id}' is still in stage '{job.status.stage}' after {timeout} seconds."
-                    )
-                time.sleep(poll_interval if remaining is None else min(poll_interval, remaining))
+                if remaining is not None and remaining <= poll_interval:
+                    # Don't poll again past the deadline: wait for it, then time out
+                    time.sleep(max(remaining, 0))
+                    raise TimeoutError(f"Job '{single_job_id}' is still in stage '{stage}' after {timeout} seconds.")
+                time.sleep(poll_interval)
 
         if isinstance(job_id, str):
             return _wait_single(job_id)
@@ -16155,3 +16365,7 @@ batch_bucket_files = api.batch_bucket_files
 get_bucket_file_metadata = api.get_bucket_file_metadata
 download_bucket_files = api.download_bucket_files
 sync_bucket = api.sync_bucket
+
+# Billing API
+get_credits = api.get_credits
+create_credits_purchase_link = api.create_credits_purchase_link

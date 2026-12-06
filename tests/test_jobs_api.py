@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+import httpx2
 import pytest
 
 from huggingface_hub import HfApi, JobStage
@@ -10,6 +11,14 @@ from huggingface_hub._jobs_api import (
     _default_job_name_from_script,
     _parse_timeout_seconds,
 )
+from huggingface_hub.errors import HfHubHTTPError
+
+
+def _http_error(status_code: int) -> HfHubHTTPError:
+    response = httpx2.Response(
+        status_code, request=httpx2.Request("GET", "https://huggingface.co/api/jobs/user/job-id")
+    )
+    return HfHubHTTPError(f"HTTP {status_code}", response=response)
 
 
 def _job_info(stage: str, job_id: str = "job-id") -> JobInfo:
@@ -80,6 +89,33 @@ class TestWaitForJob:
         ):
             job = self.api.wait_for_job(job_id="job-id", namespace="user", stages=[JobStage.RUNNING])
         assert job.status.stage == "ERROR"
+
+    def test_retries_transient_errors(self) -> None:
+        with (
+            patch.object(
+                self.api,
+                "inspect_job",
+                side_effect=[httpx2.ReadError("reset"), _http_error(503), _job_info("COMPLETED")],
+            ) as mock_inspect,
+            patch("huggingface_hub.hf_api.time.sleep"),
+        ):
+            job = self.api.wait_for_job(job_id="job-id", namespace="user")
+        assert job.status.stage == "COMPLETED"
+        assert mock_inspect.call_count == 3
+
+    def test_no_poll_past_deadline(self) -> None:
+        with (
+            patch.object(self.api, "inspect_job", side_effect=[_job_info("RUNNING"), _job_info("COMPLETED")]) as mock,
+            patch("huggingface_hub.hf_api.time.sleep"),
+        ):
+            with pytest.raises(TimeoutError):
+                self.api.wait_for_job(job_id="job-id", namespace="user", timeout=1, poll_interval=5)
+        assert mock.call_count == 1
+
+    def test_raises_immediately_on_client_errors(self) -> None:
+        with patch.object(self.api, "inspect_job", side_effect=[_http_error(404), _job_info("COMPLETED")]):
+            with pytest.raises(HfHubHTTPError):
+                self.api.wait_for_job(job_id="job-id", namespace="user")
 
 
 @pytest.mark.parametrize(
