@@ -2087,11 +2087,23 @@ class TestAuthLoginCommand:
         assert "enter the code ABCD-EFGH" in result.stdout
         assert "Login successful: logged in as testuser" in result.stdout
 
-    def test_login_agent_already_logged_in(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.auth.get_token", return_value="hf_existing"):
+    def test_login_agent_already_logged_in(self, runner: CliRunner, tmp_path: Path) -> None:
+        """Like `gh auth login`, logging in again starts a new login instead of returning early."""
+        (tmp_path / "token").write_text("hf_existing")
+        (tmp_path / "stored_tokens").write_text("[my-token]\nhf_token = hf_existing\n")
+        with (
+            self._patched_device_flow(),
+            patch.multiple(
+                constants,
+                HF_TOKEN_PATH=str(tmp_path / "token"),
+                HF_STORED_TOKENS_PATH=str(tmp_path / "stored_tokens"),
+            ),
+        ):
             result = runner.invoke(app, ["auth", "login", "--format", "agent"])
         assert result.exit_code == 0
-        assert "Already logged in" in result.stdout
+        assert "You are already logged in with token `my-token`" in result.stderr
+        assert "hf auth logout --token-name my-token" in result.stderr
+        assert "Login successful: logged in as testuser" in result.stdout
 
     @pytest.mark.parametrize("fmt", ["json", "quiet"])
     def test_login_rejects_non_interactive_formats(self, runner: CliRunner, fmt: str) -> None:
@@ -2780,9 +2792,7 @@ class TestInferenceEndpointsCommands:
                     "--instance-type",
                     "standard",
                     "--region",
-                    "us-east-1",
-                    "--vendor",
-                    "aws",
+                    "eu",
                 ],
             )
         assert result.exit_code == 0
@@ -2794,8 +2804,8 @@ class TestInferenceEndpointsCommands:
             accelerator="cpu",
             instance_size="x4",
             instance_type="standard",
-            region="us-east-1",
-            vendor="aws",
+            region="eu",
+            vendor=None,
             namespace=None,
             token=None,
             task=None,
@@ -3021,6 +3031,7 @@ class TestInferenceEndpointsCommands:
             accelerator="gpu",
             instance_size="x4",
             instance_type=None,
+            region=None,
             min_replica=None,
             max_replica=None,
             scale_to_zero_timeout=None,
@@ -3267,37 +3278,41 @@ def test_build_custom_image_rejects(custom_image: str | None, extra: dict, match
 
 
 def _hardware(instance_type: str, **kwargs) -> InferenceEndpointHardware:
-    """Build a hardware entry, overriding only the fields a test cares about. The id is derived like the server does."""
+    """Build a hardware entry, overriding only the fields a test cares about. The id is derived like the client does."""
     fields = {
-        "vendor": "aws",
-        "region": "us-east-1",
         "accelerator": "gpu",
         "instance_type": instance_type,
         "instance_size": "x1",
         "architecture": instance_type.title(),
         "num_accelerators": 1,
-        "num_cpus": 7,
-        "memory_gb": 30.0,
+        "num_cpus": None,
+        "memory_gb": None,
         "gpu_memory_gb": 24,
         "price_per_hour": 0.8,
-        "status": "available",
+        "regions": {"us": "available"},
+        "deprecated": False,
+        "reserved": False,
         "max_accelerators": 16,
         "used_accelerators": 1,
         **kwargs,
     }
-    id = "-".join(fields[key] for key in ("vendor", "region", "instance_type", "instance_size"))
-    return InferenceEndpointHardware(id=id, **fields)
+    return InferenceEndpointHardware(id=f"{fields['instance_type']}-{fields['instance_size']}", **fields)
 
 
 class TestInferenceEndpointsHardwareCommand:
     """Tests for `hf endpoints hardware`."""
 
     HARDWARE = [
-        _hardware("nvidia-h200", region="us-west-2", price_per_hour=5.0, status="deprecated"),
+        _hardware("nvidia-h200", price_per_hour=5.0, deprecated=True),
         _hardware("nvidia-h100", price_per_hour=10.0, max_accelerators=0, used_accelerators=0),
-        _hardware("intel-spr", accelerator="cpu", price_per_hour=0.033, gpu_memory_gb=None, num_cpus=None),
+        _hardware("intel-spr", accelerator="cpu", price_per_hour=0.033, num_cpus=1, memory_gb=2.0, gpu_memory_gb=None),
         _hardware("nvidia-l4"),
-        _hardware("nvidia-a100", vendor="gcp", region="us-east4", price_per_hour=3.6),
+        _hardware(
+            "nvidia-a100",
+            price_per_hour=3.6,
+            gpu_memory_gb=80,
+            regions={"eu": "available", "us": "low_availability"},
+        ),
     ]
 
     @pytest.fixture
@@ -3312,28 +3327,29 @@ class TestInferenceEndpointsHardwareCommand:
         assert result.exit_code == 0
         api.list_inference_endpoints_hardware.assert_called_once_with(namespace=None, token=None)
         listed = json.loads(result.stdout)
-        assert [hw["id"] for hw in listed] == [
-            "aws-us-east-1-intel-spr-x1",
-            "aws-us-east-1-nvidia-l4-x1",
-            "gcp-us-east4-nvidia-a100-x1",
-        ]
+        assert [hw["id"] for hw in listed] == ["intel-spr-x1", "nvidia-a100-x1", "nvidia-l4-x1"]
         assert listed[0]["price_per_hour"] == 0.033  # a number, not "$0.033"
+        assert listed[1]["regions"] == {"eu": "available", "us": "low_availability"}
+        # JSON keeps the dataclass fields: host RAM on CPU rows only, accelerator memory on GPU rows.
+        assert (listed[0]["memory_gb"], "gpu_memory_gb" in listed[0]) == (2.0, False)
+        assert ("memory_gb" in listed[1], "num_cpus" in listed[1], listed[1]["gpu_memory_gb"]) == (False, False, 80)
 
     def test_all_includes_hardware_that_cannot_be_deployed_on(self, runner: CliRunner, api: Mock) -> None:
         result = runner.invoke(app, ["endpoints", "hardware", "--all", "--format", "json"])
         assert result.exit_code == 0
         listed = {hw["id"] for hw in json.loads(result.stdout)}
-        assert "aws-us-west-2-nvidia-h200-x1" in listed  # deprecated
-        assert "aws-us-east-1-nvidia-h100-x1" in listed  # out of quota
+        assert "nvidia-h200-x1" in listed  # deprecated
+        assert "nvidia-h100-x1" in listed  # out of quota
 
     @pytest.mark.parametrize(
         "overrides, is_listed",
         [
             ({}, True),
-            ({"status": "low_availability"}, True),  # scarce, but still deployable
-            ({"status": "reserved"}, True),  # capacity reserved for the namespace
-            ({"status": "not_available"}, False),
-            ({"status": "deprecated"}, False),
+            ({"regions": {"us": "low_availability"}}, True),  # scarce, but still deployable
+            ({"reserved": True}, True),  # listed only to namespaces with a quota for it
+            ({"regions": {"us": "not_available"}}, False),
+            ({"regions": {"us": "not_available", "eu": "available"}}, True),
+            ({"deprecated": True}, False),
             ({"num_accelerators": 8, "used_accelerators": 0, "max_accelerators": 8}, True),  # exactly enough quota
             ({"max_accelerators": 0, "used_accelerators": 0}, False),  # no quota at all
             ({"num_accelerators": 8, "used_accelerators": 4, "max_accelerators": 8}, False),  # 4 left, x8 needs 8
@@ -3345,15 +3361,15 @@ class TestInferenceEndpointsHardwareCommand:
         api.list_inference_endpoints_hardware.return_value = [_hardware("nvidia-l4", **overrides)]
         result = runner.invoke(app, ["endpoints", "hardware", "--format", "quiet"])
         assert result.exit_code == 0
-        assert result.stdout.split() == (["aws-us-east-1-nvidia-l4-x1"] if is_listed else [])
+        assert result.stdout.split() == (["nvidia-l4-x1"] if is_listed else [])
 
     @pytest.mark.parametrize(
         "flags, expected_ids",
         [
-            (["--vendor", "gcp"], ["gcp-us-east4-nvidia-a100-x1"]),
-            (["--vendor", "AWS", "--accelerator", "GPU"], ["aws-us-east-1-nvidia-l4-x1"]),
-            (["--region", "us-east-1", "--instance-type", "intel-spr"], ["aws-us-east-1-intel-spr-x1"]),
-            (["--vendor", "gcp", "--accelerator", "cpu"], []),
+            (["--region", "eu"], ["nvidia-a100-x1"]),
+            (["--region", "US", "--accelerator", "GPU"], ["nvidia-a100-x1", "nvidia-l4-x1"]),
+            (["--instance-type", "intel-spr"], ["intel-spr-x1"]),
+            (["--region", "eu", "--accelerator", "cpu"], []),
         ],
     )
     def test_filters(self, runner: CliRunner, api: Mock, flags: list[str], expected_ids: list[str]) -> None:
@@ -3361,24 +3377,35 @@ class TestInferenceEndpointsHardwareCommand:
         assert result.exit_code == 0
         assert result.stdout.split() == expected_ids
 
-    def test_human_output_reports_quota_and_a_deploy_command(self, runner: CliRunner, api: Mock) -> None:
-        result = runner.invoke(app, ["endpoints", "hardware", "--vendor", "gcp", "--format", "human"])
+    def test_region_filter_checks_availability_there(self, runner: CliRunner, api: Mock) -> None:
+        api.list_inference_endpoints_hardware.return_value = [
+            _hardware("nvidia-l4", regions={"us": "not_available", "eu": "available"})
+        ]
+        eu = runner.invoke(app, ["endpoints", "hardware", "--region", "eu", "--format", "quiet"])
+        us = runner.invoke(app, ["endpoints", "hardware", "--region", "us", "--format", "quiet"])
+        assert eu.stdout.split() == ["nvidia-l4-x1"]
+        assert us.stdout.split() == []
+
+    def test_human_output_reports_quota_availability_and_a_deploy_command(self, runner: CliRunner, api: Mock) -> None:
+        result = runner.invoke(app, ["endpoints", "hardware", "--region", "eu", "--format", "human"])
         assert result.exit_code == 0
-        # both, since 'gpu_memory_gb' is null on CPU hardware
-        assert {"MEMORY_GB", "GPU_MEMORY_GB"} <= set(result.stdout.splitlines()[0].split())
+        headers = result.stdout.splitlines()[0].split()
+        assert {"MEMORY_GB", "AVAILABILITY"} <= set(headers)
+        assert "GPU_MEMORY_GB" not in headers
+        row = result.stdout.splitlines()[2].split()
+        assert row[headers.index("MEMORY_GB")] == "80"  # accelerator memory on a GPU row
         assert "3.6" in result.stdout  # price, as a bare number
         assert "1/16" in result.stdout  # quota, as used/max
-        assert (
-            "--vendor gcp --region us-east4 --accelerator gpu --instance-type nvidia-a100 --instance-size x1"
-            in result.stderr
-        )
+        assert "eu, us (low)" in result.stdout
+        assert "--accelerator gpu --instance-type nvidia-a100 --instance-size x1 --region eu" in result.stderr
+        assert "--vendor" not in result.stderr
 
     def test_all_does_not_suggest_deploying_on_undeployable_hardware(self, runner: CliRunner, api: Mock) -> None:
         result = runner.invoke(
             app, ["endpoints", "hardware", "--all", "--instance-type", "nvidia-h200", "--format", "json"]
         )
         assert result.exit_code == 0
-        assert [hw["id"] for hw in json.loads(result.stdout)] == ["aws-us-west-2-nvidia-h200-x1"]  # listed, as asked
+        assert [hw["id"] for hw in json.loads(result.stdout)] == ["nvidia-h200-x1"]  # listed, as asked
         assert "hf endpoints deploy" not in result.stderr  # but not offered as an example
         assert "None of these can be deployed on right now" in result.stderr
 
@@ -3391,9 +3418,9 @@ class TestInferenceEndpointsHardwareCommand:
     @pytest.mark.parametrize(
         "flags, expected_hint",
         [
-            (["--vendor", "asw"], "No such hardware: --vendor 'asw' (valid: aws, gcp)."),
-            # 'gcp' and 'cpu' both exist, just never on the same hardware.
-            (["--vendor", "gcp", "--accelerator", "cpu"], "No hardware matches all of these filters at once."),
+            (["--region", "asia"], "No such hardware: --region 'asia' (valid: eu, us)."),
+            # 'eu' and 'cpu' both exist, just never on the same hardware.
+            (["--region", "eu", "--accelerator", "cpu"], "No hardware matches all of these filters at once."),
         ],
     )
     def test_hints_at_valid_values_when_no_hardware_matches_at_all(
@@ -4184,6 +4211,33 @@ class TestJobsCommand:
         assert len(rows) == num_gpus
         assert all(len(row) == len(headers) for row in rows)
         assert [row[headers.index("GPU UTIL %")] for row in rows] == [f"{10 * (i + 1)}%" for i in range(num_gpus)]
+
+
+class TestBillingCreditsPurchaseLinkWait:
+    def _run(self, runner: CliRunner, balances: list[float]) -> tuple[Result, Mock]:
+        with (
+            patch("huggingface_hub.cli.billing.get_hf_api") as api_cls,
+            patch("huggingface_hub.cli.billing.time.sleep"),
+        ):
+            api = api_cls.return_value
+            api.get_credits.side_effect = [Mock(balance_usd=b) for b in balances]
+            api.create_credits_purchase_link.return_value = Mock(url="https://huggingface.co/purchase")
+            result = runner.invoke(app, ["billing", "credits", "purchase-link", "50", "--wait"])
+        return result, api
+
+    def test_wait_returns_once_balance_increases(self, runner: CliRunner) -> None:
+        # Balance read before the link, then decreases (usage) before increasing (purchase).
+        result, api = self._run(runner, [10.0, 9.5, 59.5])
+        assert result.exit_code == 0
+        assert "https://huggingface.co/purchase" in result.output
+        assert "balance_usd: 59.5" in result.output
+        assert api.get_credits.call_count == 3
+
+    def test_wait_timeout(self, runner: CliRunner) -> None:
+        with patch("huggingface_hub.cli.billing._WAIT_TIMEOUT", 0):
+            result, _ = self._run(runner, [10.0])
+        assert result.exit_code == 1
+        assert isinstance(result.exception, CLIError)
 
 
 class TestJobsWaitCommand:
