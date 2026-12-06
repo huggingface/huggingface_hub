@@ -45,6 +45,10 @@ models = hf_api.list_models()
 
 [[autodoc]] huggingface_hub.BucketFileMetadata
 
+### BucketFolder
+
+[[autodoc]] huggingface_hub.BucketFolder
+
 ### BucketInfo
 
 [[autodoc]] huggingface_hub.BucketInfo
@@ -125,6 +129,10 @@ models = hf_api.list_models()
 
 [[autodoc]] huggingface_hub.hf_api.ModelInfo
 
+### Organization
+
+[[autodoc]] huggingface_hub.hf_api.Organization
+
 ### RepoSibling
 
 [[autodoc]] huggingface_hub.hf_api.RepoSibling
@@ -132,6 +140,14 @@ models = hf_api.list_models()
 ### RepoFile
 
 [[autodoc]] huggingface_hub.hf_api.RepoFile
+
+### RepoFolder
+
+[[autodoc]] huggingface_hub.hf_api.RepoFolder
+
+### RepoStorageInfo
+
+[[autodoc]] huggingface_hub.hf_api.RepoStorageInfo
 
 ### RepoUrl
 
