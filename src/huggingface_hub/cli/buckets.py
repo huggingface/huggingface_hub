@@ -55,6 +55,7 @@ buckets_cli = typer_factory(help="Commands to interact with buckets.")
         "hf buckets create user/my-bucket --private",
         "hf buckets create user/my-bucket --exist-ok",
         "hf buckets create user/my-bucket --region us",
+        'hf buckets create user/my-bucket --description "Training checkpoints"',
     ],
 )
 def create(
@@ -76,6 +77,13 @@ def create(
         Option(
             "--region",
             help="Cloud region in which to create the bucket. Can be one of 'us' or 'eu'. Requires Team plan or above.",
+        ),
+    ] = None,
+    description: Annotated[
+        str | None,
+        Option(
+            "--description",
+            help="Description of the bucket (max 500 characters).",
         ),
     ] = None,
     exist_ok: Annotated[
@@ -103,6 +111,7 @@ def create(
         bucket_id,
         private=private if private else None,
         region=region,
+        description=description,
         exist_ok=exist_ok,
     )
     out.result("Bucket created", uri=bucket_url.uri.to_uri(), url=bucket_url.url)
@@ -546,6 +555,8 @@ def move(
         "hf buckets settings user/my-bucket --private",
         "hf buckets settings user/my-bucket --public",
         "hf buckets settings hf://buckets/user/my-bucket --private",
+        'hf buckets settings user/my-bucket --description "Training checkpoints"',
+        'hf buckets settings user/my-bucket --description ""',
     ],
 )
 def settings(
@@ -569,11 +580,20 @@ def settings(
             help="Make the bucket public.",
         ),
     ] = False,
+    description: Annotated[
+        str | None,
+        Option(
+            "--description",
+            help='Description of the bucket (max 500 characters). Pass "" to remove it.',
+        ),
+    ] = None,
     token: TokenOpt = None,
 ) -> None:
-    """Update bucket settings (visibility)."""
-    if private == public:
-        raise click.BadParameter("Specify exactly one of --private or --public.")
+    """Update bucket settings (visibility, description)."""
+    if private and public:
+        raise click.BadParameter("Specify at most one of --private or --public.")
+    if not private and not public and description is None:
+        raise click.BadParameter("Specify at least one of --private, --public or --description.")
 
     if bucket_id.startswith(BUCKET_PREFIX):
         parsed = _parse_bucket_uri(bucket_id)
@@ -590,8 +610,9 @@ def settings(
         )
 
     api = get_hf_api(token=token)
-    api.update_bucket_settings(bucket_id, private=private)
-    out.result("Bucket settings updated", bucket_id=bucket_id, private=private)
+    visibility = True if private else False if public else None
+    api.update_bucket_settings(bucket_id, private=visibility, description=description)
+    out.result("Bucket settings updated", bucket_id=bucket_id, private=visibility, description=description)
     out.hint(f"Run `hf buckets info {bucket_id}` to view bucket details.")
 
 

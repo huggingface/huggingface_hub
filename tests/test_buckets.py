@@ -272,6 +272,18 @@ def test_update_bucket_settings(api: HfApi, bucket_write: str):
     assert api.bucket_info(bucket_write).private is False
 
 
+def test_update_bucket_description(api: HfApi, bucket_write: str):
+    assert api.bucket_info(bucket_write).description is None
+
+    api.update_bucket_settings(bucket_write, description="My bucket")
+    info = api.bucket_info(bucket_write)
+    assert info.description == "My bucket"
+    assert info.private is False  # visibility untouched
+
+    api.update_bucket_settings(bucket_write, description="")
+    assert api.bucket_info(bucket_write).description is None
+
+
 def test_list_bucket_tree_on_public_bucket(api: HfApi, bucket_read: str):
     tree = list(api.list_bucket_tree(bucket_read))
     assert len(tree) == 4

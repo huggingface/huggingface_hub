@@ -14611,6 +14611,7 @@ class HfApi:
         visibility: Literal["public", "private"] | None = None,
         resource_group_id: str | None = None,
         region: REPO_REGIONS | None = None,
+        description: str | None = None,
         exist_ok: bool = False,
         token: bool | str | None = None,
     ) -> BucketUrl:
@@ -14635,6 +14636,8 @@ class HfApi:
             region (`Literal["us", "eu"]`, *optional*):
                 Cloud region in which to create the bucket. Can be one of `"us"` or `"eu"`. If not specified, the bucket will be
                 created in the default region. Requires Team plan or above.
+            description (`str`, *optional*):
+                Free-text description of the bucket (max 500 characters).
             exist_ok (`bool`, *optional*, defaults to `False`):
                 If `True`, do not raise an error if the bucket already exists.
             token (`bool` or `str`, *optional*):
@@ -14664,6 +14667,9 @@ class HfApi:
 
             >>> create_bucket(bucket_id="my-bucket", region="us")
             BucketUrl(...)
+
+            >>> create_bucket(bucket_id="my-bucket", description="Training checkpoints")
+            BucketUrl(...)
             ```
         """
         from ._buckets import BucketUrl, _parse_bucket_uri
@@ -14677,6 +14683,8 @@ class HfApi:
             payload["resourceGroupId"] = resource_group_id
         if region is not None:
             payload["region"] = region
+        if description is not None:
+            payload["description"] = description
 
         if "/" not in bucket_id:
             namespace, name = "me", bucket_id  # "me" namespace refers to the current user
@@ -14913,18 +14921,20 @@ class HfApi:
         self,
         bucket_id: str,
         *,
-        private: bool,
+        private: bool | None = None,
+        description: str | None = None,
         token: bool | str | None = None,
     ) -> None:
         """Update the settings of a bucket on the Hub.
 
-        Currently, the only supported setting is the bucket's visibility.
-
         Args:
             bucket_id (`str`):
                 The ID of the bucket (e.g. `"username/my-bucket"`).
-            private (`bool`):
-                Whether to make the bucket private.
+            private (`bool`, *optional*):
+                Whether to make the bucket private. If `None` (default), the visibility is not changed.
+            description (`str`, *optional*):
+                Free-text description of the bucket (max 500 characters). Pass an empty string to remove it.
+                If `None` (default), the description is not changed.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -14934,22 +14944,34 @@ class HfApi:
         Raises:
             [`~errors.BucketNotFoundError`]: If the bucket cannot be found. This may be because it doesn't exist,
             or because it is set to `private` and you do not have access.
+            `ValueError`: If neither `private` nor `description` is provided.
 
         Example:
             ```python
             >>> from huggingface_hub import update_bucket_settings
 
-            >>> # Make a bucket public
-            >>> update_bucket_settings(bucket_id="Wauplin/first-bucket", private=False)
-
-            >>> # Make it private again
+            >>> # Make a bucket private
             >>> update_bucket_settings(bucket_id="Wauplin/first-bucket", private=True)
+
+            >>> # Set its description
+            >>> update_bucket_settings(bucket_id="Wauplin/first-bucket", description="Training checkpoints")
+
+            >>> # Remove the description
+            >>> update_bucket_settings(bucket_id="Wauplin/first-bucket", description="")
             ```
         """
+        payload: dict[str, Any] = {}
+        if private is not None:
+            payload["private"] = private
+        if description is not None:
+            payload["description"] = description
+        if not payload:
+            raise ValueError("At least one of `private` or `description` must be provided.")
+
         response = get_session().put(
             f"{self.endpoint}/api/buckets/{bucket_id}/settings",
             headers=self._build_hf_headers(token=token),
-            json={"private": private},
+            json=payload,
         )
         hf_raise_for_status(response)
 
