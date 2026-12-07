@@ -217,7 +217,7 @@ def hardware(
     ] = False,
     token: TokenOpt = None,
 ) -> None:
-    """List the hardware available to deploy an Inference Endpoint on.
+    """List Inference Endpoint hardware with pricing, quota, and regional availability.
 
     Each instance type and size is listed once, with the regions it is offered in. Only the hardware
     the namespace can deploy on right now is listed: offered in a region (`--region` when set), not
@@ -447,8 +447,8 @@ def deploy(
 ) -> None:
     """Deploy an Inference Endpoint from a Hub repository.
 
-    Run `hf endpoints hardware` to list the valid `--accelerator`, `--instance-type` and `--instance-size`
-    combinations.
+    Run `hf endpoints hardware` for valid `--accelerator`, `--instance-type` and `--instance-size`
+    values, pricing, quota, and availability.
     """
     custom_image_dict = _build_custom_image(
         custom_image,

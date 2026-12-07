@@ -1906,7 +1906,7 @@ $ hf endpoints [OPTIONS] COMMAND [ARGS]...
 * `delete`: Delete an Inference Endpoint permanently.
 * `deploy`: Deploy an Inference Endpoint from a Hub repository.
 * `describe`: Get information about an existing endpoint.
-* `hardware`: List the hardware available to deploy an Inference Endpoint on.
+* `hardware`: List Inference Endpoint hardware with pricing, quota, and regional availability.
 * `list`: Lists all Inference Endpoints for the given namespace. [alias: ls]
 * `list-catalog`: List the models available in the Model Catalog.
 * `pause`: Pause an Inference Endpoint.
@@ -2039,8 +2039,8 @@ Learn more
 
 Deploy an Inference Endpoint from a Hub repository.
 
-Run `hf endpoints hardware` to list the valid `--accelerator`, `--instance-type` and `--instance-size`
-combinations.
+Run `hf endpoints hardware` for valid `--accelerator`, `--instance-type` and `--instance-size`
+values, pricing, quota, and availability.
 
 **Usage**:
 
@@ -2130,7 +2130,7 @@ Learn more
 
 ### `hf endpoints hardware`
 
-List the hardware available to deploy an Inference Endpoint on.
+List Inference Endpoint hardware with pricing, quota, and regional availability.
 
 Each instance type and size is listed once, with the regions it is offered in. Only the hardware
 the namespace can deploy on right now is listed: offered in a region (`--region` when set), not
@@ -5200,7 +5200,7 @@ $ hf spaces [OPTIONS] COMMAND [ARGS]...
 
 * `card`: Get the Space card (README) for a Space on the Hub.
 * `dev-mode`: Enable or disable dev mode on a Space.
-* `hardware`: List available hardware options for Spaces.
+* `hardware`: List hardware flavors for Spaces with specs and pricing.
 * `hot-reload`: Hot-reload any Python file of a Space without a full rebuild + restart.
 * `info`: Get info about a space on the Hub.
 * `list`: List spaces on the Hub, or files in a space repo. [alias: ls]
@@ -5289,7 +5289,7 @@ Learn more
 
 ### `hf spaces hardware`
 
-List available hardware options for Spaces.
+List hardware flavors for Spaces with specs and pricing.
 
 **Usage**:
 
@@ -5705,7 +5705,7 @@ $ hf spaces settings [OPTIONS] SPACE_ID
 **Options**:
 
 * `--sleep-time INTEGER`: Idle time in seconds after which the Space goes to sleep. Use -1 to never sleep. Only available on upgraded hardware.
-* `--hardware [cpu-basic|cpu-upgrade|zero-a10g|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Space hardware flavor (e.g. 'cpu-basic', 't4-medium', 'l4x4'). Run 'hf spaces hardware' to list available options.
+* `--hardware [cpu-basic|cpu-upgrade|zero-a10g|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Space hardware flavor (e.g. 'cpu-basic', 't4-medium', 'l4x4'). Run 'hf spaces hardware' to check specs and pricing.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
