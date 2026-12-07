@@ -1403,9 +1403,10 @@ To reopen a previously closed discussion, use `hf discussions reopen`:
 >>> hf discussions reopen username/my-model 5 --yes
 ```
 
-To merge a pull request, use `hf discussions merge`:
+To merge a pull request, use `hf discussions merge`. Pull requests created with `hf discussions create --pr` start as drafts: push your changes to `refs/pr/<num>` (e.g. with `hf upload --revision refs/pr/<num>`), then mark the pull request as ready with `hf discussions ready`:
 
 ```bash
+>>> hf discussions ready username/my-model 5
 >>> hf discussions merge username/my-model 5 --yes
 ```
 

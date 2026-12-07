@@ -1493,6 +1493,7 @@ $ hf discussions [OPTIONS] COMMAND [ARGS]...
 * `info`: Get info about a discussion or pull request.
 * `list`: List discussions and pull requests on a repo. [alias: ls]
 * `merge`: Merge a pull request.
+* `ready`: Mark a draft pull request as ready, so it can be merged.
 * `rename`: Rename a discussion or pull request.
 * `reopen`: Reopen a closed discussion or pull request.
 
@@ -1744,7 +1745,7 @@ Learn more
 
 ### `hf discussions merge`
 
-Merge a pull request.
+Merge a pull request. Mark a draft pull request as ready first with `hf discussions ready`.
 
 **Usage**:
 
@@ -1770,6 +1771,37 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf discussions merge username/my-model 5
   $ hf discussions merge username/my-model 5 --comment "Merging, thanks!"
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf discussions ready`
+
+Mark a draft pull request as ready, so it can be merged.
+
+**Usage**:
+
+```console
+$ hf discussions ready [OPTIONS] REPO_ID NUM
+```
+
+**Arguments**:
+
+* `REPO_ID`: The ID of the repo (e.g. `username/repo-name` or `spaces/username/repo-name`).  [required]
+* `NUM`: The discussion or pull request number.  [required]
+
+**Options**:
+
+* `--type, --repo-type [model|dataset|space|kernel]`: The type of repository (model, dataset, space, or kernel).  [default: model]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf discussions ready username/my-model 5
 
 Learn more
   Use `hf <command> --help` for more information about a command.
