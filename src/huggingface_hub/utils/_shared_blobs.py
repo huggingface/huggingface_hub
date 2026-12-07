@@ -147,24 +147,32 @@ def _cleanup_abandoned_marker_temps(store_dir: Path) -> bool:
 def _ensure_shared_blobs_dir(cache_dir: str | Path) -> bool:
     """Create and mark the shared store, refusing to adopt an unmarked directory."""
     store_dir = shared_blobs_dir(cache_dir)
+    if is_shared_blobs_dir(store_dir):
+        return True
     marker_path = store_dir / SHARED_BLOBS_MARKER_NAME
     try:
-        store_dir.mkdir(exist_ok=True)
-        if is_shared_blobs_dir(store_dir):
-            return True
-        if not _is_directory(store_dir) or not _cleanup_abandoned_marker_temps(store_dir):
-            logger.debug(f"Refusing to use unmarked shared blob directory '{store_dir}'.")
-            return False
-        _repair_shared_directory_mode(store_dir, cache_dir)
+        # Concurrent downloads into a fresh cache initialize the store together. Without a lock, one can remove the
+        # marker temp of another as abandoned, making it fail. The lock lives outside the store, which must stay
+        # empty until marked.
+        locks_dir = Path(cache_dir) / ".locks"
+        locks_dir.mkdir(exist_ok=True)
+        with _shared_blob_lock(locks_dir / SHARED_BLOBS_MARKER_NAME):
+            store_dir.mkdir(exist_ok=True)
+            if is_shared_blobs_dir(store_dir):
+                return True
+            if not _is_directory(store_dir) or not _cleanup_abandoned_marker_temps(store_dir):
+                logger.debug(f"Refusing to use unmarked shared blob directory '{store_dir}'.")
+                return False
+            _repair_shared_directory_mode(store_dir, cache_dir)
 
-        tmp_marker = marker_path.with_name(f"{marker_path.name}.{secrets.token_hex(4)}.tmp")
-        try:
-            tmp_marker.write_text(f"{SHARED_BLOBS_LAYOUT_VERSION}\n")
-            tmp_marker.chmod(_shared_blob_mode(cache_dir))
-            os.replace(tmp_marker, marker_path)
-        finally:
-            tmp_marker.unlink(missing_ok=True)
-        return is_shared_blobs_dir(store_dir)
+            tmp_marker = marker_path.with_name(f"{marker_path.name}.{secrets.token_hex(4)}.tmp")
+            try:
+                tmp_marker.write_text(f"{SHARED_BLOBS_LAYOUT_VERSION}\n")
+                tmp_marker.chmod(_shared_blob_mode(cache_dir))
+                os.replace(tmp_marker, marker_path)
+            finally:
+                tmp_marker.unlink(missing_ok=True)
+            return is_shared_blobs_dir(store_dir)
     except OSError as e:
         logger.debug(f"Could not initialize shared blob directory '{store_dir}': {e}")
         return False

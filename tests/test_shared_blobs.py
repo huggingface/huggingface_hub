@@ -121,6 +121,25 @@ class TestStoreHelpers:
         assert is_shared_blobs_dir(store_dir)
         assert not marker_temp.exists()
 
+    def test_concurrent_initialization_of_fresh_store(self, tmp_path: Path) -> None:
+        # Concurrent downloads into a fresh cache must all get the store, whoever marks it
+        for i in range(10):
+            cache_dir = tmp_path / str(i)
+            cache_dir.mkdir()
+            barrier = threading.Barrier(4)
+            results: list[bool] = []
+
+            def init() -> None:
+                barrier.wait()
+                results.append(_shared_blobs._ensure_shared_blobs_dir(cache_dir))
+
+            threads = [threading.Thread(target=init) for _ in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            assert results == [True] * 4
+
     @pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits are required")
     def test_existing_empty_store_recovers_shared_mode(self, tmp_path: Path) -> None:
         tmp_path.chmod(0o2770)
