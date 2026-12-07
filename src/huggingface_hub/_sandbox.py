@@ -1048,18 +1048,18 @@ class Sandbox:
 
         Dedicated sandboxes cancel their underlying job; shared sandboxes are
         removed from their host (freeing a slot) while the host keeps running.
+
+        Raises the original error if termination fails (e.g. [`SandboxError`] on an HTTP error
+        from the host). The sandbox is then still running and still owned by the caller: its
+        pool slot and HTTP client are kept, and calling `kill()` again retries.
         """
         if self._killed:
             return
-        try:
-            if self._local_id is None:
-                self._server.cancel_job()
-            else:
-                self._server.request("DELETE", f"/v1/sandboxes/{self._local_id}", sandbox_token=self._sandbox_token)
-        except Exception as e:
-            # Don't mark as killed: a later kill() call should retry so nothing leaks.
-            logger.warning(f"Failed to kill sandbox {self.id}: {e}")
-            return
+        if self._local_id is None:
+            self._server.cancel_job()
+        else:
+            self._server.request("DELETE", f"/v1/sandboxes/{self._local_id}", sandbox_token=self._sandbox_token)
+        # Only reached on success: a failed kill must stay retryable so nothing leaks.
         self._killed = True
         if self._on_kill is not None:
             self._on_kill(self)
@@ -1078,10 +1078,17 @@ class Sandbox:
         return self
 
     def __exit__(self, *exc_info) -> None:
-        if self._owns_sandbox:
-            self.kill()
-        else:
+        if not self._owns_sandbox:
             self.close()
+            return
+        try:
+            self.kill()
+        except Exception:
+            # Never let a teardown failure mask the exception that is already
+            # propagating out of the `with` block.
+            if exc_info[0] is None:
+                raise
+            logger.warning(f"Failed to kill sandbox {self.id} while handling another error.", exc_info=True)
 
     # ------------------------------------------------------------------ exec
 

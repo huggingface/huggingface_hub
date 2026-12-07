@@ -211,6 +211,8 @@ A sandbox outlives the process that created it — you can create it now and rec
 >>> sbx.kill()           # terminate now
 ```
 
+`kill()` raises if the sandbox could not be terminated (for example on an HTTP error from the host). The sandbox is then still running, so keep the handle and call `kill()` again to retry.
+
 - `idle_timeout` (default 10 minutes) is the real keeper: it shuts the sandbox down once no API call is made and no process is running, so abandoned sandboxes stop billing. Set it at create time (`Sandbox.create(idle_timeout="30m")`) or pass `None` to disable.
 - The job also has a fixed 24h maximum lifetime as a hard backstop (not configurable).
 - `forward_hf_token=True` explicitly exposes your HF token to the code running in the sandbox (as `HF_TOKEN`). Even with `forward_hf_token=False`, don't treat the sandbox as a hard boundary for your credentials — see the warning at the top of this page.

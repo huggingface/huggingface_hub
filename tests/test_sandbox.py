@@ -433,6 +433,35 @@ class TestSandboxClient:
         sandbox.kill()
         sandbox._server._api.cancel_job.assert_called_once_with(job_id="job123", namespace="user")
 
+    def test_kill_raises_on_failure_and_retries(self, fake_server: str) -> None:
+        sandbox = _make_sandbox(fake_server)
+        sandbox._server._api.cancel_job.side_effect = [RuntimeError("boom"), None]
+        sandbox._on_kill = MagicMock()
+        with pytest.raises(RuntimeError, match="boom"):
+            sandbox.kill()
+        # Failed termination: still owned by the caller, nothing released.
+        sandbox._on_kill.assert_not_called()
+        assert sandbox._server._client.is_closed is False
+        sandbox.kill()
+        sandbox._on_kill.assert_called_once_with(sandbox)
+        assert sandbox._server._client.is_closed is True
+        sandbox.kill()  # still idempotent after success
+        assert sandbox._server._api.cancel_job.call_count == 2
+
+    def test_context_manager_surfaces_kill_failure(self, fake_server: str) -> None:
+        sandbox = _make_sandbox(fake_server)
+        sandbox._server._api.cancel_job.side_effect = RuntimeError("boom")
+        with pytest.raises(RuntimeError, match="boom"):
+            with sandbox:
+                pass
+
+    def test_context_manager_keeps_body_exception_when_kill_fails(self, fake_server: str) -> None:
+        sandbox = _make_sandbox(fake_server)
+        sandbox._server._api.cancel_job.side_effect = RuntimeError("boom")
+        with pytest.raises(ValueError, match="body"):
+            with sandbox:
+                raise ValueError("body")
+
     def test_kill_classmethod_connects_and_kills(self, monkeypatch) -> None:
         # `Sandbox.kill(id)` is sugar for `connect(id).kill()` (mirrors `hf sandbox kill <id>`),
         # while `sbx.kill()` still works on a live handle — both via the _KillMethod descriptor.
@@ -689,6 +718,25 @@ class TestSharedSandbox:
         sandbox.kill()
         sandbox._server._api.cancel_job.assert_not_called()  # host keeps running
         assert "local1" not in _FakeServer.sandboxes
+
+    def test_failed_delete_raises_and_keeps_the_slot(self, fake_server: str) -> None:
+        sandbox = self._make_shared(fake_server)
+        sandbox._on_kill = MagicMock()
+        attempts = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            attempts.append(request)
+            status = 503 if len(attempts) == 1 else 200
+            return httpx2.Response(status, json={"error": "temporarily unavailable"})
+
+        sandbox._server._client.close()
+        sandbox._server._client = httpx2.Client(transport=httpx2.MockTransport(respond))
+        with pytest.raises(SandboxError, match="503"):
+            sandbox.kill()
+        sandbox._on_kill.assert_not_called()  # the pool slot is only freed on success
+        sandbox.kill()
+        sandbox._on_kill.assert_called_once_with(sandbox)
+        assert len(attempts) == 2
 
     def test_per_sandbox_operations_present_the_sandbox_token(self, fake_server: str) -> None:
         # The fake asserts the scoping itself (host token on management routes, the
