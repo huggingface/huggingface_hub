@@ -293,9 +293,10 @@ def discussion_create(
     ref = f"refs/pr/{discussion.num}" if pull_request else None
     out.result(f"Created {kind} #{discussion.num} on {repo_id}", num=discussion.num, url=discussion.url, ref=ref)
     if pull_request:
+        type_flag = f" --type {repo_type.value}" if repo_type != RepoType.model else ""
         out.hint(
-            f"#{discussion.num} is a draft: upload changes with '--revision {ref}', then run"
-            f" 'hf discussions ready {repo_id} {discussion.num}' before merging."
+            f"#{discussion.num} is a draft: push changes with 'hf upload {repo_id} PATH --revision {ref}{type_flag}',"
+            f" then run 'hf discussions ready {repo_id} {discussion.num}{type_flag}' before merging."
         )
 
 
@@ -489,7 +490,8 @@ def discussion_ready(
     api = get_hf_api(token=token)
     api.change_discussion_status(repo_id=repo_id, discussion_num=num, new_status="open", repo_type=repo_type.value)
     out.result(f"Marked #{num} as ready in {repo_id}", num=num, repo=repo_id)
-    out.hint(f"Use 'hf discussions merge {repo_id} {num}' to merge it.")
+    type_flag = f" --type {repo_type.value}" if repo_type != RepoType.model else ""
+    out.hint(f"Use 'hf discussions merge {repo_id} {num}{type_flag}' to merge it.")
 
 
 @discussions_cli.command(
