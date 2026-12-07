@@ -632,6 +632,23 @@ def test_bucket_file_mode():
     assert BucketFile(**entry).mode is None
 
 
+@pytest.mark.parametrize("mode_header, expected_mode", [("33261", 0o100755), (None, None)])
+def test_get_bucket_file_metadata_mode(mode_header, expected_mode):
+    api = HfApi(endpoint="https://hub.example", token="hf_fake")
+    headers = {"X-Xet-Hash": "abc", "X-Linked-Size": "12", "X-Xet-Refresh-Route": "https://hub.example/refresh"}
+    if mode_header is not None:
+        headers["X-File-Mode"] = mode_header
+    with patch("huggingface_hub.hf_api._httpx2_follow_hub_redirects_with_backoff") as mock_request:
+        mock_request.return_value.headers = headers
+        mock_request.return_value.links = {}
+        mock_request.return_value.is_redirect = True
+        metadata = api.get_bucket_file_metadata("user/bucket", "run.sh")
+
+    assert metadata.size == 12
+    assert metadata.xet_file_data.file_hash == "abc"
+    assert metadata.mode == expected_mode
+
+
 def test_download_file_should_truncate_existing_one(api: HfApi, bucket_write: str, tmp_path):
     """Regression test for  https://github.com/huggingface/huggingface_hub/issues/3995.
 

@@ -807,7 +807,7 @@ For lower-level use cases, the following methods are also available:
 ...     print(info.path, info.size, info.xet_hash)
 ```
 
-- [`get_bucket_file_metadata`]: Fetch metadata (size and xet data) for a single file. Used internally by [`download_bucket_files`].
+- [`get_bucket_file_metadata`]: Fetch metadata (size, xet data and POSIX file mode) for a single file. Used internally by [`download_bucket_files`].
 
 ```py
 >>> from huggingface_hub import get_bucket_file_metadata
