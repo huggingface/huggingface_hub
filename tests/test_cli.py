@@ -836,6 +836,28 @@ class TestUploadCommand:
         with pytest.raises(CLIError, match="Cannot combine a path"):
             upload(repo_id="hf://datasets/foo/bar/data/train.csv", local_path="./train.csv", path_in_repo="other.csv")
 
+    def test_upload_single_file_to_folder_destinations(self) -> None:
+        """Trailing slash on hf:// URI or path_in_repo, or '.', places a single file inside that folder."""
+        with SoftTemporaryDirectory() as tmp_dir:
+            file = Path(tmp_dir) / "model.bin"
+            file.write_text("weights")
+            for args, expected in [
+                ({"repo_id": "hf://user/repo/weights/", "local_path": file.as_posix()}, "weights/model.bin"),
+                (
+                    {"repo_id": "user/repo", "local_path": file.as_posix(), "path_in_repo": "weights/"},
+                    "weights/model.bin",
+                ),
+                ({"repo_id": "user/repo", "local_path": file.as_posix(), "path_in_repo": "."}, "model.bin"),
+            ]:
+                with (
+                    patch("huggingface_hub.cli.upload.get_hf_api") as api_cls,
+                    patch("huggingface_hub.cli.upload.out"),
+                ):
+                    api = api_cls.return_value
+                    api.create_repo.return_value = Mock(repo_id="user/repo")
+                    upload(**args)
+                assert api.upload_file.call_args.kwargs["path_in_repo"] == expected
+
 
 class TestResolveUploadPaths:
     def test_upload_with_wildcard(self) -> None:
