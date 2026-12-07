@@ -198,6 +198,7 @@ _SUBMOD_ATTRS = {
         "Collection",
         "CollectionItem",
         "CommitInfo",
+        "ContainerInfo",
         "CreditBalance",
         "CreditsInfo",
         "CreditsPurchaseLink",
@@ -235,11 +236,13 @@ _SUBMOD_ATTRS = {
         "cancel_job",
         "change_discussion_status",
         "comment_discussion",
+        "container_info",
         "copy_files",
         "create_branch",
         "create_bucket",
         "create_collection",
         "create_commit",
+        "create_container",
         "create_credits_purchase_link",
         "create_discussion",
         "create_inference_endpoint",
@@ -256,6 +259,7 @@ _SUBMOD_ATTRS = {
         "delete_bucket",
         "delete_collection",
         "delete_collection_item",
+        "delete_container",
         "delete_file",
         "delete_folder",
         "delete_inference_endpoint",
@@ -736,6 +740,7 @@ __all__ = [
     "CommitOperationCopy",
     "CommitOperationDelete",
     "CommitScheduler",
+    "ContainerInfo",
     "CorruptedCacheException",
     "CreditBalance",
     "CreditsInfo",
@@ -992,11 +997,13 @@ __all__ = [
     "check_cli_update",
     "close_session",
     "comment_discussion",
+    "container_info",
     "copy_files",
     "create_branch",
     "create_bucket",
     "create_collection",
     "create_commit",
+    "create_container",
     "create_credits_purchase_link",
     "create_discussion",
     "create_inference_endpoint",
@@ -1013,6 +1020,7 @@ __all__ = [
     "delete_bucket",
     "delete_collection",
     "delete_collection_item",
+    "delete_container",
     "delete_file",
     "delete_folder",
     "delete_inference_endpoint",
@@ -1442,6 +1450,7 @@ if TYPE_CHECKING:  # pragma: no cover
         Collection,  # noqa: F401
         CollectionItem,  # noqa: F401
         CommitInfo,  # noqa: F401
+        ContainerInfo,  # noqa: F401
         CreditBalance,  # noqa: F401
         CreditsInfo,  # noqa: F401
         CreditsPurchaseLink,  # noqa: F401
@@ -1479,11 +1488,13 @@ if TYPE_CHECKING:  # pragma: no cover
         cancel_job,  # noqa: F401
         change_discussion_status,  # noqa: F401
         comment_discussion,  # noqa: F401
+        container_info,  # noqa: F401
         copy_files,  # noqa: F401
         create_branch,  # noqa: F401
         create_bucket,  # noqa: F401
         create_collection,  # noqa: F401
         create_commit,  # noqa: F401
+        create_container,  # noqa: F401
         create_credits_purchase_link,  # noqa: F401
         create_discussion,  # noqa: F401
         create_inference_endpoint,  # noqa: F401
@@ -1500,6 +1511,7 @@ if TYPE_CHECKING:  # pragma: no cover
         delete_bucket,  # noqa: F401
         delete_collection,  # noqa: F401
         delete_collection_item,  # noqa: F401
+        delete_container,  # noqa: F401
         delete_file,  # noqa: F401
         delete_folder,  # noqa: F401
         delete_inference_endpoint,  # noqa: F401

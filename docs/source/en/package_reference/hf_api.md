@@ -73,6 +73,10 @@ models = hf_api.list_models()
 
 [[autodoc]] huggingface_hub.hf_api.CommitInfo
 
+### ContainerInfo
+
+[[autodoc]] huggingface_hub.hf_api.ContainerInfo
+
 ### CreditBalance
 
 [[autodoc]] huggingface_hub.hf_api.CreditBalance

@@ -1362,6 +1362,39 @@ class KernelInfo:
 
 
 @dataclass
+class ContainerInfo:
+    """
+    Contains information about a container repo on the Hub. This object is returned by [`container_info`].
+
+    Attributes:
+        id (`str`):
+            ID of the container repo (e.g. `"username/my-image"`).
+        private (`bool`):
+            Is the container repo private.
+        created_at (`datetime`):
+            Date of creation of the container repo on the Hub.
+        size (`int`):
+            Storage used by the container repo, in bytes.
+        description (`str`, *optional*):
+            Free-text description of the container repo, if any.
+    """
+
+    id: str
+    private: bool
+    created_at: datetime
+    size: int
+    description: str | None
+
+    def __init__(self, **kwargs):
+        self.id = kwargs.pop("id")
+        self.private = kwargs.pop("private")
+        self.created_at = parse_datetime(kwargs.pop("createdAt"))
+        self.size = kwargs.pop("size")
+        self.description = kwargs.pop("description", None)
+        self.__dict__.update(**kwargs)
+
+
+@dataclass
 class CollectionItem:
     """
     Contains information about an item of a Collection (model, dataset, Space, paper, collection or bucket).
@@ -16004,6 +16037,168 @@ class HfApi:
             token=token,
         )
 
+    @validate_hf_hub_args
+    def create_container(
+        self,
+        container_id: str,
+        *,
+        private: bool | None = None,
+        exist_ok: bool = False,
+        token: bool | str | None = None,
+    ) -> str:
+        """Create a container repo on the Hub, to push images to `cr.hf.co/{container_id}`.
+
+        Container publishing is opt-in per namespace: enable it in the user's or the organization's account
+        settings on the Hub.
+
+        Args:
+            container_id (`str`):
+                A namespace (user or an organization) and a container repo name separated by a `/`.
+            private (`bool`, *optional*):
+                Whether to make the container repo private. If `None` (default), the container repo will be public
+                unless the namespace's default is private.
+            exist_ok (`bool`, *optional*, defaults to `False`):
+                If `True`, do not raise an error if the container repo already exists.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Returns:
+            `str`: URL of the container repo on the Hub.
+
+        Raises:
+            [`~errors.HfHubHTTPError`]:
+                HTTP 403 if container publishing is not enabled for the namespace, or if the token cannot write to
+                it. HTTP 409 if the container repo already exists and `exist_ok` is `False`.
+
+        Example:
+            ```python
+            >>> from huggingface_hub import create_container
+            >>> create_container("username/my-image", private=True, exist_ok=True)
+            'https://huggingface.co/containers/username/my-image'
+            ```
+        """
+        namespace = self._container_namespace(container_id)
+        payload = {"private": private} if private is not None else {}
+        response = get_session().post(
+            f"{self.endpoint}/api/containers/{container_id}",
+            headers=self._build_hf_headers(token=token),
+            json=payload,
+        )
+        try:
+            hf_raise_for_status(response)
+        except HfHubHTTPError as err:
+            if exist_ok and err.response.status_code == 409:
+                return err.response.json()["url"]
+            if err.response.status_code == 403 and "Container publishing" in (err.server_message or ""):
+                err.append_to_message(
+                    f"\nContainer publishing is opt-in: enable it for '{namespace}' at {self.endpoint}/settings/account"
+                    f" (user) or {self.endpoint}/organizations/{namespace}/settings/account (organization)."
+                )
+            if exist_ok and err.response.status_code in (401, 403):
+                # Not allowed to create, but the container repo may already exist (e.g. created by a push)
+                try:
+                    self.container_info(container_id, token=token)
+                except HfHubHTTPError:
+                    raise err
+                return f"{self.endpoint}/containers/{container_id}"
+            raise
+        return response.json()["url"]
+
+    @validate_hf_hub_args
+    def container_info(
+        self,
+        container_id: str,
+        *,
+        token: bool | str | None = None,
+    ) -> ContainerInfo:
+        """Get information about a container repo on the Hub.
+
+        Args:
+            container_id (`str`):
+                The ID of the container repo (e.g. `"username/my-image"`).
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Returns:
+            [`ContainerInfo`]: The container repo information.
+
+        Raises:
+            [`~errors.RepositoryNotFoundError`]:
+                If the container repo cannot be found. This may be because it doesn't exist, or because it is
+                private and you do not have access.
+
+        Example:
+            ```python
+            >>> from huggingface_hub import container_info
+            >>> info = container_info("username/my-image")
+            >>> info.private
+            True
+            ```
+        """
+        self._container_namespace(container_id)
+        response = get_session().get(
+            f"{self.endpoint}/api/containers/{container_id}",
+            headers=self._build_hf_headers(token=token),
+        )
+        hf_raise_for_status(response)
+        return ContainerInfo(**response.json())
+
+    @validate_hf_hub_args
+    def delete_container(
+        self,
+        container_id: str,
+        *,
+        missing_ok: bool = False,
+        token: bool | str | None = None,
+    ) -> None:
+        """Delete a container repo and all its images from the Hub. This operation is irreversible.
+
+        Args:
+            container_id (`str`):
+                The ID of the container repo (e.g. `"username/my-image"`).
+            missing_ok (`bool`, *optional*, defaults to `False`):
+                If `True`, do not raise an error if the container repo does not exist.
+            token (`bool` or `str`, *optional*):
+                A valid user access token (string). Defaults to the locally saved
+                token, which is the recommended method for authentication (see
+                https://huggingface.co/docs/huggingface_hub/quick-start#authentication).
+                To disable authentication, pass `False`.
+
+        Raises:
+            [`~errors.RepositoryNotFoundError`]:
+                If the container repo cannot be found and `missing_ok` is `False` (default).
+
+        Example:
+            ```python
+            >>> from huggingface_hub import delete_container
+            >>> delete_container("username/my-image", missing_ok=True)
+            ```
+        """
+        self._container_namespace(container_id)
+        response = get_session().delete(
+            f"{self.endpoint}/api/containers/{container_id}",
+            headers=self._build_hf_headers(token=token),
+        )
+        try:
+            hf_raise_for_status(response)
+        except HfHubHTTPError as err:
+            if err.response.status_code != 404 or not missing_ok:
+                raise
+
+    @staticmethod
+    def _container_namespace(container_id: str) -> str:
+        """Namespace of a `namespace/name` container repo ID."""
+        namespace, sep, name = container_id.partition("/")
+        if not (namespace and sep and name) or "/" in name:
+            raise ValueError(f"Invalid container ID: {container_id!r}. Expected 'namespace/name'.")
+        return namespace
+
 
 def _bucket_batch_error(
     bucket_id: str, failures: list[dict[str, str]], *, sent: int, response: httpx2.Response
@@ -16394,6 +16589,11 @@ batch_bucket_files = api.batch_bucket_files
 get_bucket_file_metadata = api.get_bucket_file_metadata
 download_bucket_files = api.download_bucket_files
 sync_bucket = api.sync_bucket
+
+# Containers API
+create_container = api.create_container
+container_info = api.container_info
+delete_container = api.delete_container
 
 # Billing API
 get_credits = api.get_credits
