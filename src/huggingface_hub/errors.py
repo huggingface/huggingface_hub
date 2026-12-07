@@ -292,6 +292,34 @@ class BucketBatchError(HfHubHTTPError):
     failures: list[dict[str, str]] = []
 
 
+# CONTAINER ERRORS
+
+
+class ContainerNotFoundError(HfHubHTTPError):
+    """
+    Raised when trying to access a container repo that does not exist, or that is private and you cannot access.
+
+    Attributes:
+        container_id (`str` or `None`):
+            The container repo id (namespace/name) that was not found, if it could be determined from the request URL.
+
+    Example:
+
+    ```py
+    >>> from huggingface_hub import container_info
+    >>> container_info("<namespace>/<non_existent_container>")
+    (...)
+    huggingface_hub.errors.ContainerNotFoundError: 404 Client Error. (Request ID: XXX)
+
+    Container Not Found for url: https://huggingface.co/api/containers/namespace/name.
+    Please make sure you specified the correct container id (namespace/name).
+    If the container is private, make sure you are authenticated and your token has the required permissions.
+    ```
+    """
+
+    container_id: str | None = None
+
+
 # JOB ERRORS
 
 

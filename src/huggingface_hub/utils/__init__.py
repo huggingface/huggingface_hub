@@ -187,6 +187,7 @@ _SUBMOD_ATTRS = {
         "BadRequestError",
         "BucketNotFoundError",
         "CacheNotFound",
+        "ContainerNotFoundError",
         "CorruptedCacheException",
         "DisabledRepoError",
         "EgressLimitError",
@@ -259,6 +260,7 @@ if TYPE_CHECKING:  # pragma: no cover
         BadRequestError,  # noqa: F401
         BucketNotFoundError,  # noqa: F401
         CacheNotFound,  # noqa: F401
+        ContainerNotFoundError,  # noqa: F401
         CorruptedCacheException,  # noqa: F401
         DisabledRepoError,  # noqa: F401
         EgressLimitError,  # noqa: F401

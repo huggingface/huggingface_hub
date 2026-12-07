@@ -16129,7 +16129,7 @@ class HfApi:
             [`ContainerInfo`]: The container repo information.
 
         Raises:
-            [`~errors.RepositoryNotFoundError`]:
+            [`~errors.ContainerNotFoundError`]:
                 If the container repo cannot be found. This may be because it doesn't exist, or because it is
                 private and you do not have access.
 
@@ -16171,7 +16171,7 @@ class HfApi:
                 To disable authentication, pass `False`.
 
         Raises:
-            [`~errors.RepositoryNotFoundError`]:
+            [`~errors.ContainerNotFoundError`]:
                 If the container repo cannot be found and `missing_ok` is `False` (default).
 
         Example:

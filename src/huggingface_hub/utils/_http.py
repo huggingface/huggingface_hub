@@ -38,6 +38,7 @@ from .. import constants
 from ..errors import (
     BadRequestError,
     BucketNotFoundError,
+    ContainerNotFoundError,
     DisabledRepoError,
     EgressLimitError,
     GatedRepoError,
@@ -215,6 +216,9 @@ _REPO_ID_FROM_RESOLVE_URL_REGEX = re.compile(
 # Regex to extract bucket_id (namespace/name) from bucket API URLs.
 _BUCKET_ID_FROM_URL_REGEX = re.compile(r"^https?://[^/]+/api/buckets/([^/?]+/[^/?]+)")
 
+# Regex to extract container_id (namespace/name) from container API URLs.
+_CONTAINER_ID_FROM_URL_REGEX = re.compile(r"^https?://[^/]+/api/containers/([^/?]+/[^/?]+)")
+
 # Sub-paths that follow a repo_id in API URLs (not part of the repo name).
 _REPO_URL_SUBPATHS = {"resolve", "tree", "blob", "raw", "refs", "commit", "discussions", "settings", "revision"}
 
@@ -251,6 +255,12 @@ def _parse_repo_info_from_url(url: str) -> tuple[str | None, str | None]:
 def _parse_bucket_id_from_url(url: str) -> str | None:
     """Extract bucket_id (namespace/name) from a bucket API URL."""
     match = _BUCKET_ID_FROM_URL_REGEX.search(url)
+    return match.group(1) if match else None
+
+
+def _parse_container_id_from_url(url: str) -> str | None:
+    """Extract container_id (namespace/name) from a container API URL."""
+    match = _CONTAINER_ID_FROM_URL_REGEX.search(url)
     return match.group(1) if match else None
 
 
@@ -936,6 +946,20 @@ def hf_raise_for_status(response: httpx2.Response, endpoint_name: str | None = N
             raise _format(
                 BucketNotFoundError, message, response, bucket_id=_parse_bucket_id_from_url(request_url)
             ) from e
+
+        elif (
+            error_code == "RepoNotFound"
+            or (response.status_code == 401 and error_message != "Invalid credentials in Authorization header")
+        ) and (container_id := _parse_container_id_from_url(request_url or "")) is not None:
+            # Like repos, the Hub answers 401 to anonymous requests on existing and missing containers alike
+            message = (
+                f"{response.status_code} Client Error."
+                + "\n\n"
+                + f"Container Not Found for url: {response.url}."
+                + "\nPlease make sure you specified the correct container id (namespace/name)."
+                + "\nIf the container is private, make sure you are authenticated and your token has the required permissions."
+            )
+            raise _format(ContainerNotFoundError, message, response, container_id=container_id) from e
 
         elif (
             response.status_code == 404

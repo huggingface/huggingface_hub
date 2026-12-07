@@ -4,7 +4,7 @@ import httpx2
 import pytest
 
 from huggingface_hub import HfApi
-from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError
+from huggingface_hub.errors import ContainerNotFoundError, HfHubHTTPError
 
 
 ENDPOINT = "https://hub.test"
@@ -23,6 +23,10 @@ class FakeHub:
         container_id = request.url.path.removeprefix("/api/containers/")
         url = f"{ENDPOINT}/containers/{container_id}"
         match request.method:
+            case _ if "authorization" not in request.headers:
+                return self._error(401, "Repository not found")
+            case _ if request.headers["authorization"] == "Bearer hf_invalid":
+                return self._error(401, "Invalid credentials in Authorization header")
             case "POST" if not self.opted_in:
                 return self._error(403, f'Container publishing is not enabled for "{container_id.split("/")[0]}".')
             case "POST" if container_id in self.containers:
@@ -100,23 +104,40 @@ class TestCreateContainer:
         assert hub.requests == []
 
 
-def test_container_info(api: HfApi, hub: FakeHub):
-    info = api.container_info("user/existing")
+class TestContainerInfo:
+    def test_info(self, api: HfApi, hub: FakeHub):
+        info = api.container_info("user/existing")
 
-    assert info.id == "user/existing"
-    assert info.private is False
-    assert info.created_at.year == 2026
-    assert info.size == 1234
-    assert info.description is None
+        assert info.id == "user/existing"
+        assert info.private is False
+        assert info.created_at.year == 2026
+        assert info.size == 1234
+        assert info.description is None
 
-    with pytest.raises(RepositoryNotFoundError):
-        api.container_info("user/missing")
+    def test_missing(self, api: HfApi, hub: FakeHub):
+        with pytest.raises(ContainerNotFoundError, match="Container Not Found") as exc:
+            api.container_info("user/missing")
+        assert exc.value.container_id == "user/missing"
+        assert "repo_type" not in str(exc.value)
+
+    @pytest.mark.parametrize("container_id", ["user/existing", "user/missing"])
+    def test_anonymous(self, hub: FakeHub, container_id: str):
+        # The Hub answers 401 to anonymous requests, whether the container exists or not
+        with pytest.raises(ContainerNotFoundError) as exc:
+            HfApi(endpoint=ENDPOINT, token=False).container_info(container_id)
+        assert exc.value.response.status_code == 401
+        assert exc.value.container_id == container_id
+
+    def test_invalid_token(self, hub: FakeHub):
+        with pytest.raises(HfHubHTTPError) as exc:
+            HfApi(endpoint=ENDPOINT, token="hf_invalid").container_info("user/existing")
+        assert not isinstance(exc.value, ContainerNotFoundError)
 
 
 def test_delete_container(api: HfApi, hub: FakeHub):
     api.delete_container("user/existing")
     assert "user/existing" not in hub.containers
 
-    with pytest.raises(RepositoryNotFoundError):
+    with pytest.raises(ContainerNotFoundError):
         api.delete_container("user/existing")
     api.delete_container("user/existing", missing_ok=True)
