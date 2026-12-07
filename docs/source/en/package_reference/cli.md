@@ -2873,6 +2873,8 @@ Learn more
 
 Run a Job.
 
+Options go before IMAGE: everything after it is passed to the container command as is.
+
 **Usage**:
 
 ```console

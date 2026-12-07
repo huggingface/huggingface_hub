@@ -781,7 +781,10 @@ def jobs_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a Job."""
+    """Run a Job.
+
+    Options go before IMAGE: everything after it is passed to the container command as is.
+    """
     set_output_format(format, json_output, quiet)
     if command and command[0] == "--":  # keep `hf jobs run IMAGE -- CMD` working
         command = command[1:]
