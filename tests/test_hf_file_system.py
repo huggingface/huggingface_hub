@@ -116,6 +116,38 @@ class _HfFileSystemBaseROTests(_HfFileSystemBaseTests):
             assert f.read() == b"dummy binary data"
             assert f.read() == b""
 
+    def test_stream_file_size(self):
+        # The metadata of a stream file is resolved lazily, but `.size` must stay usable: both
+        # `datasets` and `dataset-viewer` do `int(f.size)` on the file returned by `fs.open`.
+        expected_size = len(b"dummy binary data")
+        with self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0) as f:
+            assert f.size == expected_size  # before reading anything
+            assert f.details["size"] == expected_size
+            assert f.read() == b"dummy binary data"
+            assert f.size == expected_size  # still available once the stream is consumed
+
+    def test_stream_file_size_is_resolved_lazily(self):
+        # Opening a stream file must not fetch the metadata (that would be an extra API call for
+        # every streamed file): `.info()` is called on first `.size` access only.
+        calls = []
+        original_info = self.hffs.info
+
+        def counting_info(*args, **kwargs):
+            calls.append(args)
+            return original_info(*args, **kwargs)
+
+        f = None
+        self.hffs.info = counting_info  # type: ignore [method-assign]
+        try:
+            f = self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0)
+            assert calls == []
+            assert f.size == len(b"dummy binary data")
+            assert len(calls) == 1
+        finally:
+            del self.hffs.info  # type: ignore [attr-defined]
+            if f is not None:
+                f.close()
+
     @pytest.mark.parametrize("mode", ["x", "xb"])
     def test_stream_file_rejects_exclusive_write_modes(self, mode):
         with pytest.raises(ValueError, match="only supports reading"):
