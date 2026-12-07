@@ -77,6 +77,8 @@ class BucketInfo:
             Size of the bucket in bytes.
         total_files (`int`):
             Total number of files in the bucket.
+        description (`str`, *optional*):
+            Free-text description of the bucket, if any.
     """
 
     id: str
@@ -84,6 +86,7 @@ class BucketInfo:
     created_at: datetime
     size: int
     total_files: int
+    description: str | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -91,6 +94,7 @@ class BucketInfo:
         self.created_at = parse_datetime(kwargs.pop("createdAt"))
         self.size = kwargs.pop("size")
         self.total_files = kwargs.pop("totalFiles")
+        self.description = kwargs.pop("description", None)
         self.__dict__.update(**kwargs)
 
 

@@ -220,7 +220,7 @@ def test_bucket_settings(api: HfApi, bucket_write: str):
     assert api.bucket_info(bucket_write).private is False
 
 
-def test_bucket_settings_requires_exactly_one_flag(bucket_read: str):
+def test_bucket_settings_invalid_flags(bucket_read: str):
     result = cli(f"hf buckets settings {bucket_read} --private --public")
     assert result.exit_code != 0
 

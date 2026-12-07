@@ -399,7 +399,7 @@ $ hf buckets [OPTIONS] COMMAND [ARGS]...
 * `list`: List buckets or files in a bucket. [alias: ls]
 * `move`: Move (rename) a bucket to a new name or namespace.
 * `remove`: Remove files from a bucket. [alias: rm]
-* `settings`: Update bucket settings (visibility).
+* `settings`: Update bucket settings (visibility, description).
 * `sync`: Sync files between local directory and a bucket.
 
 ### `hf buckets cp`
@@ -463,6 +463,7 @@ $ hf buckets create [OPTIONS] BUCKET_ID
 
 * `--private`: Create a private bucket.
 * `--region [us|eu]`: Cloud region in which to create the bucket. Can be one of 'us' or 'eu'. Requires Team plan or above.
+* `--description TEXT`: Description of the bucket (max 500 characters).
 * `--exist-ok`: Do not raise an error if the bucket already exists.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
@@ -476,6 +477,7 @@ Examples
   $ hf buckets create user/my-bucket --private
   $ hf buckets create user/my-bucket --exist-ok
   $ hf buckets create user/my-bucket --region us
+  $ hf buckets create user/my-bucket --description "Training checkpoints"
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -667,7 +669,7 @@ Learn more
 
 ### `hf buckets settings`
 
-Update bucket settings (visibility).
+Update bucket settings (visibility, description).
 
 **Usage**:
 
@@ -683,6 +685,7 @@ $ hf buckets settings [OPTIONS] BUCKET_ID
 
 * `--private`: Make the bucket private.
 * `--public`: Make the bucket public.
+* `--description TEXT`: Description of the bucket (max 500 characters). Pass "" to remove it.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -692,6 +695,8 @@ Examples
   $ hf buckets settings user/my-bucket --private
   $ hf buckets settings user/my-bucket --public
   $ hf buckets settings hf://buckets/user/my-bucket --private
+  $ hf buckets settings user/my-bucket --description "Training checkpoints"
+  $ hf buckets settings user/my-bucket --description ""
 
 Learn more
   Use `hf <command> --help` for more information about a command.
