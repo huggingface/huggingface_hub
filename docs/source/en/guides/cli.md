@@ -1937,6 +1937,8 @@ Run compute jobs on Hugging Face infrastructure with a familiar Docker-like inte
 >>> hf jobs uv run --name my-script my_script.py
 ```
 
+As with `docker run`, `hf jobs run` options go before the image: everything after the image is passed to the container as is, including flags like `--format` or `-q`.
+
 > [!TIP]
 > **Hugging Face Jobs** are available to any user or organization with [pre-paid credits](https://huggingface.co/settings/billing).
 
