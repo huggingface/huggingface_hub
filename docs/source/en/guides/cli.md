@@ -546,6 +546,8 @@ To upload to a dataset or a Space, use the `--repo-type` option:
 ...
 ```
 
+Without `--repo-type`, `hf upload` targets a model repo. If no model repo has that ID but a Space or dataset does, the command fails instead of creating a new model repo next to it. Pass `--repo-type=model` to create the model repo anyway.
+
 ### Upload to an organization
 
 To upload content to a repo owned by an organization instead of a personal repo, you must explicitly specify it in the `repo_id`:

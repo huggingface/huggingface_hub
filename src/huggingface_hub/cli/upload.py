@@ -20,7 +20,7 @@ from typing import Annotated
 
 import click
 
-from huggingface_hub import constants, logging
+from huggingface_hub import HfApi, constants, logging
 from huggingface_hub._commit_scheduler import CommitScheduler
 from huggingface_hub.errors import CLIError, RevisionNotFoundError
 from huggingface_hub.utils import parse_hf_uri
@@ -126,7 +126,8 @@ def upload(
     # We branch on the `hf://` prefix (the user's *intent*) rather than on whether the string parses as a
     # valid URI: a malformed URI then surfaces a precise `HfUriError` (formatted globally in `cli/_errors.py`)
     # instead of silently falling through to the plain-repo-id path and failing later with an opaque error.
-    if repo_id.startswith(constants.HF_PROTOCOL):
+    uri_given = repo_id.startswith(constants.HF_PROTOCOL)
+    if uri_given:
         if repo_type is not None:
             raise CLIError(f"'--repo-type' cannot be used with an 'hf://' URI ('{repo_id}').")
         if revision is not None:
@@ -149,6 +150,8 @@ def upload(
         repo_type_str = (repo_type or RepoType.model).value
 
     api = get_hf_api(token=token)
+    if not uri_given and repo_type is None:
+        _check_default_model_repo(api, repo_id)
 
     # Resolve local_path and path_in_repo based on implicit/explicit rules
     resolved_local_path, resolved_path_in_repo, resolved_include = _resolve_upload_paths(
@@ -265,6 +268,18 @@ def upload(
 
     result = run_upload()
     out.result("Uploaded", url=result)
+
+
+def _check_default_model_repo(api: HfApi, repo_id: str) -> None:
+    """Refuse to create a model repo when a Space or dataset already uses that ID (likely a missing type prefix)."""
+    if api.repo_exists(repo_id):
+        return
+    for other, label in (("space", "Space"), ("dataset", "dataset")):
+        if api.repo_exists(repo_id, repo_type=other):
+            raise CLIError(
+                f"No model repo '{repo_id}' exists, but a {label} does. Use '{other}s/{repo_id}' to upload to the"
+                f" {label}, or pass '--type model' to create a new model repo."
+            )
 
 
 def _resolve_upload_paths(
