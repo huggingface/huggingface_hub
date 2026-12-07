@@ -1684,20 +1684,22 @@ class HfFileSystemStreamFile(fsspec.spec.AbstractBufferedFile):
         # Let a missing repo/revision/file surface as FileNotFoundError (as the buffered
         # `HfFileSystemFile` does) instead of an AttributeError on `self.resolved_path` below.
         self.resolved_path = fs.resolve_path(path, revision=revision)
-        # `size=0` is only a placeholder: it keeps `AbstractBufferedFile.__init__` from reading
-        # `.details`, which would mean an unnecessary .info() call on every opened stream file.
-        # `_size` is set back to None right after, so that the size is resolved on first access
-        # instead - see the `size` property.
+        # A `size` passed by the caller is kept as is. Otherwise `size=0` is only a placeholder:
+        # it keeps `AbstractBufferedFile.__init__` from reading `.details`, which would mean an
+        # unnecessary .info() call on every opened stream file. `_size` is set back to None right
+        # after in that case, so that the size is resolved on first access instead - see the
+        # `size` property.
+        size = kwargs.pop("size", None)
         super().__init__(
             fs,
             self.resolved_path.unresolve(),
             mode=mode,
             block_size=block_size,
             cache_type=cache_type,
-            size=0,
+            size=0 if size is None else size,
             **kwargs,
         )
-        self._size = None
+        self._size = size
         self.response: httpx2.Response | None = None
         self.fs: HfFileSystem
         self._exit_stack = ExitStack()

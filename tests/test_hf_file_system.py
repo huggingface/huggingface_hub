@@ -8,8 +8,9 @@ import pickle
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable, Optional, Type
+from typing import Iterable, Iterator, Optional, Type
 from unittest.mock import Mock, patch
 
 import fsspec
@@ -126,27 +127,46 @@ class _HfFileSystemBaseROTests(_HfFileSystemBaseTests):
             assert f.read() == b"dummy binary data"
             assert f.size == expected_size  # still available once the stream is consumed
 
-    def test_stream_file_size_is_resolved_lazily(self):
-        # Opening a stream file must not fetch the metadata (that would be an extra API call for
-        # every streamed file): `.info()` is called on first `.size` access only.
-        calls = []
+    @contextmanager
+    def _tracked_info_calls(self) -> Iterator[list]:
+        """Yield a list that gets one entry per `.info()` call made on `self.hffs`."""
+        calls: list = []
         original_info = self.hffs.info
 
         def counting_info(*args, **kwargs):
             calls.append(args)
             return original_info(*args, **kwargs)
 
-        f = None
         self.hffs.info = counting_info  # type: ignore [method-assign]
         try:
-            f = self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0)
-            assert calls == []
-            assert f.size == len(b"dummy binary data")
-            assert len(calls) == 1
+            yield calls
         finally:
             del self.hffs.info  # type: ignore [attr-defined]
-            if f is not None:
-                f.close()
+
+    def test_stream_file_size_is_resolved_lazily(self):
+        # Opening a stream file must not fetch the metadata (that would be an extra API call for
+        # every streamed file): `.info()` is called on first `.size` access only, and only once.
+        expected_size = len(b"dummy binary data")
+        with self._tracked_info_calls() as calls:
+            with self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0) as f:
+                assert calls == []
+                assert f.size == expected_size
+                assert len(calls) == 1
+                assert f.size == expected_size
+                assert len(calls) == 1
+
+    def test_stream_file_size_given_by_caller_is_kept(self):
+        # `fs.open(..., size=...)` is supported: the known size is kept, and it does not collide
+        # with the placeholder size the stream file passes to `AbstractBufferedFile.__init__` to
+        # keep `.details` lazy.
+        expected_size = len(b"dummy binary data")
+        with self._tracked_info_calls() as calls:
+            f = self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0, size=expected_size)
+            assert calls == []  # no need to resolve the metadata
+            assert f.size == expected_size
+            assert calls == []
+        with f:
+            assert f.read() == b"dummy binary data"
 
     @pytest.mark.parametrize("mode", ["x", "xb"])
     def test_stream_file_rejects_exclusive_write_modes(self, mode):
