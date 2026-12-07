@@ -15710,7 +15710,7 @@ class HfApi:
                 To disable authentication, pass `False`.
 
         Returns:
-            [`BucketFileMetadata`]: The file metadata containing size and xet information.
+            [`BucketFileMetadata`]: The file metadata containing size, xet information and POSIX mode.
 
         Example:
             ```python
@@ -15745,7 +15745,10 @@ class HfApi:
         if size is None:
             raise ValueError(f"Could not get size for '{remote_path}' in bucket '{bucket_id}'.")
 
-        return BucketFileMetadata(size=int(size), xet_file_data=xet_file_data)
+        mode = response.headers.get(constants.HUGGINGFACE_HEADER_X_FILE_MODE)
+        return BucketFileMetadata(
+            size=int(size), xet_file_data=xet_file_data, mode=int(mode) if mode is not None else None
+        )
 
     @validate_hf_hub_args
     def download_bucket_files(

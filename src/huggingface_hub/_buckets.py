@@ -158,10 +158,14 @@ class BucketFileMetadata:
             Size of the file in bytes.
         xet_file_data (`XetFileData`):
             Xet information for the file (hash and refresh route).
+        mode (`int`, *optional*):
+            POSIX file mode (`st_mode`) as set by the uploader, e.g. `0o100755`. `None` if the uploader didn't set it.
+            See [`BucketFile.mode`].
     """
 
     size: int
     xet_file_data: XetFileData
+    mode: int | None = None
 
 
 @dataclass

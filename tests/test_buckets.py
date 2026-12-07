@@ -632,6 +632,17 @@ def test_bucket_file_mode():
     assert BucketFile(**entry).mode is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not derived on Windows")
+def test_get_bucket_file_metadata_mode(api: HfApi, bucket_write: str, tmp_path):
+    script = tmp_path / "run.sh"
+    script.write_text("echo hello")
+    script.chmod(0o755)
+    api.batch_bucket_files(bucket_write, add=[(script, "run.sh"), (b"raw", "raw.bin")])
+
+    assert api.get_bucket_file_metadata(bucket_write, "run.sh").mode == 0o100755
+    assert api.get_bucket_file_metadata(bucket_write, "raw.bin").mode is None
+
+
 def test_download_file_should_truncate_existing_one(api: HfApi, bucket_write: str, tmp_path):
     """Regression test for  https://github.com/huggingface/huggingface_hub/issues/3995.
 
