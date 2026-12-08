@@ -25,7 +25,7 @@ from huggingface_hub.errors import CLIError
 
 from ..utils import disable_progress_bars
 from . import _skills
-from ._cli_utils import TokenOpt, _has_local_formatting_option, get_hf_api, typer_factory
+from ._cli_utils import TokenOpt, get_hf_api, typer_factory
 from ._framework import Argument, Option
 from ._output import out
 from ._skills import DEFAULT_SKILL_ID
@@ -88,7 +88,7 @@ hf jobs run cr.hf.co/myuser/my-app:v1 python train.py
 
 Share an agent session trace (the Hub's trace viewer renders raw `.jsonl` / `.json`, no conversion needed):
 ```bash
-hf upload datasets/myuser/agent-sessions ./session.jsonl --private
+hf upload myuser/agent-sessions ./session.jsonl --type dataset --private
 hf datasets ls myuser/agent-sessions
 ```
 
@@ -184,13 +184,6 @@ def _collect_leaf_commands(
         else:
             leaves.append((child_path, cmd, aliases.get(name, [])))
     return leaves
-
-
-def _accepts_global_format_flags(cmd: Command) -> bool:
-    """Return True if the leaf command accepts the global '--format' / '--json' / '-q' flags."""
-    if cmd.context_settings.get("ignore_unknown_options"):
-        return False
-    return not _has_local_formatting_option(cmd)
 
 
 def _with_aliases(name: str, aliases: list[str]) -> str:
