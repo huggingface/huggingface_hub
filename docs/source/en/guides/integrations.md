@@ -22,7 +22,7 @@ In this guide, we will focus on the first two topics. We will present the two ma
 a library, with their advantages and drawbacks. Everything is summarized at the end of the guide to help you choose
 between the two. Please keep in mind that these are only guidelines that you are free to adapt to you requirements.
 
-If you are interested in Inference and Widgets, you can follow [this guide](https://huggingface.co/docs/hub/models-adding-libraries#set-up-the-inference-api).
+If you are interested in Inference and Widgets, check out the [Inference Providers](https://huggingface.co/docs/inference-providers/index) and [Widgets](https://huggingface.co/docs/hub/models-widgets) documentation.
 In both cases, you can reach out to us if you are integrating a library with the Hub and want to be listed
 [in our docs](https://huggingface.co/docs/hub/models-libraries).
 
