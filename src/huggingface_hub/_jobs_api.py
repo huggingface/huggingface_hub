@@ -599,6 +599,7 @@ def _short_invocation_hash(parts: list[str]) -> str:
 
 # The Hub rejects a Job whose `name` label is longer than this.
 _MAX_JOB_NAME_LENGTH = 100
+_MAX_NETWORK_ALIASES = 10
 
 
 def _default_job_name(base: str, hash_parts: list[str]) -> str:
@@ -694,6 +695,10 @@ def _create_job_spec(
 ) -> dict[str, Any]:
     if network_aliases and not network_group:
         raise ValueError("`network_aliases` requires `network_group`.")
+    if network_aliases and len(network_aliases) > _MAX_NETWORK_ALIASES:
+        raise ValueError(
+            f"A Job can claim at most {_MAX_NETWORK_ALIASES} network aliases, got {len(network_aliases)}."
+        )
     if name is not None:
         if labels is not None and "name" in labels:
             raise ValueError("`name` and the `name` key in `labels` cannot both be provided.")
