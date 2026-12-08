@@ -12832,9 +12832,9 @@ class HfApi:
                 46 characters max.
 
             network_aliases (`list[str]`, *optional*):
-                Aliases this job claims in its network group. Members reach the jobs claiming an alias at
-                `${HF_NETWORK_GROUP_PREFIX}<alias>`. Several jobs may claim the same alias. Lowercase alphanumerics
-                and dashes, 34 characters max, unique within the job. Requires `network_group`.
+                Aliases this job claims in its network group. Members reach the jobs claiming an alias by the bare
+                alias as hostname (e.g. `master`). Several jobs may claim the same alias. Lowercase alphanumerics and
+                dashes, 40 characters max, at most 10 per job, unique within the job. Requires `network_group`.
 
             resource_group_id (`str`, *optional*):
                 The ID of the resource group to create the Job in. Used to control access to resources within an
@@ -13610,9 +13610,9 @@ class HfApi:
                 46 characters max.
 
             network_aliases (`list[str]`, *optional*):
-                Aliases this job claims in its network group. Members reach the jobs claiming an alias at
-                `${HF_NETWORK_GROUP_PREFIX}<alias>`. Several jobs may claim the same alias. Lowercase alphanumerics
-                and dashes, 34 characters max, unique within the job. Requires `network_group`.
+                Aliases this job claims in its network group. Members reach the jobs claiming an alias by the bare
+                alias as hostname (e.g. `master`). Several jobs may claim the same alias. Lowercase alphanumerics and
+                dashes, 40 characters max, at most 10 per job, unique within the job. Requires `network_group`.
 
             resource_group_id (`str`, *optional*):
                 The ID of the resource group to create the Job in. Used to control access to resources within an

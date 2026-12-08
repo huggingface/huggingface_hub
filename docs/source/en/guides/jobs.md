@@ -415,7 +415,7 @@ Only users with write access to the Job's namespace are allowed in (the Job crea
 
 ## Network groups
 
-Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in the same namespace and resource group reach each other on every port. Inside each member, `HF_NETWORK_GROUP_HOSTNAME` resolves to every Job in the group, and `${HF_NETWORK_GROUP_PREFIX}<alias>` to the members that claimed an alias with `network_aliases=[...]`:
+Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in the same namespace and resource group reach each other on every port. Inside each member, `HF_NETWORK_GROUP_HOSTNAME` resolves to every Job in the group, and each alias, as a bare hostname, to the members that claimed it with `network_aliases=[...]`:
 
 ```python
 >>> from huggingface_hub import run_job
@@ -427,14 +427,14 @@ Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in 
 ... )
 >>> client = run_job(
 ...     image="python:3.12",
-...     command=["sh", "-c", 'curl --retry 10 --retry-connrefused "http://${HF_NETWORK_GROUP_PREFIX}master:8000/"'],
+...     command=["sh", "-c", 'curl --retry 10 --retry-connrefused "http://master:8000/"'],
 ...     network_group="train",
 ... )
 >>> server.network
 JobNetwork(group='train', aliases=['master'])
 ```
 
-Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 34 characters max.
+Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 40 characters max, with at most 10 aliases per Job.
 
 ## Configure Job Timeout
 
