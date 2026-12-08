@@ -788,6 +788,8 @@ def jobs_run(
     set_output_format(format, json_output, quiet)
     if command and command[0] == "--":  # keep `hf jobs run IMAGE -- CMD` working
         command = command[1:]
+        if not command:
+            raise CLIError("Missing argument 'COMMAND...'.")
     env_map = parse_env_map(env, env_file)
     secrets_map = _parse_secrets_map(secrets, secrets_file, dry_run=dry_run)
     labels_map = _parse_labels_map(label, name=name) or {}
