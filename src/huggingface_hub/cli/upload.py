@@ -55,7 +55,7 @@ def upload(
     local_path: Annotated[
         str | None,
         Argument(
-            help="Local path to the file or folder to upload. Wildcard patterns are supported. Defaults to current directory.",
+            help="Local path to the file or folder to upload. Wildcard patterns are supported. Defaults to a local file or folder matching the repo name (pass '.' for the current directory).",
         ),
     ] = None,
     path_in_repo: Annotated[
@@ -106,7 +106,7 @@ def upload(
     every: Annotated[
         float | None,
         Option(
-            help="If set, a background job is scheduled to create commits every `every` minutes.",
+            help="If set, periodically commit changes every `every` minutes (keeps running in the foreground until interrupted).",
         ),
     ] = None,
     token: TokenOpt = None,
