@@ -5717,42 +5717,22 @@ class TestSkillGeneration:
         md = build_skill_md()
         assert md.startswith("---\nname: hf-cli")
         assert "## Commands" in md
-        assert "## Common options" in md
-        assert "## Uploading agent session traces" in md
-        assert "## Scripting with `--json` and `jq`" in md
-        assert "## Tips" in md
-        assert "Use `hf <command> --help` for full options, descriptions, usage, and real-world examples" in md
+        assert "## Golden paths" in md
+        assert "Share an agent session trace" in md
+        assert "Run `hf <command> --help` before using a command for the first time" in md
 
-    def test_build_skill_md_expands_nested_groups(self) -> None:
-        """Nested groups like `hf repos tag` should be expanded to leaf commands."""
+    def test_build_skill_md_lists_subcommands_per_group(self) -> None:
+        """Nested groups like `hf repos tag` should be expanded to leaf commands, with aliases."""
         md = build_skill_md()
-        assert "hf repos tag create" in md
-        assert "hf repos tag delete" in md
-        assert "hf repos branch create" in md
+        repos_line = [line for line in md.splitlines() if line.startswith("- `hf repos`")][0]
+        assert "`tag create`" in repos_line
+        assert "`branch create`" in repos_line
+        assert "`list (ls)`" in repos_line
 
-    def test_build_skill_md_shows_inline_flags(self) -> None:
+    def test_build_skill_md_shows_top_level_signatures(self) -> None:
         md = build_skill_md()
-        download_line = [line for line in md.splitlines() if "hf download" in line][0]
-        # Command-specific flags appear inline
-        assert "--include TEXT" in download_line
-        assert "--local-dir TEXT" in download_line
-        # Common flags appear inline, except --token
-        assert "--token" not in download_line
-        # Enum options render their choices inline rather than a generic CHOICE/VALUE hint
-        assert "--type [model|dataset|space|kernel]" in download_line
-        assert "--format" not in download_line
-
-    def test_format_params_distinguishes_options_from_arguments(self) -> None:
-        """Required options must render with --prefix, positional args as UPPER_CASE."""
-        md = build_skill_md()
-        webhooks_create_line = [line for line in md.splitlines() if "hf webhooks create" in line][0]
-        assert "--watch TEXT" in webhooks_create_line, "Required option --watch should have -- prefix"
-        assert "` watch`" not in webhooks_create_line, "Should not render as bare 'watch'"
-
-    def test_common_options_glossary(self) -> None:
-        md = build_skill_md()
-        assert "`--format`" in md
-        assert "`--revision`" in md
+        assert "- `hf upload REPO_ID [LOCAL_PATH] [PATH_IN_REPO]`" in md
+        assert "--include" not in md.split("## Golden paths")[0]
 
     def test_collect_leaf_commands_finds_deeply_nested(self) -> None:
         from click import Context, Group
