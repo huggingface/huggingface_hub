@@ -58,7 +58,8 @@ FILELOCK_LOG_EVERY_SECONDS = 10
 # Git-related constants
 
 DEFAULT_REVISION = "main"
-REGEX_COMMIT_OID = re.compile(r"[A-Fa-f0-9]{5,40}")
+# Full or abbreviated commit OID, in a SHA-1 (40 hex chars) or SHA-256 (64 hex chars) repo
+REGEX_COMMIT_OID = re.compile(r"[A-Fa-f0-9]{5,64}")
 
 HUGGINGFACE_CO_URL_HOME = "https://huggingface.co/"
 
