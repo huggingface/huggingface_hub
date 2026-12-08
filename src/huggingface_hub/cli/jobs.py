@@ -750,6 +750,7 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
         "hf jobs run -e FOO=foo python:3.12 python script.py",
         "hf jobs run --secrets HF_TOKEN python:3.12 python script.py",
         "hf jobs run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt python:3.12 python script.py",
+        "hf jobs run -v ./inputs:/inputs python:3.12 python script.py",
     ],
 )
 def jobs_run(
@@ -780,7 +781,7 @@ def jobs_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a Job."""
+    """Run a Job and stream logs until completion (pass `--detach` to return immediately)."""
     set_output_format(format, json_output, quiet)
     env_map = parse_env_map(env, env_file)
     secrets_map = _parse_secrets_map(secrets, secrets_file, dry_run=dry_run)
@@ -1256,7 +1257,7 @@ def jobs_rerun(
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Run a new Job with an existing Job's spec."""
+    """Run a new Job with an existing Job's spec (streams logs unless `--detach`)."""
     job_id, namespace = _parse_namespace_from_job_id(job_id, namespace)
     api = get_hf_api(token=token)
     job = api.rerun_job(job_id=job_id, namespace=namespace)
@@ -1473,7 +1474,8 @@ jobs_cli.add_group(uv_app, name="uv")
         "hf jobs uv run --detach my_script.py",
         "hf jobs uv run --flavor a10g-small ml_training.py",
         "hf jobs uv run --with transformers train.py",
-        "hf jobs uv run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt script.py",
+        "hf jobs uv run -v hf://org/my-model:/model -v hf://buckets/org/b:/mnt script.py",
+        "hf jobs uv run -v ./inputs:/inputs script.py",
         "hf jobs uv run --dry-run script.py",
     ],
 )
@@ -1508,7 +1510,7 @@ def jobs_uv_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a UV script (local file or URL) on HF infrastructure"""
+    """Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`)."""
     set_output_format(format, json_output, quiet)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
@@ -2035,7 +2037,7 @@ def scheduled_uv_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a UV script (local file or URL) on HF infrastructure"""
+    """Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults."""
     set_output_format(format, json_output, quiet)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
