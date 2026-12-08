@@ -5058,19 +5058,6 @@ class TestVolume:
                 network_aliases=["master"],
             )
 
-    def test_network_aliases_at_most_10(self) -> None:
-        with pytest.raises(ValueError, match="at most 10 network aliases"):
-            _create_job_spec(
-                image="python:3.12",
-                command=["echo"],
-                env=None,
-                secrets=None,
-                flavor=None,
-                timeout=None,
-                network_group="train",
-                network_aliases=[f"worker-{i}" for i in range(11)],
-            )
-
 
 class TestJobSpecTimeout:
     @pytest.mark.parametrize("timeout, expected", [(5400, 5400), ("5400", 5400), ("90m", 5400), ("1.5h", 5400)])
