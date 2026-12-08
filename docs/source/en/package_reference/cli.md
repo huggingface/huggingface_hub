@@ -2594,8 +2594,8 @@ $ hf jobs [OPTIONS] COMMAND [ARGS]...
 * `labels`: Update labels on a Job.
 * `list`: List Jobs. [alias: ls, ps]
 * `logs`: Fetch the logs of a Job.
-* `rerun`: Run a new Job with an existing Job's spec.
-* `run`: Run a Job.
+* `rerun`: Run a new Job with an existing Job's spec (streams logs unless `--detach`).
+* `run`: Run a Job and stream logs until completion (pass `--detach` to return immediately).
 * `scheduled`: Create and manage scheduled Jobs on the Hub.
 * `ssh`: SSH into a running Job.
 * `stats`: Fetch the resource usage statistics and metrics of Jobs.
@@ -2839,7 +2839,7 @@ Learn more
 
 ### `hf jobs rerun`
 
-Run a new Job with an existing Job's spec.
+Run a new Job with an existing Job's spec (streams logs unless `--detach`).
 
 **Usage**:
 
@@ -2871,7 +2871,7 @@ Learn more
 
 ### `hf jobs run`
 
-Run a Job.
+Run a Job and stream logs until completion (pass `--detach` to return immediately).
 
 **Usage**:
 
@@ -2918,6 +2918,7 @@ Examples
   $ hf jobs run -e FOO=foo python:3.12 python script.py
   $ hf jobs run --secrets HF_TOKEN python:3.12 python script.py
   $ hf jobs run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt python:3.12 python script.py
+  $ hf jobs run -v ./inputs:/inputs python:3.12 python script.py
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -3270,11 +3271,11 @@ $ hf jobs scheduled uv [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `run`: Run a UV script (local file or URL) on HF infrastructure
+* `run`: Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults.
 
 ##### `hf jobs scheduled uv run`
 
-Run a UV script (local file or URL) on HF infrastructure
+Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults.
 
 **Usage**:
 
@@ -3416,11 +3417,11 @@ $ hf jobs uv [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `run`: Run a UV script (local file or URL) on HF infrastructure
+* `run`: Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`).
 
 #### `hf jobs uv run`
 
-Run a UV script (local file or URL) on HF infrastructure
+Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`).
 
 **Usage**:
 
@@ -3469,7 +3470,8 @@ Examples
   $ hf jobs uv run --detach my_script.py
   $ hf jobs uv run --flavor a10g-small ml_training.py
   $ hf jobs uv run --with transformers train.py
-  $ hf jobs uv run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt script.py
+  $ hf jobs uv run -v hf://org/my-model:/model -v hf://buckets/org/b:/mnt script.py
+  $ hf jobs uv run -v ./inputs:/inputs script.py
   $ hf jobs uv run --dry-run script.py
 
 Learn more
