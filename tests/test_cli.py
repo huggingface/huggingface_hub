@@ -4164,6 +4164,29 @@ class TestJobsCommand:
         assert result.exit_code == 0
         assert result.output.strip() == ""
 
+    @pytest.mark.parametrize(
+        "args, expect_hint",
+        [
+            (["jobs", "ls", "--label", "run=eval-1"], True),
+            (["jobs", "ls", "--name", "my-job"], True),
+            (["jobs", "ls", "-a", "--label", "run=eval-1"], False),
+            (["jobs", "ls", "--status", "error", "--label", "run=eval-1"], False),
+            (["jobs", "scheduled", "ls", "--label", "env=prod"], True),
+            (["jobs", "scheduled", "ls", "-a", "--label", "env=prod"], False),
+            (["jobs", "scheduled", "ls", "--status", "suspended", "--label", "env=prod"], False),
+        ],
+    )
+    def test_ls_empty_label_filter_hints_all(self, runner: CliRunner, args: list[str], expect_hint: bool) -> None:
+        """Filtering by --label/--name without -a or --status should hint to pass -a/--all."""
+        with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:
+            api = api_cls.return_value
+            api.list_jobs.return_value = []
+            api.list_scheduled_jobs.return_value = []
+            result = runner.invoke(app, args)
+        assert result.exit_code == 0
+        assert "matched filters:" in result.stdout
+        assert ("`-a`/`--all`" in result.stderr) is expect_hint
+
     def test_run_with_volumes(self, runner: CliRunner) -> None:
         job = Mock(id="job-id", url="https://huggingface.co/jobs/me/job-id")
         with patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls:

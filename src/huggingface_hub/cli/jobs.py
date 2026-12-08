@@ -1194,6 +1194,11 @@ def jobs_ps(
                 [*(f"status={s}" for s in raw_statuses), *(f"label={k}={v}" for k, v in labels.items())]
             )
             out.text(f"No jobs matched filters: {filters_msg}")
+            if not all and not raw_statuses:
+                out.hint(
+                    "Only running and scheduling jobs are shown by default. "
+                    "Use `-a`/`--all` to include finished (and failed) jobs."
+                )
         elif not all:
             out.hint("No running jobs. Use `-a`/`--all` to include finished (and failed) jobs.")
 
@@ -1850,6 +1855,10 @@ def scheduled_ps(
                 [*(f"status={s}" for s in raw_statuses), *(f"label={k}={v}" for k, v in labels.items())]
             )
             out.text(f"No scheduled jobs matched filters: {filters_msg}")
+            if not all and not raw_statuses:
+                out.hint(
+                    "Only active scheduled jobs are shown by default. Use `-a`/`--all` to include suspended ones."
+                )
         elif not all:
             out.hint("No active scheduled jobs. Use `-a`/`--all` to include suspended ones.")
     if items:
