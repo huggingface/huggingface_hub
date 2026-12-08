@@ -3309,7 +3309,7 @@ class InferenceClient:
         Example:
         ```py
         >>> from huggingface_hub import InferenceClient
-        >>> client = InferenceClient("https://jzgu0buei5.us-east-1.aws.endpoints.huggingface.cloud")
+        >>> client = InferenceClient("https://jzgu0buei5.endpoints.huggingface.cloud")
         >>> client.health_check()
         True
         ```

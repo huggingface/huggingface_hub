@@ -65,7 +65,7 @@ Create an empty repository with [`create_repo`] and give it a name with the `rep
 ```py
 >>> from huggingface_hub import create_repo
 >>> create_repo("lysandre/test-model")
-'https://huggingface.co/lysandre/test-model'
+RepoUrl('https://huggingface.co/lysandre/test-model', endpoint='https://huggingface.co', repo_type='model', repo_id='lysandre/test-model')
 ```
 
 Or via CLI:
@@ -81,7 +81,7 @@ By default, [`create_repo`] creates a model repository. But you can use the `rep
 ```py
 >>> from huggingface_hub import create_repo
 >>> create_repo("lysandre/test-dataset", repo_type="dataset")
-'https://huggingface.co/datasets/lysandre/test-dataset'
+RepoUrl('https://huggingface.co/datasets/lysandre/test-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='lysandre/test-dataset')
 ```
 
 Or via CLI:
@@ -294,7 +294,7 @@ A repository can be public or private. A private repository is only visible to y
 Or via CLI:
 
 ```bash
->>> hf repos settings lysandre/test-private --private true
+>>> hf repos settings lysandre/test-private --private
 ```
 
 ### Change a repository's resource group

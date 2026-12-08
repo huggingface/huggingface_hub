@@ -134,13 +134,17 @@ def upload(
         uri = parse_hf_uri(repo_id)
         if uri.is_bucket:
             raise CLIError("Buckets are not supported by `hf upload`. Use `hf sync` instead.")
+        # `parse_hf_uri` strips trailing slashes, so restore it when the URI targets a folder (e.g. `weights/`).
+        uri_path = uri.path_in_repo
+        if uri_path and repo_id.endswith("/"):
+            uri_path += "/"
         repo_id, repo_type_str, revision = uri.id, uri.type, uri.revision
-        if uri.path_in_repo:
+        if uri_path:
             if path_in_repo is not None:
                 raise CLIError(
-                    f"Cannot combine a path in the hf:// URI ('{uri.path_in_repo}') with the `path_in_repo` argument ('{path_in_repo}')."
+                    f"Cannot combine a path in the hf:// URI ('{uri_path}') with the `path_in_repo` argument ('{path_in_repo}')."
                 )
-            path_in_repo = uri.path_in_repo
+            path_in_repo = uri_path
     else:
         repo_type_str = (repo_type or RepoType.model).value
 
@@ -286,6 +290,13 @@ def _resolve_upload_paths(
 
     if path_in_repo is None and os.path.isfile(local_path):
         return local_path, os.path.basename(local_path), resolved_include
+    if os.path.isfile(local_path):
+        if path_in_repo in (".", "./"):
+            return local_path, os.path.basename(local_path), resolved_include
+        if path_in_repo is not None and path_in_repo.endswith("/"):
+            prefix = path_in_repo.rstrip("/")
+            target = f"{prefix}/{os.path.basename(local_path)}" if prefix else os.path.basename(local_path)
+            return local_path, target, resolved_include
     if path_in_repo is None:
         return local_path, ".", resolved_include
     return local_path, path_in_repo, resolved_include

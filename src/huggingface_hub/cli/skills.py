@@ -112,6 +112,7 @@ How to pick between a dataset and a bucket? Choose a Storage Bucket for quick on
 
 - Use `hf <command> --help` for full options, descriptions, usage, and real-world examples
 - Authenticate with `hf auth login` or the `HF_TOKEN` env var
+- If the user needs to create a scoped token for you, send a prefilled link instead of steps, e.g. `https://huggingface.co/settings/tokens/new?displayName=my-sync&repos=bucket:user/my-bucket&repoPermissions=repo.write`. They review it and click Create token. All params: https://huggingface.co/docs/hub/security-tokens#prefill-the-new-token-form-with-a-link
 - Update the CLI with `hf update` (uses the correct command for the detected install method)
 - Print this skill with `hf --skills`
 """

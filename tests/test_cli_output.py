@@ -189,6 +189,26 @@ some-org/some-very-long-model-n...     9
     )
 
 
+@pytest.mark.parametrize("keep_id", [False, True])
+def test_table_keep_id(monkeypatch, capsys, keep_id):
+    """`keep_id` keeps the id column whole and shrinks the others; without it the id column shrinks as before."""
+    monkeypatch.setattr(shutil, "get_terminal_size", lambda *_: os.terminal_size((40, 24)))
+
+    long_id = "some-org/some-very-long-model-name"
+    o = Output()
+    o.set_mode(HUMAN)
+    o.table(
+        [{"id": long_id, "description": "a description long enough to overflow"}],
+        headers=["id", "description"],
+        id_key="id",
+        keep_id=keep_id,
+    )
+
+    out = capsys.readouterr().out
+    assert (long_id in out) is keep_id
+    assert "..." in out
+
+
 def test_table_no_truncate(monkeypatch, capsys):
     """--no-truncate bypasses adaptive truncation even when the table overflows the terminal."""
     monkeypatch.setattr(shutil, "get_terminal_size", lambda *_: os.terminal_size((40, 24)))

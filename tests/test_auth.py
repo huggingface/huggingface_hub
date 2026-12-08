@@ -10,6 +10,7 @@ import pytest
 
 from huggingface_hub import constants
 from huggingface_hub._login import (
+    _already_logged_in_message,
     _device_code_login,
     _format_expiration,
     _set_active_token,
@@ -130,6 +131,24 @@ class TestSetActiveToken:
         non_existent_token = "non_existent"
         with pytest.raises(ValueError, match="Token non_existent not found in .*"):
             _set_active_token(non_existent_token, add_to_git_credential=False)
+
+
+class TestAlreadyLoggedInMessage:
+    def test_not_logged_in(self):
+        assert _already_logged_in_message() is None
+
+    def test_active_token_is_saved(self):
+        _save_token(TOKEN, "test_token")
+        _set_active_token("test_token", add_to_git_credential=False)
+        message = _already_logged_in_message()
+        assert "You are already logged in with token `test_token`" in message
+        assert "hf auth logout --token-name test_token" in message
+
+    def test_active_token_not_saved(self):
+        # Token file written outside of `hf auth login` (older version, external tool): nothing to say
+        with open(constants.HF_TOKEN_PATH, "w") as f:
+            f.write(TOKEN)
+        assert _already_logged_in_message() is None
 
 
 class TestLogin:
