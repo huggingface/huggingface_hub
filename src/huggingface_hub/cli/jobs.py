@@ -458,7 +458,7 @@ ImageOpt = Annotated[
 FlavorOpt = Annotated[
     str | None,
     Option(
-        help="Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.",
+        help="Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.",
         click_type=SoftChoice(JobHardware),
     ),
 ]
@@ -1200,7 +1200,7 @@ def jobs_ps(
 
 @jobs_cli.command("hardware", examples=["hf jobs hardware"])
 def jobs_hardware() -> None:
-    """List available hardware options for Jobs"""
+    """List hardware flavors for Jobs with specs, pricing, and live availability."""
     api = get_hf_api()
     hardware_list = api.list_jobs_hardware()
     items = []
