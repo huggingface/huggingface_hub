@@ -78,6 +78,14 @@ hf jobs uv run --flavor a10g-small --timeout 2h --scheduling-timeout 10m --secre
 hf jobs wait JOB_ID || hf jobs logs JOB_ID
 ```
 
+Push a container image to the Hub registry (`cr.hf.co`) and use it in a Job (needs the `hf-containers` extension):
+```bash
+hf extensions install hf-containers
+hf containers create myuser/my-app --private
+hf containers build -t cr.hf.co/myuser/my-app:v1 .   # or copy an existing image: hf containers copy python:3.12 cr.hf.co/myuser/my-app:v1
+hf jobs run cr.hf.co/myuser/my-app:v1 python train.py
+```
+
 Share an agent session trace (the Hub's trace viewer renders raw `.jsonl` / `.json`, no conversion needed):
 ```bash
 hf upload datasets/myuser/agent-sessions ./session.jsonl --private
@@ -97,7 +105,6 @@ Always default to `--private` unless asked otherwise: session traces can contain
 - Dataset repo vs bucket: use a repo for data to publish, share or version (git-based, keeps history); use a bucket (`hf buckets`, `hf sync`) for mutable S3-like storage without history, e.g. checkpoints, logs and intermediate artifacts. For session traces, a bucket suits quick sharing or syncing as you work, a dataset suits publishing many traces (e.g. for fine-tuning, RL post-training or analysis).
 - Job vs sandbox: use `hf jobs` to run one command to completion (training, batch inference, evals, scheduled tasks); use `hf sandbox` for a machine to iterate on with repeated `exec` and `cp` calls, and kill it when done.
 - `hf jobs uv run script.py` installs the script's dependencies (inline metadata or `--with`); `hf jobs run IMAGE COMMAND...` runs any Docker image.
-- Container images live on the Hub registry (`cr.hf.co`): to build, push, pull or copy one (e.g. for `hf jobs run`), install the extension with `hf extensions install hf-containers`, then run `hf containers --help`.
 
 ## Finding and moving files
 
