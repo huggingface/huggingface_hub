@@ -2287,7 +2287,7 @@ Pass `--network-group <name>` to `hf jobs run` (or `hf jobs uv run`) to let Jobs
 >>> hf jobs run --detach --network-group train python:3.12 curl --retry 10 --retry-connrefused "http://master:8000/"
 ```
 
-Members are resolvable before they are ready, so connect with retries. Group names are lowercase alphanumerics and dashes, 46 characters max. Aliases follow the same charset, up to 40 characters, up to 9 per job, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Groups currently run on a single cluster.
+Members are resolvable before they are ready, so connect with retries. Group names are lowercase alphanumerics and dashes, 46 characters max. Aliases follow the same charset, up to 40 characters, up to 10 per job, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Groups currently run on a single cluster.
 
 ### UV Scripts (Experimental)
 

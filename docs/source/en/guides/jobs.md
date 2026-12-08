@@ -434,7 +434,7 @@ Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in 
 JobNetwork(group='train', aliases=['master'])
 ```
 
-Members are resolvable before they are ready, so connect with retries. Group names are lowercase alphanumerics and dashes, 46 characters max. Aliases follow the same charset, up to 40 characters, up to 9 per job, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Groups currently run on a single cluster.
+Members are resolvable before they are ready, so connect with retries. Group names are lowercase alphanumerics and dashes, 46 characters max. Aliases follow the same charset, up to 40 characters, up to 10 per job, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Groups currently run on a single cluster.
 
 ## Configure Job Timeout
 

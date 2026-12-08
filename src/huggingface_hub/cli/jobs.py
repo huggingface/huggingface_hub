@@ -569,7 +569,7 @@ NetworkAliasOpt = Annotated[
     list[str] | None,
     Option(
         "--network-alias",
-        help="Claim an alias in the network group. Members reach the jobs claiming it by that alias alone, with no prefix (e.g. `master`). Repeat the flag for several aliases, up to 9. Lowercase alphanumerics and dashes, 40 characters max, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Requires `--network-group`.",
+        help="Claim an alias in the network group. Members reach the jobs claiming it by that alias alone, with no prefix (e.g. `master`). Repeat the flag for several aliases, up to 10. Lowercase alphanumerics and dashes, 40 characters max, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Requires `--network-group`.",
     ),
 ]
 

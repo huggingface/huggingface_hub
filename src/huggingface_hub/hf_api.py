@@ -12834,7 +12834,7 @@ class HfApi:
             network_aliases (`list[str]`, *optional*):
                 Aliases this job claims in its network group. Members reach the jobs claiming an alias by that
                 alias alone, with no prefix (e.g. `master`). Several jobs may claim the same alias. Lowercase
-                alphanumerics and dashes, 40 characters max, up to 9 per job, unique within the job, and may not
+                alphanumerics and dashes, 40 characters max, up to 10 per job, unique within the job, and may not
                 start with `nw-`, `nwa-` or `ip-`. Requires `network_group`.
 
             resource_group_id (`str`, *optional*):
@@ -13613,7 +13613,7 @@ class HfApi:
             network_aliases (`list[str]`, *optional*):
                 Aliases this job claims in its network group. Members reach the jobs claiming an alias by that
                 alias alone, with no prefix (e.g. `master`). Several jobs may claim the same alias. Lowercase
-                alphanumerics and dashes, 40 characters max, up to 9 per job, unique within the job, and may not
+                alphanumerics and dashes, 40 characters max, up to 10 per job, unique within the job, and may not
                 start with `nw-`, `nwa-` or `ip-`. Requires `network_group`.
 
             resource_group_id (`str`, *optional*):
