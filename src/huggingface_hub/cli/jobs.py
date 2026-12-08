@@ -28,6 +28,7 @@ from queue import Empty, Queue
 from typing import Annotated, Any, TypeVar
 from urllib.parse import urlsplit
 
+import click
 import httpx2
 
 from huggingface_hub import HfApi, JobHardware, JobInfo, JobNetwork, JobStage, Volume, constants
@@ -785,6 +786,10 @@ def jobs_run(
 
     Options go before IMAGE: everything after it is passed to the container command as is.
     """
+    if command in (["--help"], ["-h"]):  # `hf jobs run IMAGE --help` shows help instead of running `--help`
+        ctx = click.get_current_context()
+        click.echo(ctx.get_help(), color=ctx.color)
+        ctx.exit()
     set_output_format(format, json_output, quiet)
     if command and command[0] == "--":  # keep `hf jobs run IMAGE -- CMD` working
         command = command[1:]

@@ -259,9 +259,13 @@ def _render_leaf(path_parts: list[str], cmd: Command) -> str:
     """Render a single leaf command as a markdown list entry."""
     help_text = (cmd.help or "").split("\n")[0].strip()
     params = _format_params(cmd)
+    flags = _get_flag_names(cmd, exclude=_INLINE_FLAG_EXCLUDE)
+    if flags and not cmd.context_settings.get("allow_interspersed_args", True):
+        # Options must come before the arguments (e.g. `hf jobs run`), so show them there.
+        parts = ["hf", *path_parts, f"[{' '.join(flags)}]"] + ([params] if params else [])
+        return f"- `{' '.join(parts)}` — {help_text}"
     parts = ["hf", *path_parts] + ([params] if params else [])
     entry = f"- `{' '.join(parts)}` — {help_text}"
-    flags = _get_flag_names(cmd, exclude=_INLINE_FLAG_EXCLUDE)
     if flags:
         entry += f" `[{' '.join(flags)}]`"
     return entry
