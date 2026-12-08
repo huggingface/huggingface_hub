@@ -569,7 +569,7 @@ NetworkAliasOpt = Annotated[
     list[str] | None,
     Option(
         "--network-alias",
-        help="Claim an alias in the network group. Members reach the jobs claiming it at `${HF_NETWORK_GROUP_PREFIX}<alias>`. Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 34 characters max, unique within the job. Requires `--network-group`.",
+        help="Claim an alias in the network group. Members reach the jobs claiming it by that alias alone, with no prefix (e.g. `master`). Repeat the flag for several aliases, up to 10. Lowercase alphanumerics and dashes, 40 characters max, unique within the job, and may not start with `nw-`, `nwa-` or `ip-`. Requires `--network-group`.",
     ),
 ]
 
@@ -732,7 +732,7 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
         out.hint(
             f"Joined network group '{group}'. Jobs of this namespace and resource group started with "
             f"`--network-group {group}` reach each other at `$HF_NETWORK_GROUP_HOSTNAME` (every member) "
-            "or `${HF_NETWORK_GROUP_PREFIX}<alias>` (members claiming an alias)."
+            "or by an alias alone, with no prefix (members claiming it)."
         )
     if detach:
         out.hint(f"Use `hf jobs logs -f {job_ref}` to stream logs, or `hf jobs inspect {job_ref}` to check status.")
