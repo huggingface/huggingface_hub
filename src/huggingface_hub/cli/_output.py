@@ -57,9 +57,11 @@ class Output:
 
     mode: OutputFormat
     no_truncate: bool
+    _text_skipped_warned: bool
 
     def __init__(self) -> None:
         self.no_truncate = False
+        self._text_skipped_warned = False
         self.set_mode()
 
     def set_mode(self, mode: OutputFormat = OutputFormat.auto) -> None:
@@ -97,7 +99,14 @@ class Output:
             case OutputFormat.agent:
                 if agent is not None:
                     _print_flush(agent)
-            # json/quiet: no-op
+            case OutputFormat.json | OutputFormat.quiet:
+                # Text is not printed in json/quiet modes: warn once so that empty stdout isn't mistaken for empty output.
+                if (human or agent) and not self._text_skipped_warned:
+                    self._text_skipped_warned = True
+                    self.warning(
+                        f"Text output is not printed with `--format {self.mode.value}`."
+                        " Use `--format agent` or `--format human` to see it."
+                    )
 
     def table(
         self,
