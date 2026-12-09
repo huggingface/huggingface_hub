@@ -24,6 +24,10 @@ Check the [`HfApi`] documentation page for the reference of methods to manage yo
 
 [[autodoc]] SpaceHardware
 
+### SpaceSecret
+
+[[autodoc]] SpaceSecret
+
 ### SpaceStage
 
 [[autodoc]] SpaceStage
