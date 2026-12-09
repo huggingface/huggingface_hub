@@ -383,7 +383,7 @@ async def _async_yield_from(client: "AsyncInferenceClient", response: httpx2.Res
 # when available.
 #
 # For more details, see https://github.com/huggingface/text-generation-inference and
-# https://huggingface.co/docs/api-inference/detailed_parameters#text-generation-task.
+# https://huggingface.co/docs/inference-providers/tasks/text-generation.
 
 _UNSUPPORTED_TEXT_GENERATION_KWARGS: dict[str | None, list[str]] = {}
 
