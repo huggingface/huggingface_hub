@@ -42,7 +42,7 @@ from .utils import (
     parse_hf_uri,
 )
 from .utils._hf_uris import _looks_like_hf_url
-from .utils._paths import _normalize_separators
+from .utils._paths import _add_wildcard_to_directories, _normalize_separators
 
 
 if TYPE_CHECKING:
@@ -382,9 +382,14 @@ class FilterMatcher:
             exclude_patterns: Patterns to exclude (from --exclude)
             filter_rules: Rules from filter file as list of ("+"/"-", pattern) tuples
         """
-        self.include_patterns = [_normalize_separators(p) for p in include_patterns or []]
-        self.exclude_patterns = [_normalize_separators(p) for p in exclude_patterns or []]
-        self.filter_rules = [(sign, _normalize_separators(p)) for sign, p in filter_rules or []]
+        # Match `filter_repo_objects`: a trailing `/` denotes a directory and must expand to
+        # `dir/*`, otherwise `fnmatchcase` can never match a file path (which never ends with `/`).
+        def normalize(pattern: str) -> str:
+            return _add_wildcard_to_directories(_normalize_separators(pattern))
+
+        self.include_patterns = [normalize(p) for p in include_patterns or []]
+        self.exclude_patterns = [normalize(p) for p in exclude_patterns or []]
+        self.filter_rules = [(sign, normalize(p)) for sign, p in filter_rules or []]
 
     def matches(self, path: str) -> bool:
         """Check if a path should be included based on the filter rules.
