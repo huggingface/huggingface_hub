@@ -458,7 +458,7 @@ ImageOpt = Annotated[
 FlavorOpt = Annotated[
     str | None,
     Option(
-        help="Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.",
+        help="Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.",
         click_type=SoftChoice(JobHardware),
     ),
 ]
@@ -569,7 +569,7 @@ NetworkAliasOpt = Annotated[
     list[str] | None,
     Option(
         "--network-alias",
-        help="Claim an alias in the network group. Members reach the jobs claiming it at `${HF_NETWORK_GROUP_PREFIX}<alias>`. Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 34 characters max, unique within the job. Requires `--network-group`.",
+        help="Claim an alias in the network group. Members reach the jobs claiming it at the bare alias as hostname (e.g. `master`). Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 40 characters max, at most 10 per job, unique within the job. Requires `--network-group`.",
     ),
 ]
 
@@ -729,10 +729,11 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
         out.hint(f"Use `hf jobs ssh {job_ref}` to open an SSH session into the job.")
     if isinstance(job.network, JobNetwork):
         group = job.network.group
+        aliases = ", ".join(f"`{alias}`" for alias in job.network.aliases)
         out.hint(
             f"Joined network group '{group}'. Jobs of this namespace and resource group started with "
             f"`--network-group {group}` reach each other at `$HF_NETWORK_GROUP_HOSTNAME` (every member) "
-            "or `${HF_NETWORK_GROUP_PREFIX}<alias>` (members claiming an alias)."
+            + (f"and this job at {aliases}." if aliases else "or at the aliases they claim.")
         )
     if detach:
         out.hint(f"Use `hf jobs logs -f {job_ref}` to stream logs, or `hf jobs inspect {job_ref}` to check status.")
@@ -750,6 +751,7 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
         "hf jobs run -e FOO=foo python:3.12 python script.py",
         "hf jobs run --secrets HF_TOKEN python:3.12 python script.py",
         "hf jobs run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt python:3.12 python script.py",
+        "hf jobs run -v ./inputs:/inputs python:3.12 python script.py",
     ],
 )
 def jobs_run(
@@ -780,7 +782,7 @@ def jobs_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a Job."""
+    """Run a Job and stream logs until completion (pass `--detach` to return immediately)."""
     set_output_format(format, json_output, quiet)
     env_map = parse_env_map(env, env_file)
     secrets_map = _parse_secrets_map(secrets, secrets_file, dry_run=dry_run)
@@ -1194,13 +1196,18 @@ def jobs_ps(
                 [*(f"status={s}" for s in raw_statuses), *(f"label={k}={v}" for k, v in labels.items())]
             )
             out.text(f"No jobs matched filters: {filters_msg}")
+            if not all and not raw_statuses:
+                out.hint(
+                    "Only running and scheduling jobs are shown by default. "
+                    "Use `-a`/`--all` to include finished (and failed) jobs."
+                )
         elif not all:
             out.hint("No running jobs. Use `-a`/`--all` to include finished (and failed) jobs.")
 
 
 @jobs_cli.command("hardware", examples=["hf jobs hardware"])
 def jobs_hardware() -> None:
-    """List available hardware options for Jobs"""
+    """List hardware flavors for Jobs with specs, pricing, and live availability."""
     api = get_hf_api()
     hardware_list = api.list_jobs_hardware()
     items = []
@@ -1256,7 +1263,7 @@ def jobs_rerun(
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Run a new Job with an existing Job's spec."""
+    """Run a new Job with an existing Job's spec (streams logs unless `--detach`)."""
     job_id, namespace = _parse_namespace_from_job_id(job_id, namespace)
     api = get_hf_api(token=token)
     job = api.rerun_job(job_id=job_id, namespace=namespace)
@@ -1473,7 +1480,8 @@ jobs_cli.add_group(uv_app, name="uv")
         "hf jobs uv run --detach my_script.py",
         "hf jobs uv run --flavor a10g-small ml_training.py",
         "hf jobs uv run --with transformers train.py",
-        "hf jobs uv run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt script.py",
+        "hf jobs uv run -v hf://org/my-model:/model -v hf://buckets/org/b:/mnt script.py",
+        "hf jobs uv run -v ./inputs:/inputs script.py",
         "hf jobs uv run --dry-run script.py",
     ],
 )
@@ -1508,7 +1516,7 @@ def jobs_uv_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a UV script (local file or URL) on HF infrastructure"""
+    """Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`)."""
     set_output_format(format, json_output, quiet)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
@@ -1850,6 +1858,10 @@ def scheduled_ps(
                 [*(f"status={s}" for s in raw_statuses), *(f"label={k}={v}" for k, v in labels.items())]
             )
             out.text(f"No scheduled jobs matched filters: {filters_msg}")
+            if not all and not raw_statuses:
+                out.hint(
+                    "Only active scheduled jobs are shown by default. Use `-a`/`--all` to include suspended ones."
+                )
         elif not all:
             out.hint("No active scheduled jobs. Use `-a`/`--all` to include suspended ones.")
     if items:
@@ -2035,7 +2047,7 @@ def scheduled_uv_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a UV script (local file or URL) on HF infrastructure"""
+    """Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults."""
     set_output_format(format, json_output, quiet)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
