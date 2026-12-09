@@ -1223,6 +1223,68 @@ class TestDownloadCommand:
         assert kwargs["allow_patterns"] == ["art/**"]
         assert kwargs["ignore_patterns"] is None
 
+    @pytest.mark.parametrize(
+        "url_path, repo_id, repo_type, revision, filename",
+        [
+            ("zai-org/GLM-5.1/blob/main/config.json", "zai-org/GLM-5.1", "model", "main", "config.json"),
+            (
+                "datasets/author/dataset/blob/feature%2Fdata/data/train%20set.csv?download=true",
+                "author/dataset",
+                "dataset",
+                "feature/data",
+                "data/train set.csv",
+            ),
+        ],
+    )
+    def test_download_file_url(
+        self, runner: CliRunner, url_path: str, repo_id: str, repo_type: str, revision: str, filename: str
+    ) -> None:
+        with (
+            patch("huggingface_hub.cli.download.snapshot_download") as snapshot_mock,
+            patch("huggingface_hub.cli.download.hf_hub_download", return_value="path") as download_mock,
+        ):
+            result = runner.invoke(app, ["download", f"{constants.ENDPOINT}/{url_path}"])
+        assert download_mock.call_count == 1, result.output
+        assert result.exit_code == 0, result.output
+        assert "path" in result.stdout
+        snapshot_mock.assert_not_called()
+        kwargs = download_mock.call_args.kwargs
+        assert kwargs["repo_id"] == repo_id
+        assert kwargs["repo_type"] == repo_type
+        assert kwargs["revision"] == revision
+        assert kwargs["filename"] == filename
+
+    @pytest.mark.parametrize(
+        "url_path, extra_args, expected_error",
+        [
+            ("author/model/tree/main/data", [], "Expected a Hub file URL"),
+            ("author/model/blob/main", [], "Expected a Hub file URL"),
+            ("author/model/blob/main/data/", [], "Expected a Hub file URL"),
+            ("author/model/blob/main/config.json", ["--revision", "other"], "'--revision' cannot be used"),
+            ("author/model/blob/main/config.json", ["--repo-type", "dataset"], "'--repo-type' cannot be used"),
+            ("author/model/blob/main/config.json", ["other.json"], "with positional filenames"),
+        ],
+    )
+    def test_reject_incompatible_file_url_inputs(
+        self, runner: CliRunner, url_path: str, extra_args: list[str], expected_error: str
+    ) -> None:
+        with (
+            patch("huggingface_hub.cli.download.snapshot_download") as snapshot_mock,
+            patch("huggingface_hub.cli.download.hf_hub_download") as download_mock,
+        ):
+            result = runner.invoke(app, ["download", f"{constants.ENDPOINT}/{url_path}", *extra_args])
+        assert result.exit_code != 0
+        assert expected_error in str(result.exception)
+        download_mock.assert_not_called()
+        snapshot_mock.assert_not_called()
+
+    def test_download_file_url_on_wrong_host(self, runner: CliRunner) -> None:
+        with patch("huggingface_hub.cli.download.snapshot_download") as snapshot_mock:
+            result = runner.invoke(app, ["download", "https://example.com/author/model/blob/main/config.json"])
+        assert result.exit_code != 0
+        assert "Expected a Hub file URL" in str(result.exception)
+        snapshot_mock.assert_not_called()
+
     def test_download_without_args_prints_help(self, runner: CliRunner) -> None:
         """`hf download` without args should print help (like groups do), not error out."""
         result = runner.invoke(app, ["download"])

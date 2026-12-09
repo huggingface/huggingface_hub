@@ -293,6 +293,15 @@ To download a file located in a subdirectory of the repo, you should provide the
 >>> hf download HiDream-ai/HiDream-I1-Full text_encoder/model.safetensors
 ```
 
+You can also paste the URL copied from the file's Hub page (a `/blob/` URL on your configured Hub endpoint):
+
+```bash
+>>> hf download https://huggingface.co/openai-community/gpt2/blob/main/config.json
+```
+
+The URL already selects the repository type, revision, and file, so do not combine it with `--repo-type`,
+`--revision`, or extra filenames.
+
 ### Download an entire repository
 
 In some cases, you just want to download all the files from a repository. This can be done by just specifying the repo id:

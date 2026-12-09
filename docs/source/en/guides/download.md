@@ -147,6 +147,12 @@ returned path to the terminal.
 /home/wauplin/.cache/huggingface/hub/models--gpt2/snapshots/11c5a3d5811f50298f278a704980280950aedb10/config.json
 ```
 
+You can also paste a file page URL from the Hub:
+
+```bash
+>>> hf download https://huggingface.co/openai-community/gpt2/blob/main/config.json
+```
+
 You can download multiple files at once which displays a progress bar and returns the snapshot path in which the files
 are located:
 
