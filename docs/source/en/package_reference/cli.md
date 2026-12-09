@@ -80,7 +80,7 @@ $ hf auth [OPTIONS] COMMAND [ARGS]...
 * `list`: List all stored access tokens. [alias: ls]
 * `login`: Login from your browser, or using a token from huggingface.co/settings/tokens.
 * `logout`: Logout from a specific token.
-* `revoke`: Revoke access tokens, e.g. leaked ones.
+* `revoke`: Revoke access tokens, e.g.
 * `switch`: Switch between access tokens.
 * `token`: Print the current access token to stdout.
 * `whoami`: Find out which huggingface.co account you are logged in as.
@@ -2772,7 +2772,7 @@ $ hf jobs list | ls | ps [OPTIONS]
 **Options**:
 
 * `-a, --all`: Show all Jobs (default shows running and scheduling). Cannot be combined with --status.
-* `--status [COMPLETED|CANCELED|ERROR|DELETED|SCHEDULING|RUNNING]`: Only show Jobs with the given status. Comma-separated or repeated, e.g. `--status running,scheduling`.
+* `--status [completed|canceled|error|deleted|scheduling|running]`: Only show Jobs with the given status. Comma-separated or repeated, e.g. `--status running,scheduling`.
 * `-l, --label TEXT`: Only show Jobs with the given `key=value` label. Repeat to require several labels, e.g. `--label env=prod --label team=ml`.
 * `--name TEXT`: Only show Jobs with the given name (shortcut for `--label name=NAME`).
 * `--limit INTEGER`: Maximum number of Jobs to display. Set to 0 to show all (no limit).  [default: 100]

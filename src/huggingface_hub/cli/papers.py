@@ -123,7 +123,7 @@ def papers_search(
     """Search papers on the Hub."""
     api = get_hf_api(token=token)
     results = [_dataclass_to_dict(paper_info) for paper_info in api.list_papers(query=query, limit=limit)]
-    out.table(results, headers=["id", "title", "summary", "upvotes", "published_at"])
+    out.table(results, headers=["id", "title", "ai_summary", "upvotes", "published_at"])
 
 
 @papers_cli.command(
