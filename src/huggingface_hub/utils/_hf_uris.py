@@ -320,6 +320,9 @@ def parse_hf_uri(uri: str, endpoint: str | None = None) -> HfUri:
         )
 
     type_, location = _split_type(body, raw=raw)
+    owner = location.split("/", 1)[0]
+    if (hint := _UNSUPPORTED_NAMESPACES.get(owner)) is not None:
+        raise HfUriError(uri=raw, msg=f"Unsupported namespace '{owner}/'.{hint}")
 
     if type_ == "bucket":
         return _parse_bucket_body(location, type_, raw=raw)
@@ -557,8 +560,6 @@ def _split_type(location: str, *, raw: str) -> tuple[constants.HfUriType, str]:
 
     first = location[:slash_idx]
     rest = location[slash_idx + 1 :]
-    if (hint := _UNSUPPORTED_NAMESPACES.get(first)) is not None:
-        raise HfUriError(uri=raw, msg=f"Unsupported namespace '{first}/'.{hint}")
     if first in constants.HF_URI_TYPE_PREFIXES:
         return constants.HF_URI_TYPE_PREFIXES[first], rest
     if (singular_plural := _TYPE_TO_PREFIX.get(first)) is not None:
