@@ -746,7 +746,7 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
 @jobs_cli.command(
     "run",
     # Like `docker run`: everything after IMAGE belongs to the container command, even `--format` or `-q`.
-    context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False},
+    context_settings={"allow_interspersed_args": False},
     examples=[
         "hf jobs run --name hello-world python:3.12 python -c 'print(\"Hello!\")'",
         "hf jobs run --detach python:3.12 python script.py",

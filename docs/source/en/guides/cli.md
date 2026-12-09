@@ -2011,13 +2011,6 @@ Running this will show the following output!
 This code ran with the following GPU: NVIDIA A10G
 ```
 
-Use `--` to separate Jobs options from arguments passed to your command or script.
-Jobs does not interpret options after `--`.
-
-```bash
->>> hf jobs run --flavor cpu-basic python:3.12 -- python --help
-```
-
 That's it! You're now running code on Hugging Face's infrastructure.
 
 ### Common Use Cases
@@ -2324,7 +2317,7 @@ rather than showing Jobs help:
 >>> hf jobs uv run --flavor t4-small train.py -- --help
 ```
 
-This also applies to the formatting flags: `hf jobs run`, `hf jobs uv run` and their `scheduled` variants consume `--format`, `--json` and `-q` wherever they appear, so use `--` when your script needs them.
+This also applies to the formatting flags: `hf jobs uv run`, `hf jobs scheduled run` and `hf jobs scheduled uv run` consume `--format`, `--json` and `-q` wherever they appear, so use `--` when your script needs them.
 
 #### Ship the launch config with the script
 
