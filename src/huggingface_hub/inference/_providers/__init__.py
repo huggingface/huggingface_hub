@@ -7,6 +7,7 @@ from .deepinfra import (
     DeepInfraAutomaticSpeechRecognitionTask,
     DeepInfraFeatureExtractionTask,
     DeepInfraTextToSpeechTask,
+    DeepInfraTextToVideoTask,
 )
 from .fal_ai import (
     FalAIAutomaticSpeechRecognitionTask,
@@ -60,6 +61,7 @@ PROVIDERS: dict[PROVIDER_T, dict[str, TaskProviderHelper]] = {
         "automatic-speech-recognition": DeepInfraAutomaticSpeechRecognitionTask(),
         "feature-extraction": DeepInfraFeatureExtractionTask(),
         "text-to-speech": DeepInfraTextToSpeechTask(),
+        "text-to-video": DeepInfraTextToVideoTask(),
     },
     "fal-ai": {
         "automatic-speech-recognition": FalAIAutomaticSpeechRecognitionTask(),
