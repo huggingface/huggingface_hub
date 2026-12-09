@@ -1184,6 +1184,9 @@ class SpaceInfo:
     Attributes:
         id (`str`):
             ID of the Space.
+        agent_instructions (`str`, *optional*):
+            URL of the Space's `agents.md`, with instructions for agents on how to use the Space. Only returned for Gradio
+            Spaces by [`space_info`] when no `expand` is passed.
         author (`str`, *optional*):
             Author of the Space.
         card_data (`SpaceCardData`, *optional*):
@@ -1233,6 +1236,7 @@ class SpaceInfo:
     """
 
     id: str
+    agent_instructions: str | None
     author: str | None
     card_data: SpaceCardData | None
     created_at: datetime | None
@@ -1307,6 +1311,7 @@ class SpaceInfo:
         self.datasets = kwargs.pop("datasets", None)
         self.region = kwargs.pop("region", None)
         self.resource_group = kwargs.pop("resourceGroup", None)
+        self.agent_instructions = kwargs.pop("agentInstructions", None)
         # backwards compatibility
         self.lastModified = self.last_modified
         self.cardData = self.card_data
