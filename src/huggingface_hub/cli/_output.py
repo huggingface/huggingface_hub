@@ -58,10 +58,12 @@ class Output:
     mode: OutputFormat
     no_truncate: bool
     _text_skipped_warned: bool
+    _structured_output_printed: bool
 
     def __init__(self) -> None:
         self.no_truncate = False
         self._text_skipped_warned = False
+        self._structured_output_printed = False
         self.set_mode()
 
     def set_mode(self, mode: OutputFormat = OutputFormat.auto) -> None:
@@ -69,6 +71,7 @@ class Output:
         if mode == OutputFormat.auto:
             mode = OutputFormat.agent if is_agent() else OutputFormat.human
         self.mode = mode
+        self._structured_output_printed = False
         is_human = mode == OutputFormat.human
         ANSI.set_enabled(is_human)
         if constants.HF_HUB_DISABLE_PROGRESS_BARS is None:  # env var has priority
@@ -101,7 +104,8 @@ class Output:
                     _print_flush(agent)
             case OutputFormat.json | OutputFormat.quiet:
                 # Text is not printed in json/quiet modes: warn once so that empty stdout isn't mistaken for empty output.
-                if (human or agent) and not self._text_skipped_warned:
+                # No warning if the command already printed its result (e.g. a table followed by a summary line).
+                if (human or agent) and not self._text_skipped_warned and not self._structured_output_printed:
                     self._text_skipped_warned = True
                     self.warning(
                         f"Text output is not printed with `--format {self.mode.value}`."
@@ -132,7 +136,9 @@ class Output:
                     _print_flush("No results found.")
                 case OutputFormat.json:
                     _print_flush("[]")
+                    self._structured_output_printed = True
             return
+        self._structured_output_printed = True
 
         if headers is None:
             all_columns = list(items[0].keys())
@@ -180,6 +186,7 @@ class Output:
         """
         if dataclasses.is_dataclass(data) and not isinstance(data, type):
             data = _dataclass_to_dict(data)
+        self._structured_output_printed = True
         if self.mode == OutputFormat.quiet and id_key is not None:
             _print_flush(data.get(id_key, ""))
             return
@@ -188,6 +195,7 @@ class Output:
 
     def result(self, message: str, **data: Any) -> None:
         """Print a success summary to stdout."""
+        self._structured_output_printed = True
         match self.mode:
             case OutputFormat.human:  # ✓ message + key: value lines
                 parts = [ANSI.green(f"{_ascii_safe('✓', '[OK]')} {message}")]

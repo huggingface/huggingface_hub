@@ -301,6 +301,37 @@ def test_text_agent_strips_ansi(check):
     )
 
 
+@pytest.mark.parametrize("mode", [JSON, QUIET])
+def test_text_skipped_warns_once(mode, capsys):
+    o = Output()
+    o.set_mode(mode)
+    o.text("first")
+    o.text("second")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.count("Text output is not printed") == 1
+
+
+@pytest.mark.parametrize("mode", [JSON, QUIET])
+@pytest.mark.parametrize(
+    "emit",
+    [
+        lambda out: out.table([{"id": "user/model", "size": 1}], id_key="id"),
+        lambda out: out.dict({"id": "user/model"}, id_key="id"),
+        lambda out: out.result("Done", id="user/model"),
+    ],
+)
+def test_text_after_structured_output_does_not_warn(mode, emit, capsys):
+    # e.g. `hf cache ls --json` prints the table, then a human summary line that is skipped on purpose
+    o = Output()
+    o.set_mode(mode)
+    emit(o)
+    o.text("Found 1 repo(s).")
+    captured = capsys.readouterr()
+    assert captured.out.strip() != ""
+    assert "Text output is not printed" not in captured.err
+
+
 # =============================================================================
 # warning / error / hint -> stderr in all modes
 # =============================================================================
