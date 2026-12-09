@@ -116,6 +116,23 @@ class _HfFileSystemBaseROTests(_HfFileSystemBaseTests):
             assert f.read() == b"dummy binary data"
             assert f.read() == b""
 
+    def test_stream_file_size(self):
+        # `.size` is resolved lazily: no `.info()` call on open, a single one on first access
+        with patch.object(self.hffs, "info", wraps=self.hffs.info) as info_mock:
+            with self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0) as f:
+                info_mock.assert_not_called()
+                assert f.size == 17
+                assert f.size == 17
+                info_mock.assert_called_once()
+                assert f.read() == b"dummy binary data"
+
+    def test_stream_file_size_given_by_caller(self):
+        with patch.object(self.hffs, "info", wraps=self.hffs.info) as info_mock:
+            with self.hffs.open(self.hf_path + "/data/binary_data.bin", block_size=0, size=17) as f:
+                assert f.size == 17
+                info_mock.assert_not_called()
+                assert f.read() == b"dummy binary data"
+
     @pytest.mark.parametrize("mode", ["x", "xb"])
     def test_stream_file_rejects_exclusive_write_modes(self, mode):
         with pytest.raises(ValueError, match="only supports reading"):
@@ -942,6 +959,30 @@ def test_bucket_file_left_open_in_transaction_is_uploaded():
             f = fs.open("hf://buckets/username/my_bucket/file.txt", "wb")
             f.write(b"hello")
     assert uploaded == {"file.txt": b"hello"}
+
+
+def test_open_exclusive_create_existing_file_raises():
+    fs = HfFileSystem()
+    with (
+        mock_repo_info(fs),
+        patch.object(fs, "exists", return_value=True),
+        patch.object(fs._api, "upload_file") as upload_mock,
+    ):
+        with pytest.raises(FileExistsError):
+            fs.open("hf://datasets/username/my_dataset/file.txt", "xb")
+        upload_mock.assert_not_called()
+
+
+def test_open_exclusive_create_missing_file_uploads():
+    fs = HfFileSystem()
+    with (
+        mock_repo_info(fs),
+        patch.object(fs, "exists", return_value=False),
+        patch.object(fs._api, "upload_file") as upload_mock,
+    ):
+        with fs.open("hf://datasets/username/my_dataset/file.txt", "xb") as f:
+            f.write(b"first")
+        upload_mock.assert_called_once()
 
 
 @pytest.mark.parametrize(

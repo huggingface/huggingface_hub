@@ -40,8 +40,8 @@ class OAuthOrgInfo:
             Whether the org has a payment method set up. Hugging Face field.
         role_in_org (`Optional[str]`, *optional*):
             The user's role in the org. Hugging Face field.
-        security_restrictions (`Optional[list[Literal["ip", "token-policy", "mfa", "sso"]]]`, *optional*):
-            Array of security restrictions that the user hasn't completed for this org. Possible values: "ip", "token-policy", "mfa", "sso". Hugging Face field.
+        security_restrictions (`Optional[list[Literal["ip", "token-policy", "mfa", "sso", "oauth-app-policy", "token-revoked"]]]`, *optional*):
+            Array of security restrictions that the user hasn't completed for this org. Possible values: "ip", "token-policy", "mfa", "sso", "oauth-app-policy", "token-revoked". With "oauth-app-policy", the org requires approval of each OAuth app and this app is not approved: the token gets no rights in that org. Hugging Face field.
     """
 
     sub: str
@@ -51,7 +51,9 @@ class OAuthOrgInfo:
     plan: str | None = None
     can_pay: bool | None = None
     role_in_org: str | None = None
-    security_restrictions: list[Literal["ip", "token-policy", "mfa", "sso"]] | None = None
+    security_restrictions: (
+        list[Literal["ip", "token-policy", "mfa", "sso", "oauth-app-policy", "token-revoked"]] | None
+    ) = None
 
 
 @dataclass

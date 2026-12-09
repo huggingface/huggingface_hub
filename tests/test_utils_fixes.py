@@ -63,3 +63,15 @@ class TestWeakFileLock:
 
         assert len(caplog.records) >= 3
         assert caplog.records[0].message.startswith(f"Still waiting to acquire lock on {lock_file}")
+
+    def test_lock_no_log_when_timeout_is_reached(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        # e.g. the `.gitignore` lock of a local dir: parallel downloads give up on it after 0.1s, which is expected
+        lock_file = tmp_path / ".lock"
+
+        with caplog.at_level(logging.INFO, logger="huggingface_hub.utils._fixes"):
+            with WeakFileLock(lock_file):
+                with pytest.raises(filelock.Timeout):
+                    with WeakFileLock(lock_file, timeout=0.1):
+                        pass
+
+        assert [record for record in caplog.records if record.name == "huggingface_hub.utils._fixes"] == []

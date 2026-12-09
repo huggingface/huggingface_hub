@@ -398,7 +398,7 @@ def _format_formatting_options_section(formatter: click.HelpFormatter) -> None:
         formatter.write_dl(_FORMATTING_OPTIONS_HELP_RECORDS)
 
 
-# Formatting options for pass-through commands (`ignore_unknown_options=True`, e.g. `hf jobs run`), which
+# Formatting options for pass-through commands (see `_is_pass_through`, e.g. `hf jobs run`), which
 # `_consume_format_flags_for_leaf` leaves untouched. Such commands must declare the flags explicitly (so click
 # parses them instead of forwarding them to the container command) and apply them with `set_output_format()`.
 FormatOpt = Annotated[OutputFormat | None, Option("--format", help=_FORMAT_HELP)]
@@ -417,6 +417,12 @@ def set_output_format(format: OutputFormat | None, json: bool, quiet: bool) -> N
         out.set_mode(OutputFormat.json)
     elif quiet:
         out.set_mode(OutputFormat.quiet)
+
+
+def _is_pass_through(cmd: click.Command) -> bool:
+    """Return True if the command forwards its trailing args to another program (e.g. `hf jobs run`)."""
+    settings = cmd.context_settings
+    return bool(settings.get("ignore_unknown_options")) or settings.get("allow_interspersed_args") is False
 
 
 def _has_local_formatting_option(cmd: click.Command) -> bool:
@@ -439,7 +445,7 @@ def _consume_format_flags_for_leaf(cmd: click.Command, args: list[str]) -> None:
 
     Two modes, depending on the command:
 
-    * **Pass-through commands** (ignore_unknown_options=True, e.g. 'hf extensions exec'):
+    * **Pass-through commands** (see `_is_pass_through`, e.g. 'hf extensions exec'):
       args are forwarded verbatim to an external binary; we don't touch them.
 
     * **Legacy commands with a local --format option** (e.g. 'hf jobs ls' whose '--format' accepts Go templates):
@@ -452,7 +458,7 @@ def _consume_format_flags_for_leaf(cmd: click.Command, args: list[str]) -> None:
 
     Raises click.UsageError if multiple conflicting flags are supplied (e.g. '--json' together with '--format human').
     """
-    if cmd.context_settings.get("ignore_unknown_options"):
+    if _is_pass_through(cmd):
         return
 
     no_truncate = _consume_no_truncate_flags(args)
@@ -623,7 +629,7 @@ def HFCliCommand(topic: TOPIC_T, examples: list[str] | None = None) -> type[HfCo
         # or for pass-through commands that forward args to an external binary.
         if _has_local_formatting_option(self):
             return
-        if self.context_settings.get("ignore_unknown_options"):
+        if _is_pass_through(self):
             return
         _format_formatting_options_section(formatter)
 

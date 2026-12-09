@@ -37,6 +37,12 @@ was it encountered while using the library in a real-life situation (briefly des
 static code analysis (for example, reading the code or using an analysis tool)? If a finding from static analysis was
 later reproduced, still state that it was originally found through static analysis.
 
+**Issues and pull requests that originate only from a static analysis of the codebase are not welcome.** Reading the code
+(or running an AI agent or analysis tool on it) will always surface some theoretical edge cases, but fixing them adds
+review and maintenance cost for little benefit to our users. We are much more interested in contributions that come
+from a real failure that happened while using the library in a real use case: tell us what you were doing, what went
+wrong and how it affected you. Static-analysis findings with no real-world failure behind them will usually be closed.
+
 In practice, **we prefer to implement most code changes ourselves**. As maintainers we can iterate fast, keep the code
 consistent, and ship fixes in a single pass. We will typically pick up issues and open a PR on our side when the timing
 is right. This is not about gatekeeping. It is simply how we work most efficiently on a fast-moving codebase, and it

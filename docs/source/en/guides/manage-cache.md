@@ -136,7 +136,7 @@ is cached) or `None` (if we don't know).
 ```python
 from huggingface_hub import try_to_load_from_cache, _CACHED_NO_EXIST
 
-filepath = try_to_load_from_cache()
+filepath = try_to_load_from_cache(repo_id="google-bert/bert-base-cased", filename="config.json")
 if isinstance(filepath, str):
     # file exists and is cached
     ...
@@ -463,8 +463,8 @@ model/t5-small                       1c610f6b3f5e7d8a    1.1G  3 months ago  mai
 Found 2 repo(s) for a total of 2 revision(s) and 3.0G on disk.
 ```
 
-Need machine-friendly output? Use `--format json` to get structured objects or
-`--format csv` for spreadsheets. Alternatively `--quiet` prints only identifiers (one
+Need machine-friendly output? Use `--format json` to get structured objects.
+Alternatively `--quiet` prints only identifiers (one
 per line) so you can pipe them into other tooling. Use `--sort` to order entries by `accessed`, `modified`, `name`, or `size` (append `:asc` or `:desc` to control order), and `--limit` to restrict results to the top N entries. Combine these options with
 `--cache-dir` when you need to inspect a cache stored outside of `HF_HOME`.
 
@@ -518,7 +518,7 @@ HFCacheInfo(
                     files=frozenset({
                         CachedFileInfo(
                             file_name='config.json',
-                            size_on_disk=1197
+                            size_on_disk=1197,
                             file_path=PosixPath(...),
                             blob_path=PosixPath(...),
                             blob_last_accessed=1662971707.3567169,
@@ -683,7 +683,7 @@ programmatically. Here is a simple example. See reference for details.
 >>> from huggingface_hub import scan_cache_dir
 
 >>> delete_strategy = scan_cache_dir().delete_revisions(
-...     "81fd1d6e7847c99f5862c9fb81387956d99ec7aa"
+...     "81fd1d6e7847c99f5862c9fb81387956d99ec7aa",
 ...     "e2983b237dccf3ab4937c97fa717319a9ca1a96d",
 ...     "6c0e6080953db56375760c0471a8c5f2929baf11",
 ... )

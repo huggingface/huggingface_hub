@@ -57,9 +57,11 @@ class Output:
 
     mode: OutputFormat
     no_truncate: bool
+    _text_skipped_warned: bool
 
     def __init__(self) -> None:
         self.no_truncate = False
+        self._text_skipped_warned = False
         self.set_mode()
 
     def set_mode(self, mode: OutputFormat = OutputFormat.auto) -> None:
@@ -97,7 +99,14 @@ class Output:
             case OutputFormat.agent:
                 if agent is not None:
                     _print_flush(agent)
-            # json/quiet: no-op
+            case OutputFormat.json | OutputFormat.quiet:
+                # Text is not printed in json/quiet modes: warn once so that empty stdout isn't mistaken for empty output.
+                if (human or agent) and not self._text_skipped_warned:
+                    self._text_skipped_warned = True
+                    self.warning(
+                        f"Text output is not printed with `--format {self.mode.value}`."
+                        " Use `--format agent` or `--format human` to see it."
+                    )
 
     def table(
         self,
@@ -106,6 +115,7 @@ class Output:
         headers: list[str] | None = None,
         id_key: str | None = None,
         alignments: dict[str, str] | None = None,
+        keep_id: bool = False,
     ) -> None:
         """Print tabular data to stdout.
 
@@ -114,6 +124,7 @@ class Output:
             headers: Explicit column names. If None, derived from dict keys (all-None columns filtered).
             id_key: Key to print in quiet mode. If None, uses the first header.
             alignments: Optional mapping of header name to "left" or "right". Defaults to "left".
+            keep_id: Never shorten the `id_key` column to fit the terminal; the other columns shrink instead.
         """
         if not items:
             match self.mode:
@@ -133,7 +144,12 @@ class Output:
                 screaming_headers = [_to_header(h) for h in headers]
                 formatted_rows: list[list[str]] = [[_format_table_value_human(v) for v in row] for row in rows]
 
-                is_truncated = _truncate_columns(screaming_headers, formatted_rows, no_truncate=self.no_truncate)
+                is_truncated = _truncate_columns(
+                    screaming_headers,
+                    formatted_rows,
+                    no_truncate=self.no_truncate,
+                    keep=headers.index(id_key or headers[0]) if keep_id else None,
+                )
 
                 inferred = {**_infer_alignments(headers, rows), **(alignments or {})}
                 screaming_alignments = {_to_header(k): v for k, v in inferred.items()}
@@ -345,9 +361,11 @@ def _truncate_columns(
     rows: list[list[str]],
     *,
     no_truncate: bool,
+    keep: int | None = None,
 ) -> bool:
     """Truncate cells in-place to fit the current terminal width.
 
+    Column `keep`, if set, is never shortened.
     Returns `True` if any cell was truncated, so the caller can emit a hint.
     `shutil.get_terminal_size` is cross-platform: it honors `$COLUMNS`, then
     queries the OS-native API, then falls back to `(80, 24)`.
@@ -369,6 +387,8 @@ def _truncate_columns(
     # char plus the "..." marker).
     caps = natural.copy()
     min_widths = [max(len(h), 4) for h in headers]
+    if keep is not None:
+        min_widths[keep] = natural[keep]
     while sum(caps) > budget:
         widest = max(
             (i for i, w in enumerate(caps) if w > min_widths[i]),
