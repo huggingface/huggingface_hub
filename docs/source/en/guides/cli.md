@@ -1937,6 +1937,8 @@ Run compute jobs on Hugging Face infrastructure with a familiar Docker-like inte
 >>> hf jobs uv run --name my-script my_script.py
 ```
 
+As with `docker run`, `hf jobs run` options go before the image: everything after the image is passed to the container as is, including flags like `--format` or `-q`.
+
 > [!TIP]
 > **Hugging Face Jobs** are available to any user or organization with [pre-paid credits](https://huggingface.co/settings/billing).
 
@@ -2007,13 +2009,6 @@ Running this will show the following output!
 
 ```bash
 This code ran with the following GPU: NVIDIA A10G
-```
-
-Use `--` to separate Jobs options from arguments passed to your command or script.
-Jobs does not interpret options after `--`.
-
-```bash
->>> hf jobs run --flavor cpu-basic python:3.12 -- python --help
 ```
 
 That's it! You're now running code on Hugging Face's infrastructure.
@@ -2322,7 +2317,7 @@ rather than showing Jobs help:
 >>> hf jobs uv run --flavor t4-small train.py -- --help
 ```
 
-This also applies to the formatting flags: `hf jobs run`, `hf jobs uv run` and their `scheduled` variants consume `--format`, `--json` and `-q` wherever they appear, so use `--` when your script needs them.
+This also applies to the formatting flags: `hf jobs uv run`, `hf jobs scheduled run` and `hf jobs scheduled uv run` consume `--format`, `--json` and `-q` wherever they appear, so use `--` when your script needs them.
 
 #### Ship the launch config with the script
 

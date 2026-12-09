@@ -2873,6 +2873,8 @@ Learn more
 
 Run a Job and stream logs until completion (pass `--detach` to return immediately).
 
+Options go before IMAGE: everything after it is passed to the container command as is.
+
 **Usage**:
 
 ```console
