@@ -105,6 +105,7 @@ Always default to `--private` unless asked otherwise: session traces can contain
 - Dataset repo vs bucket: use a repo for data to publish, share or version (git-based, keeps history); use a bucket (`hf buckets`, `hf sync`) for mutable S3-like storage without history, e.g. checkpoints, logs and intermediate artifacts. For session traces, a bucket suits quick sharing or syncing as you work, a dataset suits publishing many traces (e.g. for fine-tuning, RL post-training or analysis).
 - Job vs sandbox: use `hf jobs` to run one command to completion (training, batch inference, evals, scheduled tasks); use `hf sandbox` for a machine to iterate on with repeated `exec` and `cp` calls, and kill it when done.
 - `hf jobs uv run script.py` installs the script's dependencies (inline metadata or `--with`); `hf jobs run IMAGE COMMAND...` runs any Docker image.
+- Group related Jobs (a sweep, retries, runs of one experiment or app) under a shared label with a unique `--name` each, e.g. `--label project=my-exp-123` or `--label app=my-app`: they are grouped in the UI and `hf jobs ls --label project=my-exp-123` lists them. Tag an existing Job with `hf jobs labels JOB_ID --name NAME --label project=my-exp-123` (`--label` replaces all its labels).
 
 ## Finding and moving files
 
