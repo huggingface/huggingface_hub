@@ -1698,6 +1698,9 @@ def get_hf_file_metadata(
         headers=headers,
     )
     hf_headers["Accept-Encoding"] = "identity"  # prevent any compression => we want to know the real size of the file
+    # For Xet files, ask the Hub for file info (200) instead of a 302 to the CDN: browsers (Pyodide) never expose
+    # the headers of an intermediate redirect, so X-Repo-Commit would be lost. Ignored for non-Xet files.
+    hf_headers.setdefault("Accept", "application/vnd.xet-fileinfo+json")
 
     # Retrieve metadata
     response = _httpx2_follow_hub_redirects_with_backoff(

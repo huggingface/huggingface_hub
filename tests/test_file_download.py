@@ -676,7 +676,11 @@ class TestCachedDownload:
         url = hf_hub_url("gpt2", filename="tf_model.h5")
         metadata = get_hf_file_metadata(url)
 
-        assert "xethub.hf.co" in metadata.location or "cdn.hf.co" in metadata.location  # Redirection
+        # Xet file info is returned directly (no redirect to the CDN), with all metadata headers.
+        # See https://github.com/huggingface/huggingface_hub/issues/5563 (browsers never expose a 302's headers).
+        assert metadata.location == url
+        assert metadata.commit_hash is not None
+        assert metadata.xet_file_data is not None
         assert metadata.size == 497933648  # Size of LFS file, not pointer
 
     def test_file_consistency_check_fails_regular_file(self):
