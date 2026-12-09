@@ -222,7 +222,7 @@ def update(
     ] = None,
     token: TokenOpt = None,
 ) -> None:
-    """Update the name, description or spend limits of a resource group."""
+    """Update a resource group's name, description, or spend limits (`--spend-limit` values are in cents)."""
     limits = _parse_spend_limits(spend_limits, no_spend_limits)
     if name is None and description is None and not limits:
         raise CLIError("Nothing to update: pass --name, --description, --spend-limit or --no-spend-limit.")

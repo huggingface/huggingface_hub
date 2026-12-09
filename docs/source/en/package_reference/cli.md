@@ -43,7 +43,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 * `papers`: Interact with papers on the Hub.
 * `repos`: Manage repos on the Hub.
 * `resource-groups`: Manage resource groups of an organization on the Hub.
-* `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs.
+* `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs (list with `hf jobs ls --label hf-sandbox=1`).
 * `skills`: Manage skills for AI assistants.
 * `spaces`: Interact with spaces on the Hub.
 * `sync`: Sync files between local directory and a bucket.
@@ -4406,7 +4406,7 @@ $ hf resource-groups [OPTIONS] COMMAND [ARGS]...
 * `info`: Show a resource group.
 * `list`: List the resource groups of an organization. [alias: ls]
 * `unassign`: Remove an item from its resource group.
-* `update`: Update the name, description or spend limits of a resource group.
+* `update`: Update a resource group's name, description, or spend limits (`--spend-limit` values are in cents).
 
 ### `hf resource-groups assign`
 
@@ -4606,7 +4606,7 @@ Learn more
 
 ### `hf resource-groups update`
 
-Update the name, description or spend limits of a resource group.
+Update a resource group's name, description, or spend limits (`--spend-limit` values are in cents).
 
 **Usage**:
 
@@ -4642,7 +4642,7 @@ Learn more
 
 ## `hf sandbox`
 
-Run and manage experimental sandboxes on Hugging Face Jobs.
+Run and manage experimental sandboxes on Hugging Face Jobs (list with `hf jobs ls --label hf-sandbox=1`).
 
 **Usage**:
 
@@ -5203,7 +5203,7 @@ $ hf spaces [OPTIONS] COMMAND [ARGS]...
 * `card`: Get the Space card (README) for a Space on the Hub.
 * `dev-mode`: Enable or disable dev mode on a Space.
 * `hardware`: List hardware flavors for Spaces with specs and pricing.
-* `hot-reload`: Hot-reload any Python file of a Space without a full rebuild + restart.
+* `hot-reload`: Hot-reload a Python file in a Gradio 6.1+ Space (creates a commit; pass `--local-file` for non-interactive use).
 * `info`: Get info about a space on the Hub.
 * `list`: List spaces on the Hub, or files in a space repo. [alias: ls]
 * `logs`: Fetch the run or build logs of a Space.
@@ -5316,7 +5316,7 @@ Learn more
 
 ### `hf spaces hot-reload`
 
-Hot-reload any Python file of a Space without a full rebuild + restart.
+Hot-reload a Python file in a Gradio 6.1+ Space (creates a commit; pass `--local-file` for non-interactive use).
 
 ⚠ This feature is experimental ⚠
 
@@ -6225,17 +6225,17 @@ $ hf webhooks [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `create`: Create a new webhook.
+* `create`: Create a new webhook (`--url` or `--job-id`; `--watch` uses `type:name`).
 * `delete`: Delete a webhook permanently.
 * `disable`: Disable an active webhook.
 * `enable`: Enable a disabled webhook.
 * `info`: Show full details for a single webhook.
 * `list`: List all webhooks for the current user. [alias: ls]
-* `update`: Update an existing webhook.
+* `update`: Replace an existing webhook's configuration (`--url` or `--job-id`; pass full `--watch` and `--domain` lists).
 
 ### `hf webhooks create`
 
-Create a new webhook.
+Create a new webhook (`--url` or `--job-id`; `--watch` uses `type:name`).
 
 Provide either --url (to ping a remote server) or --job-id (to trigger a Job), but not both.
 The source Job's secrets are not copied to the webhook: pass them again with --secrets / --secrets-file.
@@ -6418,7 +6418,7 @@ Learn more
 
 ### `hf webhooks update`
 
-Update an existing webhook.
+Replace an existing webhook's configuration (`--url` or `--job-id`; pass full `--watch` and `--domain` lists).
 
 Provide the complete watched list, domains and destination, including values that have not changed.
 Provide either --url or --job-id.
