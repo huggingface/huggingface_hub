@@ -4828,7 +4828,7 @@ class HfApi:
                 For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets.
             space_variables (`list[dict[str, str]]`, *optional*):
                 A list of public environment variables to set in your Space. Each item is in the form `{"key": ..., "value": ..., "description": ...}` where description is optional.
-                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables.
+                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets.
             space_volumes (`list[Volume]`, *optional*):
                 A list of [`Volume`] objects to mount in the Space at creation time. Each volume has a `type`
                 (`"bucket"`, `"model"`, `"dataset"`, or `"space"`), a `source` (repo or bucket ID), a `mount_path`
@@ -8435,7 +8435,7 @@ class HfApi:
         """Gets all variables from a Space.
 
         Variables allow to set environment variables to a Space without hardcoding them.
-        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables
+        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets
 
         Args:
             repo_id (`str`):
@@ -8466,7 +8466,7 @@ class HfApi:
         """Adds or updates a variable in a Space.
 
         Variables allow to set environment variables to a Space without hardcoding them.
-        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables
+        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets
 
         Args:
             repo_id (`str`):
@@ -8501,7 +8501,7 @@ class HfApi:
         """Deletes a variable from a Space.
 
         Variables allow to set environment variables to a Space without hardcoding them.
-        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables
+        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets
 
         Args:
             repo_id (`str`):
@@ -9229,7 +9229,7 @@ class HfApi:
                 A list of public environment variables to set in your Space. Each item is in
                 the form `{"key": ..., "value": ..., "description": ...}` where description
                 is optional. Only applicable if repo_type is "space".
-                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables.
+                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets.
             space_volumes (`list[Volume]`, *optional*):
                 A list of [`Volume`] objects to mount in the Space at duplication time. Each volume has a `type`
                 (`"bucket"`, `"model"`, `"dataset"`, or `"space"`), a `source` (repo or bucket ID), a `mount_path`
