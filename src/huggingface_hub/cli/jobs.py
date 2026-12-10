@@ -562,7 +562,7 @@ NetworkGroupOpt = Annotated[
     str | None,
     Option(
         "--network-group",
-        help="Join a network group. Jobs in the same namespace and resource group sharing a group are placed together and reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every member. Lowercase alphanumerics and dashes, 46 characters max.",
+        help="Join a network group. Jobs in the same namespace and resource group sharing a group reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every member. Lowercase alphanumerics and dashes, 46 characters max.",
     ),
 ]
 
