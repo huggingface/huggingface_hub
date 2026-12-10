@@ -64,10 +64,13 @@ class Output:
 
     mode: OutputFormat
     no_truncate: bool
+    _text_skipped: bool
 
     def __init__(self) -> None:
         self.no_truncate = False
+        self._text_skipped = False
         self.set_mode()
+        atexit.register(self._warn_text_skipped)
 
     def set_mode(self, mode: OutputFormat = OutputFormat.auto) -> None:
         """Override the output mode (called once at startup and again per '--format' flag)."""
@@ -108,11 +111,10 @@ class Output:
                 # Text is not printed in json/quiet modes: warn at exit if nothing else was printed,
                 # so that empty stdout isn't mistaken for empty output.
                 if human or agent:
-                    atexit.unregister(self._warn_text_skipped)  # register only once
-                    atexit.register(self._warn_text_skipped)
+                    self._text_skipped = True
 
     def _warn_text_skipped(self) -> None:
-        if not _stdout_printed:
+        if self._text_skipped and not _stdout_printed:
             self.warning(
                 f"Text output is not printed with `--format {self.mode.value}`."
                 " Use `--format agent` or `--format human` to see it."
