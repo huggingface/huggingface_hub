@@ -1004,8 +1004,6 @@ def jobs_stats(
             parsed_ids.append(job_id)
         job_ids = parsed_ids
     api = get_hf_api(token=token)
-    if namespace is None:
-        namespace = api.whoami()["name"]
     if job_ids is None:
         job_ids = [job.id for job in api.list_jobs(namespace=namespace, status=JobStage.RUNNING)]
     if len(job_ids) == 0:
@@ -1039,7 +1037,7 @@ def jobs_stats(
         if out.mode == OutputFormat.human and items:
             rows = [row for item in items for row in _format_job_stats_rows(item["job_id"], item, table_headers)]
             out.text(_tabulate(rows, headers=table_headers))
-            job_refs = " ".join(f"{namespace}/{item['job_id']}" for item in items)
+            job_refs = " ".join(f"{namespace}/{item['job_id']}" if namespace else item["job_id"] for item in items)
             out.hint(f"Use `hf jobs stats -f {job_refs}` to follow live stats.")
         else:
             out.table(items, id_key="job_id")
@@ -1075,7 +1073,7 @@ def jobs_stats(
                 total_rows = [row for job_id in rows_per_job_id for row in rows_per_job_id[job_id]]
                 print(_tabulate(total_rows, headers=table_headers))
                 last_update_time = now
-    job_refs = " ".join(f"{namespace}/{job_id}" for job_id in job_ids)
+    job_refs = " ".join(f"{namespace}/{job_id}" if namespace else job_id for job_id in job_ids)
     out.hint(f"Stream ended. Run `hf jobs inspect {job_refs}` to check the final status (e.g. COMPLETED or ERROR).")
 
 

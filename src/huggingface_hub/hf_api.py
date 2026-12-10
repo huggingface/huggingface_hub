@@ -12885,7 +12885,7 @@ class HfApi:
 
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"  # resolved server-side to the authenticated user
         if name is None and not (labels and "name" in labels):
             name = _default_job_name_from_image(image, command)
         job_spec = _create_job_spec(
@@ -12931,7 +12931,7 @@ class HfApi:
         params: dict[str, Any] | None = None,
     ) -> Iterable[dict[str, Any]]:
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
 
         def has_job_finished() -> bool:
             # We don't use http_backoff: this is the authoritative check that
@@ -13152,7 +13152,7 @@ class HfApi:
             `Iterable[JobInfo]`: an iterable of [`JobInfo`] objects.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         params: list[tuple[str, Any]] = []
         if status is not None:
             statuses = [status] if isinstance(status, (str, JobStage)) else status
@@ -13236,7 +13236,7 @@ class HfApi:
             ```
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().get(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}",
             headers=self._build_hf_headers(token=token),
@@ -13340,7 +13340,7 @@ class HfApi:
         target_stages = set(stages) | set(TERMINAL_JOB_STAGES) if stages else set(TERMINAL_JOB_STAGES)
 
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         deadline = None if timeout is None else time.monotonic() + timeout
 
         def _wait_single(single_job_id: str) -> JobInfo:
@@ -13387,7 +13387,7 @@ class HfApi:
             [`JobInfo`]: The newly started Job.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/duplicate",
             headers=self._build_hf_headers(token=token),
@@ -13418,7 +13418,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/cancel",
             headers=self._build_hf_headers(token=token),
@@ -13457,7 +13457,7 @@ class HfApi:
             [`JobInfo`]: The updated Job.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().put(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/expose",
             json=_build_expose_payload(expose, expose_public),
@@ -13500,7 +13500,7 @@ class HfApi:
             [`JobInfo`]: The updated Job info.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().put(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/labels",
             headers=self._build_hf_headers(token=token),
@@ -13843,7 +13843,7 @@ class HfApi:
 
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         if name is None and not (labels and "name" in labels):
             name = _default_job_name_from_image(image, command)
 
@@ -13912,7 +13912,7 @@ class HfApi:
             `list[ScheduledJobInfo]`: a list of [`ScheduledJobInfo`] objects.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         params: dict[str, Any] = {}
         if labels:
             # The endpoint only supports a single `label` filter server-side. Send the first one to keep the
@@ -13966,7 +13966,7 @@ class HfApi:
             ```
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().get(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}",
             headers=self._build_hf_headers(token=token),
@@ -13997,7 +13997,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().delete(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}",
             headers=self._build_hf_headers(token=token),
@@ -14027,7 +14027,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/suspend",
             headers=self._build_hf_headers(token=token),
@@ -14057,7 +14057,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/resume",
             headers=self._build_hf_headers(token=token),
@@ -14107,7 +14107,7 @@ class HfApi:
             ```
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/schedule",
             json={"schedule": schedule},
@@ -14150,7 +14150,7 @@ class HfApi:
                 HTTP 409 if another instance is already running and `concurrency` is disabled on the scheduled job.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/run",
             headers=self._build_hf_headers(token=token),
@@ -14192,7 +14192,7 @@ class HfApi:
             [`ScheduledJobInfo`]: The updated scheduled Job info.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().put(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/labels",
             headers=self._build_hf_headers(token=token),
@@ -14413,9 +14413,6 @@ class HfApi:
             uv_args += ["--python", python]
         script_args = script_args or []
 
-        if namespace is None:
-            namespace = self.whoami(token=token)["name"]
-
         # Find the local files to pass to the job
         # `os.path.isfile` returns False for arguments too long to be a path (e.g. a JSON string),
         # while `Path.is_file` raises OSError on Python < 3.14
@@ -14463,6 +14460,9 @@ class HfApi:
                 f"Mount path {constants.HF_JOBS_ARTIFACTS_MOUNT_PATH!r} is reserved for Jobs artifacts when running local scripts. Mount your volume at a different path."
             )
 
+        # The bucket id ends up in the job spec, so it needs the real namespace (not "me")
+        if namespace is None:
+            namespace = self.whoami(token=token)["name"]
         extra_volumes = self._upload_scripts_to_bucket(
             namespace=namespace,
             remote_to_local_file_names=remote_to_local_file_names,
