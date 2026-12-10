@@ -49,6 +49,7 @@ from huggingface_hub.file_download import (
 from huggingface_hub.utils import SoftTemporaryDirectory, WeakFileLock, get_session, hf_raise_for_status
 from huggingface_hub.utils._headers import build_hf_headers
 from huggingface_hub.utils._http import _http_backoff_base
+from huggingface_hub.utils.sha import git_hash, sha_fileobj
 
 from .conftest import RepoFactory
 from .testing_constants import (
@@ -140,6 +141,47 @@ def test_download_egress_limit_reached(tmp_path: Path, use_local_dir: bool) -> N
     with patch("huggingface_hub.file_download._httpx2_follow_hub_redirects_with_backoff", side_effect=_mock_head):
         with pytest.raises(EgressLimitError, match="Egress allowance exceeded."):
             hf_hub_download("user/repo", "file.txt", **download_kwargs)
+
+
+@pytest.mark.parametrize(
+    "kind, etag_matches, expect_download",
+    [
+        ("git-sha1", True, False),
+        ("git-sha256", True, False),
+        ("lfs", True, False),
+        ("git-sha1", False, True),
+    ],
+)
+def test_local_dir_file_without_metadata_is_verified_by_etag_hash(
+    tmp_path: Path, kind: str, etag_matches: bool, expect_download: bool
+) -> None:
+    """A local file without `.cache` metadata is kept when it hashes to the etag, however the Hub computed that etag."""
+    content = b"some local content"
+    if kind == "lfs":
+        etag = sha_fileobj(io.BytesIO(content)).hex()
+    else:
+        etag = git_hash(content if etag_matches else b"other content", "sha256" if kind == "git-sha256" else "sha1")
+    local_file = tmp_path / "local" / "file.txt"
+    local_file.parent.mkdir()
+    local_file.write_bytes(content)
+    metadata = HfFileMetadata(
+        commit_hash=_COMMIT,
+        etag=etag,
+        location="https://huggingface.co/user/repo/resolve/main/file.txt",
+        size=len(content),
+        xet_file_data=None,
+        is_lfs=kind == "lfs",
+    )
+
+    with (
+        patch("huggingface_hub.file_download.get_hf_file_metadata", return_value=metadata),
+        patch("huggingface_hub.file_download._download_to_tmp_and_move") as mock_download,
+    ):
+        path = hf_hub_download("user/repo", "file.txt", cache_dir=tmp_path / "cache", local_dir=tmp_path / "local")
+
+    assert mock_download.called is expect_download
+    if not expect_download:
+        assert Path(path) == local_file
 
 
 _COMMIT = "a" * 40

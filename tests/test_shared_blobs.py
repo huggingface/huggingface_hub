@@ -564,6 +564,7 @@ class TestDownloadIntegration:
             self.COMMIT,
             len(CONTENT),
             XetFileData(file_hash=XET_HASH, refresh_route="https://example.com/refresh"),
+            True,
             None,
         )
 
@@ -627,6 +628,7 @@ class TestDownloadIntegration:
             self.COMMIT,
             len(CONTENT),
             XetFileData(file_hash=XET_HASH, refresh_route="https://example.com/refresh"),
+            True,
             None,
         )
 
@@ -656,6 +658,7 @@ class TestDownloadIntegration:
             self.COMMIT,
             len(http_content),
             XetFileData(file_hash=XET_HASH, refresh_route="https://example.com/refresh"),
+            True,
             None,
         )
 
