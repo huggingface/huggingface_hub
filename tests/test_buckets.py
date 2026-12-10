@@ -776,6 +776,15 @@ def test_execute_plan_download_keeps_remote_mtime(tmp_path):
         # Backslashes in patterns are treated as path separators
         ({"include_patterns": ["data\\*"]}, "data/x.bin", True),
         ({"filter_rules": [("-", "logs\\*")]}, "logs/a.txt", False),
+        # A trailing slash matches everything under that folder, like in `upload_folder` and `snapshot_download`
+        ({"exclude_patterns": [".venv/"]}, ".venv/bin/python", False),
+        ({"exclude_patterns": [".venv/"]}, "src/.venv/bin/python", True),
+        ({"exclude_patterns": ["outputs/"]}, "outputs/a/b.bin", False),
+        ({"exclude_patterns": ["outputs/"]}, "train.py", True),
+        ({"include_patterns": ["logs/"]}, "logs/a.txt", True),
+        ({"include_patterns": ["logs/"]}, "train.py", False),
+        ({"filter_rules": [("-", "logs/")]}, "logs/a.txt", False),
+        ({"exclude_patterns": ["logs\\"]}, "logs/a.txt", False),
     ],
 )
 def test_filter_matcher(kwargs, path, expected):
