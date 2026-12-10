@@ -65,7 +65,7 @@ from .utils._shared_blobs import (
     try_link_from_shared_store,
 )
 from .utils._xet import XetTokenType, is_valid_xet_hash, xet_connection_info_refresh_url
-from .utils.sha import git_hash, sha_fileobj
+from .utils.sha import sha_fileobj
 from .utils.tqdm import _get_progress_bar_context
 
 
@@ -170,9 +170,6 @@ class HfFileMetadata:
             LFS file, not the pointer.
         xet_file_data (`XetFileData`, *optional*):
             Xet information for the file. This is only set if the file is stored using Xet storage.
-        is_lfs (`bool`, *optional*):
-            Whether the file is an LFS file, i.e. the Hub sent an `X-Linked-ETag` header. For LFS files the etag is
-            the sha256 of the content, for regular git files it is the git blob OID.
     """
 
     commit_hash: str | None
@@ -180,7 +177,6 @@ class HfFileMetadata:
     location: str
     size: int | None
     xet_file_data: XetFileData | None
-    is_lfs: bool = False
 
 
 @dataclass
@@ -1131,21 +1127,19 @@ def _hf_hub_download_to_cache_dir(
 
     # Try to get metadata (etag, commit_hash, url, size) from the server.
     # If we can't, a HEAD request error is returned.
-    (url_to_download, etag, commit_hash, expected_size, xet_file_data, is_lfs, head_call_error) = (
-        _get_metadata_or_catch_error(
-            repo_id=repo_id,
-            filename=filename,
-            repo_type=repo_type,
-            revision=revision,
-            endpoint=endpoint,
-            etag_timeout=etag_timeout,
-            headers=headers,
-            token=token,
-            local_files_only=local_files_only,
-            storage_folder=storage_folder,
-            relative_filename=relative_filename,
-            tree_cache_folder=storage_folder,
-        )
+    (url_to_download, etag, commit_hash, expected_size, xet_file_data, head_call_error) = _get_metadata_or_catch_error(
+        repo_id=repo_id,
+        filename=filename,
+        repo_type=repo_type,
+        revision=revision,
+        endpoint=endpoint,
+        etag_timeout=etag_timeout,
+        headers=headers,
+        token=token,
+        local_files_only=local_files_only,
+        storage_folder=storage_folder,
+        relative_filename=relative_filename,
+        tree_cache_folder=storage_folder,
     )
 
     # etag can be None for several reasons:
@@ -1191,7 +1185,7 @@ def _hf_hub_download_to_cache_dir(
                 and head_call_error.response.status_code in _DEFAULT_RETRY_ON_STATUS_CODES
             ):
                 logger.info("No local file found. Retrying..")
-                (url_to_download, etag, commit_hash, expected_size, xet_file_data, is_lfs, head_call_error) = (
+                (url_to_download, etag, commit_hash, expected_size, xet_file_data, head_call_error) = (
                     _get_metadata_or_catch_error(
                         repo_id=repo_id,
                         filename=filename,
@@ -1388,19 +1382,17 @@ def _hf_hub_download_to_local_dir(
     # - Xet file => might be cached in /tree listing
     # - otherwise => HEAD /resolve call
     tree_cache_folder = tree_cache_folder_for_local_dir(str(local_dir))
-    (url_to_download, etag, commit_hash, expected_size, xet_file_data, is_lfs, head_call_error) = (
-        _get_metadata_or_catch_error(
-            repo_id=repo_id,
-            filename=filename,
-            repo_type=repo_type,
-            revision=revision,
-            endpoint=endpoint,
-            etag_timeout=etag_timeout,
-            headers=headers,
-            token=token,
-            local_files_only=local_files_only,
-            tree_cache_folder=tree_cache_folder,
-        )
+    (url_to_download, etag, commit_hash, expected_size, xet_file_data, head_call_error) = _get_metadata_or_catch_error(
+        repo_id=repo_id,
+        filename=filename,
+        repo_type=repo_type,
+        revision=revision,
+        endpoint=endpoint,
+        etag_timeout=etag_timeout,
+        headers=headers,
+        token=token,
+        local_files_only=local_files_only,
+        tree_cache_folder=tree_cache_folder,
     )
 
     if head_call_error is not None:
@@ -1428,7 +1420,7 @@ def _hf_hub_download_to_local_dir(
                 and head_call_error.response.status_code in _DEFAULT_RETRY_ON_STATUS_CODES
             ):
                 logger.info("No local file found. Retrying..")
-                (url_to_download, etag, commit_hash, expected_size, xet_file_data, is_lfs, head_call_error) = (
+                (url_to_download, etag, commit_hash, expected_size, xet_file_data, head_call_error) = (
                     _get_metadata_or_catch_error(
                         repo_id=repo_id,
                         filename=filename,
@@ -1474,24 +1466,14 @@ def _hf_hub_download_to_local_dir(
                 )
                 return str(paths.file_path)
 
-            # No metadata => compare the local content with the etag, hashed the way the Hub computed it:
-            # - LFS file => etag is the sha256 of the content (can be large, so streamed)
-            # - regular file => etag is the git blob OID (sha1 or sha256 depending on the repo), only read when the
-            #   size matches since regular files are small
+            # metadata is outdated + etag is a sha256
+            # => means it's an LFS file (large)
+            # => let's compute local hash and compare
             # => if match, update metadata and return file
-            if local_metadata is None:
-                local_hash = None
-                if is_lfs:
-                    with open(paths.file_path, "rb") as f:
-                        local_hash = sha_fileobj(f).hex()
-                elif (
-                    REGEX_COMMIT_HASH.fullmatch(etag) is not None
-                    and expected_size is not None
-                    and paths.file_path.stat().st_size == expected_size
-                ):
-                    with open(paths.file_path, "rb") as f:
-                        local_hash = git_hash(f.read(), "sha256" if len(etag) == 64 else "sha1")
-                if local_hash == etag:
+            if local_metadata is None and REGEX_SHA256.fullmatch(etag) is not None:
+                with open(paths.file_path, "rb") as f:
+                    file_hash = sha_fileobj(f).hex()
+                if file_hash == etag:
                     if dry_run:
                         return DryRunFileInfo(
                             commit_hash=commit_hash,
@@ -1738,7 +1720,6 @@ def get_hf_file_metadata(
             or (None if response.is_redirect else response.headers.get("Content-Length"))
         ),
         xet_file_data=parse_xet_file_data_from_response(response, endpoint=endpoint),  # type: ignore
-        is_lfs=constants.HUGGINGFACE_HEADER_X_LINKED_ETAG in response.headers,
     )
 
 
@@ -1759,11 +1740,11 @@ def _get_metadata_or_catch_error(
     tree_cache_folder: str | None = None,  # if set, read the on-disk tree listing to skip the HEAD call
 ) -> (
     # Either an exception is caught and returned
-    tuple[None, None, None, None, None, bool, Exception]
+    tuple[None, None, None, None, None, Exception]
     |
     # Or the metadata is returned as
-    # `(url_to_download, etag, commit_hash, expected_size, xet_file_data, is_lfs, None)`
-    tuple[str, str, str, int | None, XetFileData | None, bool, None]
+    # `(url_to_download, etag, commit_hash, expected_size, xet_file_data, None)`
+    tuple[str, str, str, int | None, XetFileData | None, None]
 ):
     """Get metadata for a file on the Hub, safely handling network issues.
 
@@ -1781,7 +1762,6 @@ def _get_metadata_or_catch_error(
             None,
             None,
             None,
-            False,
             OfflineModeIsEnabled(
                 f"Cannot access file since 'local_files_only=True' as been set. (repo_id: {repo_id}, repo_type: {repo_type}, revision: {revision}, filename: {filename})"
             ),
@@ -1807,7 +1787,6 @@ def _get_metadata_or_catch_error(
     expected_size: int | None = None
     head_error_call: Exception | None = None
     xet_file_data: XetFileData | None = None
-    is_lfs = False
 
     # Try to get metadata from the server.
     # Do not raise yet if the file is not found or not accessible.
@@ -1863,7 +1842,6 @@ def _get_metadata_or_catch_error(
             # Xet downloads require a known size, but regular HTTP downloads can recover it from the GET response.
             expected_size = metadata.size
             xet_file_data = metadata.xet_file_data
-            is_lfs = metadata.is_lfs
             if expected_size is None and xet_file_data is not None and is_xet_available():
                 raise FileMetadataError("Distant resource does not have a Content-Length.")
 
@@ -1910,7 +1888,7 @@ def _get_metadata_or_catch_error(
     if head_error_call is not None:
         _detach_tracebacks(head_error_call)
 
-    return (url_to_download, etag, commit_hash, expected_size, xet_file_data, is_lfs, head_error_call)  # type: ignore
+    return (url_to_download, etag, commit_hash, expected_size, xet_file_data, head_error_call)  # type: ignore
 
 
 def _detach_tracebacks(error: BaseException) -> None:
@@ -1946,7 +1924,7 @@ def _xet_file_metadata_from_tree_cache(
     commit_hash: str,
     filename: str,
     endpoint: str | None,
-) -> tuple[str, str, str, int, XetFileData, bool, None] | None:
+) -> tuple[str, str, str, int, XetFileData, None] | None:
     """Rebuild the metadata a HEAD call would return, from the on-disk tree listing cache.
 
     The optimization is intentionally limited to Xet files when Xet is enabled: that's the only case where
@@ -1985,7 +1963,7 @@ def _xet_file_metadata_from_tree_cache(
     etag = entry.lfs_sha256
     file_size = entry.lfs_size
     location = hf_hub_url(repo_id, filename, repo_type=repo_type, revision=commit_hash, endpoint=endpoint)
-    return (location, etag, commit_hash, file_size, xet_file_data, True, None)
+    return (location, etag, commit_hash, file_size, xet_file_data, None)
 
 
 def _raise_on_head_call_error(

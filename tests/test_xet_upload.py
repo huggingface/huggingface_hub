@@ -420,7 +420,7 @@ class TestXetE2E:
         headers = build_hf_headers(token=TOKEN)
 
         # metadata for url
-        (url_to_download, etag, commit_hash, expected_size, xet_filedata, _is_lfs, head_call_error) = (
+        (url_to_download, etag, commit_hash, expected_size, xet_filedata, head_call_error) = (
             _get_metadata_or_catch_error(
                 repo_id=repo_id,
                 filename=filename_in_repo,

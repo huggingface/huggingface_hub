@@ -165,7 +165,7 @@ class TestTreeCacheSkipsHeadCall:
                 endpoint=None,
             )
         assert result is not None
-        location, etag, commit_hash, size, xet_file_data, is_lfs, error = result
+        location, etag, commit_hash, size, xet_file_data, error = result
         assert location == hf_hub_url("user/repo", "model.safetensors", repo_type="model", revision=COMMIT_HASH)
         assert etag == "sha256-model"  # LFS sha256
         assert commit_hash == COMMIT_HASH
@@ -248,7 +248,7 @@ class TestTreeCacheSkipsHeadCall:
             patch("huggingface_hub.file_download.is_xet_available", return_value=True),
             patch("huggingface_hub.file_download.get_hf_file_metadata") as mock_head,
         ):
-            _url, etag, commit_hash, size, xet_file_data, is_lfs, error = _get_metadata_or_catch_error(
+            _url, etag, commit_hash, size, xet_file_data, error = _get_metadata_or_catch_error(
                 repo_id="user/repo",
                 filename="model.safetensors",
                 repo_type="model",
@@ -365,6 +365,6 @@ class TestTreeCacheForLocalDir:
                 endpoint=None,
             )
         assert result is not None
-        _location, etag, _commit_hash, _size, xet_file_data, _is_lfs, _error = result
+        _location, etag, _commit_hash, _size, xet_file_data, _error = result
         assert etag == "sha256-model"
         assert xet_file_data is not None
