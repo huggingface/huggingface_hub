@@ -1184,6 +1184,9 @@ class SpaceInfo:
     Attributes:
         id (`str`):
             ID of the Space.
+        agent_instructions (`str`, *optional*):
+            URL of the Space's `agents.md`, with instructions for agents on how to use the Space. Only returned for Gradio
+            Spaces by [`space_info`] when no `expand` is passed.
         author (`str`, *optional*):
             Author of the Space.
         card_data (`SpaceCardData`, *optional*):
@@ -1233,6 +1236,7 @@ class SpaceInfo:
     """
 
     id: str
+    agent_instructions: str | None
     author: str | None
     card_data: SpaceCardData | None
     created_at: datetime | None
@@ -1307,6 +1311,7 @@ class SpaceInfo:
         self.datasets = kwargs.pop("datasets", None)
         self.region = kwargs.pop("region", None)
         self.resource_group = kwargs.pop("resourceGroup", None)
+        self.agent_instructions = kwargs.pop("agentInstructions", None)
         # backwards compatibility
         self.lastModified = self.last_modified
         self.cardData = self.card_data
@@ -2011,7 +2016,8 @@ class PaperInfo:
         self.title = kwargs.pop("title", None)
         self.source = kwargs.pop("source", None)
         self.summary = paper.pop("summary", None) or kwargs.pop("summary", None)
-        self.upvotes = paper.pop("upvotes", None) or kwargs.pop("upvotes", None)
+        upvotes = paper.pop("upvotes", None)
+        self.upvotes = upvotes if upvotes is not None else kwargs.pop("upvotes", None)
         self.discussion_id = paper.pop("discussionId", None) or kwargs.pop("discussionId", None)
         self.comments = kwargs.pop("numComments", 0)
         submitted_at = kwargs.pop("publishedAt", None) or kwargs.pop("submittedOnDailyAt", None)
@@ -4822,7 +4828,7 @@ class HfApi:
                 For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets.
             space_variables (`list[dict[str, str]]`, *optional*):
                 A list of public environment variables to set in your Space. Each item is in the form `{"key": ..., "value": ..., "description": ...}` where description is optional.
-                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables.
+                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets.
             space_volumes (`list[Volume]`, *optional*):
                 A list of [`Volume`] objects to mount in the Space at creation time. Each volume has a `type`
                 (`"bucket"`, `"model"`, `"dataset"`, or `"space"`), a `source` (repo or bucket ID), a `mount_path`
@@ -8429,7 +8435,7 @@ class HfApi:
         """Gets all variables from a Space.
 
         Variables allow to set environment variables to a Space without hardcoding them.
-        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables
+        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets
 
         Args:
             repo_id (`str`):
@@ -8460,7 +8466,7 @@ class HfApi:
         """Adds or updates a variable in a Space.
 
         Variables allow to set environment variables to a Space without hardcoding them.
-        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables
+        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets
 
         Args:
             repo_id (`str`):
@@ -8495,7 +8501,7 @@ class HfApi:
         """Deletes a variable from a Space.
 
         Variables allow to set environment variables to a Space without hardcoding them.
-        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables
+        For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets
 
         Args:
             repo_id (`str`):
@@ -9223,7 +9229,7 @@ class HfApi:
                 A list of public environment variables to set in your Space. Each item is in
                 the form `{"key": ..., "value": ..., "description": ...}` where description
                 is optional. Only applicable if repo_type is "space".
-                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets-and-environment-variables.
+                For more details, see https://huggingface.co/docs/hub/spaces-overview#managing-secrets.
             space_volumes (`list[Volume]`, *optional*):
                 A list of [`Volume`] objects to mount in the Space at duplication time. Each volume has a `type`
                 (`"bucket"`, `"model"`, `"dataset"`, or `"space"`), a `source` (repo or bucket ID), a `mount_path`

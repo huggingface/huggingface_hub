@@ -55,7 +55,9 @@ from ._output import out
 from .jobs import FlavorOpt, LabelsOpt, NamespaceOpt, _parse_labels_map
 
 
-sandbox_cli = typer_factory(help="Run and manage experimental sandboxes on Hugging Face Jobs.")
+sandbox_cli = typer_factory(
+    help="Run and manage experimental sandboxes on Hugging Face Jobs (list with `hf jobs ls --label hf-sandbox=1`)."
+)
 pool_cli = typer_factory(
     help="Warm host VM pools and spawn experimental shared sandboxes for workloads within the same trust boundary."
 )

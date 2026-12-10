@@ -686,7 +686,7 @@ def spaces_hot_reload(
     token: TokenOpt = None,
 ) -> None:
     """
-    Hot-reload any Python file of a Space without a full rebuild + restart.
+    Hot-reload a Python file in a Gradio 6.1+ Space (creates a commit; pass `--local-file` for non-interactive use).
 
     ⚠ This feature is experimental ⚠
 

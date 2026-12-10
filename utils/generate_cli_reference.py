@@ -6,7 +6,11 @@ from pathlib import Path
 
 import click
 
-from huggingface_hub.cli._cli_utils import _FORMATTING_OPTIONS_HELP_RECORDS, _has_local_formatting_option
+from huggingface_hub.cli._cli_utils import (
+    _FORMATTING_OPTIONS_HELP_RECORDS,
+    _has_local_formatting_option,
+    _is_pass_through,
+)
 
 
 PACKAGE_REFERENCE_PATH = Path(__file__).parents[1] / "docs" / "source" / "en" / "package_reference" / "cli.md"
@@ -14,7 +18,7 @@ PACKAGE_REFERENCE_PATH = Path(__file__).parents[1] / "docs" / "source" / "en" / 
 
 def _accepts_global_format_flags(cmd: click.Command) -> bool:
     """Return True if the leaf command accepts the global '--format' / '--json' / '-q' flags."""
-    if cmd.context_settings.get("ignore_unknown_options"):
+    if _is_pass_through(cmd):
         return False
     return not _has_local_formatting_option(cmd)
 

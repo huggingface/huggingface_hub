@@ -28,6 +28,7 @@ from queue import Empty, Queue
 from typing import Annotated, Any, TypeVar
 from urllib.parse import urlsplit
 
+import click
 import httpx2
 
 from huggingface_hub import HfApi, JobHardware, JobInfo, JobNetwork, JobStage, Volume, constants
@@ -744,7 +745,8 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
 
 @jobs_cli.command(
     "run",
-    context_settings={"ignore_unknown_options": True},
+    # Like `docker run`: everything after IMAGE belongs to the container command, even `--format` or `-q`.
+    context_settings={"allow_interspersed_args": False},
     examples=[
         "hf jobs run --name hello-world python:3.12 python -c 'print(\"Hello!\")'",
         "hf jobs run --detach python:3.12 python script.py",
@@ -782,8 +784,19 @@ def jobs_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a Job and stream logs until completion (pass `--detach` to return immediately)."""
+    """Run a Job and stream logs until completion (pass `--detach` to return immediately).
+
+    Options go before IMAGE: everything after it is passed to the container command as is.
+    """
+    if command in (["--help"], ["-h"]):  # `hf jobs run IMAGE --help` shows help instead of running `--help`
+        ctx = click.get_current_context()
+        click.echo(ctx.get_help(), color=ctx.color)
+        ctx.exit()
     set_output_format(format, json_output, quiet)
+    if command and command[0] == "--":  # keep `hf jobs run IMAGE -- CMD` working
+        command = command[1:]
+        if not command:
+            raise CLIError("Missing argument 'COMMAND...'.")
     env_map = parse_env_map(env, env_file)
     secrets_map = _parse_secrets_map(secrets, secrets_file, dry_run=dry_run)
     labels_map = _parse_labels_map(label, name=name) or {}
