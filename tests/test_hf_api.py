@@ -65,6 +65,7 @@ from huggingface_hub.hf_api import (
     InferenceCatalogModel,
     InferenceEndpoint,
     InferenceProviderMapping,
+    KernelInfo,
     ModelInfo,
     Organization,
     PaperInfo,
@@ -5132,3 +5133,9 @@ def _to_snake_case(name: str) -> str:
     import re
 
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).replace("-", "_").lower()
+
+
+@pytest.mark.parametrize("info_cls", [ModelInfo, DatasetInfo, SpaceInfo, KernelInfo])
+def test_repo_info_parses_hash_algorithm(info_cls) -> None:
+    assert info_cls(id="user/repo", hashAlgorithm="sha256").hash_algorithm == "sha256"
+    assert info_cls(id="user/repo").hash_algorithm is None
