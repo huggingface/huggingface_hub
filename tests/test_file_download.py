@@ -1682,3 +1682,17 @@ def _recursive_chmod(path: str, mode: int) -> None:
             os.chmod(os.path.join(root, d), mode)
         for f in files:
             os.chmod(os.path.join(root, f), mode)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_download_cached_sha256_commit_offline(tmp_path: Path, dry_run: bool) -> None:
+    revision = "a" * 64
+    cached = tmp_path / "models--user--model" / "snapshots" / revision / "config.json"
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"{}")
+
+    result = hf_hub_download(
+        "user/model", "config.json", revision=revision, cache_dir=tmp_path, local_files_only=True, dry_run=dry_run
+    )
+
+    assert Path(result.local_path if dry_run else result) == cached

@@ -470,3 +470,14 @@ class TestResolveRevision:
             assert hf_hub_download(self.repo_id, "dummy_file.txt", revision=revision, cache_dir=tmp_path).endswith(
                 os.path.join(self.commit_hash, "dummy_file.txt")
             )
+
+
+def test_snapshot_download_cached_sha256_commit_offline(tmp_path: Path) -> None:
+    revision = "a" * 64
+    snapshot = tmp_path / "models--user--model" / "snapshots" / revision
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_bytes(b"{}")
+
+    assert (
+        Path(snapshot_download("user/model", revision=revision, cache_dir=tmp_path, local_files_only=True)) == snapshot
+    )
