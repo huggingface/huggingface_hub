@@ -904,7 +904,7 @@ class ModelInfo:
         used_storage (`int`, *optional*):
             Size in bytes of the model on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
-            Object format of the model's git repo, which sets the length of its commit and blob OIDs.
+            Object format of the model's git repository, which sets the length of its commit and blob OIDs.
         widget_data (`Any`, *optional*):
             Widget data associated with the model.
     """
@@ -1100,7 +1100,7 @@ class DatasetInfo:
         used_storage (`int`, *optional*):
             Size in bytes of the dataset on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
-            Object format of the dataset's git repo, which sets the length of its commit and blob OIDs.
+            Object format of the dataset's git repository, which sets the length of its commit and blob OIDs.
     """
 
     id: str
@@ -1243,7 +1243,7 @@ class SpaceInfo:
         used_storage (`int`, *optional*):
             Size in bytes of the Space on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
-            Object format of the Space's git repo, which sets the length of its commit and blob OIDs.
+            Object format of the Space's git repository, which sets the length of its commit and blob OIDs.
         visibility (`Literal["public", "private", "protected"]`, *optional*):
             Visibility of the Space. Unlike `private`, this tells apart private and protected Spaces. Only available for Spaces (not models, datasets or buckets).
     """
@@ -1356,7 +1356,7 @@ class KernelInfo:
         sha (`str`, *optional*):
             Repo SHA at this particular revision.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
-            Object format of the kernel's git repo, which sets the length of its commit and blob OIDs.
+            Object format of the kernel's git repository, which sets the length of its commit and blob OIDs.
     """
 
     id: str
@@ -2766,7 +2766,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"hashAlgorithm"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all dataset data, including the `last_modified`,
                 the `card_data` and  the files. Can contain useful information such as the
@@ -3008,7 +3008,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"hashAlgorithm"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all Spaces data, including the `last_modified`, `siblings`
                 and `card_data` fields.
