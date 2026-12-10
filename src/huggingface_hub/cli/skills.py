@@ -124,7 +124,7 @@ Always default to `--private` unless asked otherwise: session traces can contain
 
 ## Staying up to date
 
-`hf update` updates the CLI, `hf extensions update` updates all installed extensions, and `hf skills update hf-cli -g` regenerates this skill (drop `-g` for a project-level install); `hf --skills` prints it.
+`hf update` updates the CLI and this skill, and `hf extensions update` updates all installed extensions; `hf --skills` prints the skill.
 """
 
 skills_cli = typer_factory(help="Manage skills for AI assistants.")
