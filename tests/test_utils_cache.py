@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from huggingface_hub import list_cached_files
 from huggingface_hub._snapshot_download import snapshot_download
 from huggingface_hub.utils import DeleteCacheStrategy, HFCacheInfo, _format_size, scan_cache_dir
 from huggingface_hub.utils._cache_manager import CacheNotFound, _try_delete_path
@@ -40,6 +41,54 @@ class TestMissingCacheUtils:
         file_path.touch()
         with pytest.raises(ValueError):
             scan_cache_dir(file_path)
+
+
+class TestListCachedFiles:
+    def test_lists_snapshot_entries(self, tmp_path) -> None:
+        model = tmp_path / "models--owner--example"
+        first_snapshot = model / "snapshots" / REPO_A_MAIN_HASH
+        second_snapshot = model / "snapshots" / REPO_A_OTHER_HASH
+        dataset_snapshot = tmp_path / "datasets--owner--example" / "snapshots" / REPO_B_MAIN_HASH
+        (first_snapshot / "nested").mkdir(parents=True)
+        second_snapshot.mkdir()
+        dataset_snapshot.mkdir(parents=True)
+        (first_snapshot / "config.json").touch()
+        (first_snapshot / "nested" / "tokenizer.json").touch()
+        (dataset_snapshot / "data.parquet").touch()
+        (model / "blobs").mkdir()
+        (model / "blobs" / "attempt.incomplete").touch()
+        (tmp_path / "not-a-repo" / "snapshots").mkdir(parents=True)
+
+        files = list_cached_files(cache_dir=tmp_path)
+
+        assert files.keys() == {("model", "owner/example"), ("dataset", "owner/example")}
+        assert files["model", "owner/example"].keys() == {REPO_A_MAIN_HASH, REPO_A_OTHER_HASH}
+        assert sorted(files["model", "owner/example"][REPO_A_MAIN_HASH]) == ["config.json", "nested/tokenizer.json"]
+        assert files["model", "owner/example"][REPO_A_OTHER_HASH] == []
+        assert files["dataset", "owner/example"] == {REPO_B_MAIN_HASH: ["data.parquet"]}
+
+    @pytest.mark.skipif(os.name == "nt", reason="Symlink creation requires extra privileges on Windows")
+    def test_lists_symlink_entries_even_when_blob_is_missing(self, tmp_path) -> None:
+        repo = tmp_path / MODEL_PATH
+        snapshot = repo / "snapshots" / REPO_A_MAIN_HASH
+        snapshot.mkdir(parents=True)
+        (snapshot / "config.json").symlink_to(repo / "blobs" / REPO_A_MAIN_README_BLOB_HASH)
+
+        assert list_cached_files(tmp_path) == {("model", MODEL_ID): {REPO_A_MAIN_HASH: ["config.json"]}}
+
+    def test_does_not_scan_non_repo_directories(self, tmp_path, monkeypatch) -> None:
+        locks = tmp_path / ".locks"
+        locks.mkdir()
+        is_dir = Path.is_dir
+
+        def check_directory(path: Path) -> bool:
+            if locks in path.parents:
+                raise PermissionError(path)
+            return is_dir(path)
+
+        monkeypatch.setattr(Path, "is_dir", check_directory)
+
+        assert list_cached_files(tmp_path) == {}
 
 
 @pytest.mark.production

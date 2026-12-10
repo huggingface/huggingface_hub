@@ -481,6 +481,18 @@ model/t5-small                       8f3ad1c90fed7a62    820.1M 2 weeks ago   re
 
 **Inspect cache from Python**
 
+Use [`list_cached_files`] when you only need the names of files already listed in each cached snapshot.
+It groups snapshot-relative paths by repository type, repository ID, and commit. It reads the snapshot
+directories without opening files or following their symlinks. The listing can include entries that point
+to missing blobs or temporary files from downloads in progress.
+
+```py
+>>> from huggingface_hub import list_cached_files
+>>> files_by_commit = list_cached_files()[("model", "openai-community/gpt2")]
+>>> for commit, paths in files_by_commit.items():
+...     print(commit, sorted(paths))
+```
+
 For a more advanced usage, use [`scan_cache_dir`] which is the python utility called by
 the CLI tool.
 
