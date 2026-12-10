@@ -19,7 +19,9 @@ import json
 import os
 import re
 import struct
+import sys
 import time
+import unicodedata
 import warnings
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
@@ -2296,6 +2298,15 @@ def _resource_group_repo_payload(repo: str) -> dict[str, str]:
     if name.count("/") == 1 and prefix.endswith("s") and prefix[:-1] in get_args(ResourceGroupRepoType_T):
         return {"type": prefix[:-1], "name": name}
     return {"type": constants.REPO_TYPE_MODEL, "name": repo}
+
+
+def _precompose_unicode(path: str) -> str:
+    """Return a local path name in NFC on macOS, like git's `core.precomposeunicode`.
+
+    macOS often returns file names in decomposed form (NFD), e.g. Korean "음식점.csv" as separate jamo. Uploaded as-is,
+    such a file can only be downloaded by its NFD name, not by the name users type.
+    """
+    return unicodedata.normalize("NFC", path) if sys.platform == "darwin" else path
 
 
 class HfApi:
@@ -12054,7 +12065,7 @@ class HfApi:
 
         # List files from folder
         relpath_to_abspath = {
-            path.relative_to(folder_path).as_posix(): path
+            _precompose_unicode(path.relative_to(folder_path).as_posix()): path
             for path in sorted(folder_path.glob("**/*"))  # sorted to be deterministic
             if path.is_file()
         }
