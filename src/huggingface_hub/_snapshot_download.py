@@ -302,7 +302,12 @@ def snapshot_download(
         except httpx2.ProxyError:
             # Actually raise on proxy error
             raise
-        except (httpx2.ConnectError, httpx2.TimeoutException, OfflineModeIsEnabled) as error:
+        except (
+            httpx2.NetworkError,
+            httpx2.TimeoutException,
+            httpx2.RemoteProtocolError,
+            OfflineModeIsEnabled,
+        ) as error:
             # Internet connection is down
             # => will try to use local files only
             api_call_error = error

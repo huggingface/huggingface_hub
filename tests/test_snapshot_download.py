@@ -4,6 +4,7 @@ import pickle
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx2
 import pytest
 
 from huggingface_hub import CommitOperationAdd, HfApi, ResolvedRevision, hf_hub_download, snapshot_download
@@ -58,6 +59,20 @@ def test_pinned_revision_offline_without_cached_tree(tmp_path: Path):
         for revision in (COMMIT_HASH, ResolvedRevision(COMMIT_HASH, initial="main")):
             assert snapshot_download("user/repo", revision=revision, cache_dir=tmp_path) == str(snapshot_folder)
             assert snapshot_download("user/repo", revision=revision, local_dir=local_dir) == str(local_dir)
+
+
+@pytest.mark.parametrize("error", [httpx2.ReadError, httpx2.RemoteProtocolError])
+def test_cached_files_are_used_when_connection_is_dropped(tmp_path: Path, error: type[Exception]):
+    storage_folder = tmp_path / repo_folder_name(repo_id="user/repo", repo_type="model")
+    snapshot_folder = storage_folder / "snapshots" / COMMIT_HASH
+    snapshot_folder.mkdir(parents=True)
+    (snapshot_folder / "config.json").write_text("{}")
+    (storage_folder / "refs").mkdir()
+    (storage_folder / "refs" / "main").write_text(COMMIT_HASH)
+
+    with patch("httpx2.Client.send", side_effect=error("connection dropped")):
+        assert snapshot_download("user/repo", cache_dir=tmp_path) == str(snapshot_folder)
+        assert hf_hub_download("user/repo", "config.json", cache_dir=tmp_path) == str(snapshot_folder / "config.json")
 
 
 class TestSnapshotDownload:
