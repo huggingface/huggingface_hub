@@ -104,9 +104,11 @@ def WeakFileLock(lock_file: str | Path, *, timeout: float | None = None) -> Gene
         try:
             lock.acquire(timeout=min(log_interval, timeout - elapsed_time) if timeout else log_interval)
         except Timeout:
-            logger.info(
-                f"Still waiting to acquire lock on {lock_file} (elapsed: {time.time() - start_time:.1f} seconds)"
-            )
+            # Don't log when the caller's timeout cut this attempt short (`Timeout` is raised right after)
+            if timeout is None or timeout - elapsed_time > log_interval:
+                logger.info(
+                    f"Still waiting to acquire lock on {lock_file} (elapsed: {time.time() - start_time:.1f} seconds)"
+                )
         except NotImplementedError as e:
             if "use SoftFileLock instead" in str(e):
                 logger.warning(

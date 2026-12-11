@@ -51,3 +51,7 @@ The main dataclass is [`InferenceEndpoint`]. It contains information about a dep
 ## InferenceEndpointError
 
 [[autodoc]] InferenceEndpointError
+
+## InferenceEndpointTimeoutError
+
+[[autodoc]] InferenceEndpointTimeoutError

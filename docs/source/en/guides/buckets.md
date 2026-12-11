@@ -38,6 +38,10 @@ BucketUrl(...)
 # Create a bucket in a specific region
 >>> create_bucket("my-bucket", region="us")
 BucketUrl(...)
+
+# Create a bucket with a description
+>>> create_bucket("my-bucket", description="Training checkpoints")
+BucketUrl(...)
 ```
 
 Or via CLI:
@@ -56,6 +60,9 @@ Or via CLI:
 
 # Create a bucket in a specific region
 >>> hf buckets create my-bucket --region us
+
+# Create a bucket with a description
+>>> hf buckets create my-bucket --description "Training checkpoints"
 ```
 
 You can also specify the full `namespace/bucket_name` format to create a bucket under an organization:
@@ -172,9 +179,9 @@ username/logs
 ]
 ```
 
-### Change bucket visibility
+### Change bucket settings
 
-Use [`update_bucket_settings`] to switch an existing bucket between private and public.
+Use [`update_bucket_settings`] to switch an existing bucket between private and public, or to set its description.
 
 ```py
 >>> from huggingface_hub import update_bucket_settings
@@ -184,6 +191,9 @@ Use [`update_bucket_settings`] to switch an existing bucket between private and 
 
 # Make it public again
 >>> update_bucket_settings("username/my-bucket", private=False)
+
+# Set a description (an empty string removes it)
+>>> update_bucket_settings("username/my-bucket", description="Training checkpoints")
 ```
 
 Or via CLI:
@@ -197,6 +207,9 @@ Or via CLI:
 
 # Make it public again
 >>> hf buckets settings username/my-bucket --public
+
+# Set a description
+>>> hf buckets settings username/my-bucket --description "Training checkpoints"
 ```
 
 ### Delete a bucket
@@ -399,6 +412,8 @@ Use [`batch_bucket_files`] to upload files to a bucket. You can upload from loca
 ... )
 ```
 
+When uploading from a local path, the file's modification time and POSIX permission bits (e.g. the executable bit, except on Windows) are stored in the bucket. They are exposed as `mtime` and `mode` on the [`BucketFile`] objects returned by [`list_bucket_tree`] and [`get_bucket_paths_info`].
+
 You can also copy xet files from another bucket or repository using the `copy` parameter. This is a server-side operation — no data is downloaded or re-uploaded:
 
 ```python
@@ -433,7 +448,7 @@ You can also delete files while uploading others.
 Use `hf buckets cp` to upload a single file:
 
 > [!TIP]
-> `hf buckets cp` is an alias for the unified `hf cp` command (also exposed as `hf repos cp`). All three are identical, so any `hf buckets cp` example below also works with `hf cp`.
+> The examples below also work with `hf cp`. Use `hf buckets cp` when downloading from a bucket or copying into a bucket. The `hf repos cp` command requires a repository as the remote endpoint.
 
 ```bash
 # Upload to bucket root (uses local filename as remote name)
@@ -559,7 +574,7 @@ Use [`copy_files`] to copy files already hosted on the Hub to a Bucket:
 ... )
 ```
 
-The same is available from the CLI via the unified `hf cp` command (also exposed as `hf buckets cp` and `hf repos cp` — all three are identical):
+The same is available from the CLI via the unified `hf cp` command (or `hf buckets cp`, since the destination is a bucket):
 
 ```bash
 # Bucket to bucket
@@ -792,7 +807,7 @@ For lower-level use cases, the following methods are also available:
 ...     print(info.path, info.size, info.xet_hash)
 ```
 
-- [`get_bucket_file_metadata`]: Fetch metadata (size and xet data) for a single file. Used internally by [`download_bucket_files`].
+- [`get_bucket_file_metadata`]: Fetch metadata (size, xet data and POSIX file mode) for a single file. Used internally by [`download_bucket_files`].
 
 ```py
 >>> from huggingface_hub import get_bucket_file_metadata

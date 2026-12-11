@@ -7,7 +7,7 @@ rendered properly in your Markdown viewer.
 Inference is the process of using a trained model to make predictions on new data. Because this process can be compute-intensive, running on a dedicated or external service can be an interesting option.
 The `huggingface_hub` library provides a unified interface to run inference across multiple services for models hosted on the Hugging Face Hub:
 
-1.  [Inference Providers](https://huggingface.co/docs/inference-providers/index): a streamlined, unified access to hundreds of machine learning models, powered by our serverless inference partners. This new approach builds on our previous Serverless Inference API, offering more models, improved performance, and greater reliability thanks to world-class providers. Refer to the [documentation](https://huggingface.co/docs/inference-providers/index#partners) for a list of supported providers.
+1.  [Inference Providers](https://huggingface.co/docs/inference-providers/index): a streamlined, unified access to hundreds of machine learning models, powered by our serverless inference partners. This new approach builds on our previous Serverless Inference API, offering more models, improved performance, and greater reliability thanks to world-class providers. Refer to the [documentation](https://huggingface.co/docs/inference-providers/providers) for a list of supported providers.
 2.  [Inference Endpoints](https://huggingface.co/docs/inference-endpoints/index): a product to easily deploy models to production. Inference is run by Hugging Face in a dedicated, fully managed infrastructure on a cloud provider of your choice.
 3.  Local endpoints: you can also run inference with local inference servers like [llama.cpp](https://github.com/ggerganov/llama.cpp), [Ollama](https://ollama.com/), [vLLM](https://github.com/vllm-project/vllm), [LiteLLM](https://docs.litellm.ai/docs/simple_proxy), or [Text Generation Inference (TGI)](https://github.com/huggingface/text-generation-inference) by connecting the client to these local endpoints.
 
@@ -28,15 +28,14 @@ Let's get started with a text-to-image task:
 
 # Example with an external provider (e.g. replicate)
 >>> replicate_client = InferenceClient(
-    provider="replicate",
-    api_key="my_replicate_api_key",
-)
+...     provider="replicate",
+...     api_key="my_replicate_api_key",
+... )
 >>> replicate_image = replicate_client.text_to_image(
-    "A flying car crossing a futuristic cityscape.",
-    model="black-forest-labs/FLUX.1-schnell",
-)
+...     "A flying car crossing a futuristic cityscape.",
+...     model="black-forest-labs/FLUX.1-schnell",
+... )
 >>> replicate_image.save("flying_car.png")
-
 ```
 
 In the example above, we initialized an [`InferenceClient`] with a third-party provider, [Replicate](https://replicate.com/). When using a provider, you must specify the model you want to use. The model id must be the id of the model on the Hugging Face Hub, not the id of the model from the third-party provider.
@@ -47,15 +46,15 @@ Let's now see an example using the [`~InferenceClient.chat_completion`] API. Thi
 ```python
 >>> from huggingface_hub import InferenceClient
 >>> messages = [
-    {
-        "role": "user",
-        "content": "What is the capital of France?",
-    }
-]
+...     {
+...         "role": "user",
+...         "content": "What is the capital of France?",
+...     }
+... ]
 >>> client = InferenceClient(
-    model="deepseek-ai/DeepSeek-V4.1-Flash",
-    api_key="hf_****",  # Your Hugging Face token
-)
+...     model="deepseek-ai/DeepSeek-V4.1-Flash",
+...     api_key="hf_****",  # Your Hugging Face token
+... )
 >>> client.chat_completion(messages, max_tokens=100)
 ChatCompletionOutput(
     choices=[
@@ -74,7 +73,7 @@ ChatCompletionOutput(
 )
 ```
 
-In the example above, we specified which model we want to use (`"deepseek-ai/DeepSeek-V4.1-Flash"`). Inference is powered by [OpenRouter](https://openrouter.ai): each request goes to a provider serving the model, and switches to another one automatically if it's down or rate limited. We then gave a list of messages to complete (here, a single question) and passed an additional parameter to the API (`max_token=100`). The output is a `ChatCompletionOutput` object that follows the OpenAI specification. The generated content can be accessed with `output.choices[0].message.content`. For more details, check out the [`~InferenceClient.chat_completion`] documentation.
+In the example above, we specified which model we want to use (`"deepseek-ai/DeepSeek-V4.1-Flash"`). Inference is powered by [OpenRouter](https://openrouter.ai): each request goes to a provider serving the model, and switches to another one automatically if it's down or rate limited. We then gave a list of messages to complete (here, a single question) and passed an additional parameter to the API (`max_tokens=100`). The output is a `ChatCompletionOutput` object that follows the OpenAI specification. The generated content can be accessed with `output.choices[0].message.content`. For more details, check out the [`~InferenceClient.chat_completion`] documentation.
 
 
 > [!WARNING]
@@ -99,10 +98,10 @@ What if you want to use a specific model? You can specify it either as a paramet
 >>> from huggingface_hub import InferenceClient
 # Initialize client for a specific model
 >>> client = InferenceClient(provider="fal-ai", model="black-forest-labs/FLUX.1-schnell")
->>> client.text_to_image(...)
+>>> client.text_to_image("An astronaut riding a horse on the moon.")
 # Or use a generic client but pass your model as an argument
 >>> client = InferenceClient(provider="fal-ai")
->>> client.text_to_image(..., model="black-forest-labs/FLUX.1-schnell")
+>>> client.text_to_image("An astronaut riding a horse on the moon.", model="black-forest-labs/FLUX.1-schnell")
 ```
 
 > [!TIP]
@@ -122,10 +121,10 @@ code as before, changing only the `model` parameter:
 
 ```python
 >>> from huggingface_hub import InferenceClient
->>> client = InferenceClient(model="https://uu149rez6gw9ehej.eu-west-1.aws.endpoints.huggingface.cloud/deepfloyd-if")
+>>> client = InferenceClient(model="https://uu149rez6gw9ehej.endpoints.huggingface.cloud/deepfloyd-if")
 # or
 >>> client = InferenceClient()
->>> client.text_to_image(..., model="https://uu149rez6gw9ehej.eu-west-1.aws.endpoints.huggingface.cloud/deepfloyd-if")
+>>> client.text_to_image(..., model="https://uu149rez6gw9ehej.endpoints.huggingface.cloud/deepfloyd-if")
 ```
 
 Note that you cannot specify both a URL and a provider - they are mutually exclusive. URLs are used to connect directly to deployed endpoints.
@@ -160,35 +159,35 @@ You can authenticate using a [User Access Token](https://huggingface.co/docs/hub
 
 ```python
 >>> client = InferenceClient(
-    provider="replicate",
-    api_key="hf_****"  # Your HF token
-)
+...     provider="replicate",
+...     api_key="hf_****"  # Your HF token
+... )
 ```
 
 If you *don't* pass an `api_key`, the client will attempt to find and use a token stored locally on your machine. This typically happens if you've previously logged in. See the [Authentication Guide](https://huggingface.co/docs/huggingface_hub/quick-start#authentication) for details on login.
 
 ```python
 >>> client = InferenceClient(
-    provider="replicate",
-    token="hf_****"  # Your HF token
-)
+...     provider="replicate",
+...     token="hf_****"  # Your HF token
+... )
 ```
 
 **Direct access to provider**: Use your own API key to interact directly with the provider's service:
 ```python
 >>> client = InferenceClient(
-    provider="replicate",
-    api_key="r8_****"  # Your Replicate API key
-)
+...     provider="replicate",
+...     api_key="r8_****"  # Your Replicate API key
+... )
 ```
 
-For more details, refer to the [Inference Providers pricing documentation](https://huggingface.co/docs/inference-providers/pricing#routed-requests-vs-direct-calls).
+For more details, refer to the [Inference Providers pricing documentation](https://huggingface.co/docs/inference-providers/pricing).
 
 ## Supported providers and tasks
 
 [`InferenceClient`]'s goal is to provide the easiest interface to run inference on Hugging Face models, on any provider. It has a simple API that supports the most common tasks.
 
-With a Hugging Face token, [`~InferenceClient.chat_completion`] goes through the Hugging Face router at `https://router.huggingface.co/v1/chat/completions`. Inference is powered by [OpenRouter](https://openrouter.ai), which picks a provider serving the model and retries on another one if it fails. Passing a `provider` pins it. With a provider API key, it calls that provider directly. To list the providers serving a model, check its model page on the Hub.
+With a Hugging Face token, [`~InferenceClient.chat_completion`] goes through the Hugging Face router at `https://router.huggingface.co/v1/chat/completions`. Inference is powered by [OpenRouter](https://openrouter.ai), which picks a provider serving the model and retries on another one if it fails. Passing a `provider` pins it: the model is sent as `model:provider` (e.g. `moonshotai/Kimi-K3.1-Pro:deepinfra`). To list the providers serving a model, check its model page on the Hub.
 
 For the providers supporting each task, check the [Inference Providers documentation](https://huggingface.co/docs/inference-providers/index).
 
@@ -299,7 +298,6 @@ response = client.chat.completions.create(
 )
 
 print(response.choices[0].message.tool_calls[0].function.arguments)
-
 ```
 
 > [!TIP]
@@ -443,7 +441,7 @@ In the above section, we saw the main aspects of [`InferenceClient`]. Let's dive
 
 ### Billing
 
-As an HF user, you get monthly credits to run inference through various providers on the Hub. The amount of credits you get depends on your type of account (Free or PRO or Enterprise Hub). You get charged for every inference request, depending on the provider's pricing table. By default, the requests are billed to your personal account. However, it is possible to set the billing so that requests are charged to an organization you are part of by simply passing `bill_to="<your_org_name>"` to `InferenceClient`. For this to work, your organization must be subscribed to Enterprise Hub. For more details about billing, check out [this guide](https://huggingface.co/docs/api-inference/pricing#features-using-inference-providers).
+As an HF user, you get monthly credits to run inference through various providers on the Hub. The amount of credits you get depends on your type of account (Free or PRO or Enterprise Hub). You get charged for every inference request, depending on the provider's pricing table. By default, the requests are billed to your personal account. However, it is possible to set the billing so that requests are charged to an organization you are part of by simply passing `bill_to="<your_org_name>"` to `InferenceClient`. For this to work, your organization must be subscribed to Enterprise Hub. For more details about billing, check out [this guide](https://huggingface.co/docs/inference-providers/pricing).
 
 ```py
 >>> from huggingface_hub import InferenceClient

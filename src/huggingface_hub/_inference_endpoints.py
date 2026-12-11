@@ -12,7 +12,7 @@ from .utils._headers import get_token_to_send
 
 
 if TYPE_CHECKING:
-    from .hf_api import HfApi
+    from .hf_api import REPO_REGIONS, HfApi
     from .inference._client import InferenceClient
     from .inference._generated._async_client import AsyncInferenceClient
 
@@ -332,6 +332,7 @@ class InferenceEndpoint:
         accelerator: str | None = None,
         instance_size: str | None = None,
         instance_type: str | None = None,
+        region: "REPO_REGIONS | str | None" = None,
         min_replica: int | None = None,
         max_replica: int | None = None,
         scale_to_zero_timeout: int | None = None,
@@ -362,6 +363,9 @@ class InferenceEndpoint:
                 The size or type of the instance to be used for hosting the model (e.g. `"x4"`).
             instance_type (`str`, *optional*):
                 The cloud instance type where the Inference Endpoint will be deployed (e.g. `"intel-icl"`).
+            region (`Literal["us", "eu"]`, *optional*):
+                The region to move the Inference Endpoint to: `"us"` or `"eu"`. The platform picks a cloud provider
+                and cloud region there that offers the instance.
             min_replica (`int`, *optional*):
                 The minimum number of replicas (instances) to keep running for the Inference Endpoint.
             max_replica (`int`, *optional*):
@@ -406,6 +410,7 @@ class InferenceEndpoint:
             accelerator=accelerator,
             instance_size=instance_size,
             instance_type=instance_type,
+            region=region,
             min_replica=min_replica,
             max_replica=max_replica,
             scale_to_zero_timeout=scale_to_zero_timeout,
@@ -520,16 +525,13 @@ class InferenceEndpointHardware:
     """
     Contains information about a hardware configuration available for Inference Endpoints.
 
-    The `vendor`, `region`, `accelerator`, `instance_type` and `instance_size` fields are exactly the values to pass to
-    [`create_inference_endpoint`] (or `hf endpoints deploy`) to deploy on this hardware.
+    Each instance type and size is listed once, with its availability in each region. The `accelerator`,
+    `instance_type` and `instance_size` fields, and optionally one of the `regions`, are exactly the values to
+    pass to [`create_inference_endpoint`] (or `hf endpoints deploy`) to deploy on this hardware.
 
     Args:
         id (`str`):
-            Unique hardware identifier, e.g. `"aws-us-east-1-nvidia-l4-x1"`.
-        vendor (`str`):
-            The cloud provider hosting the hardware, e.g. `"aws"`.
-        region (`str`):
-            The cloud region the hardware is available in, e.g. `"us-east-1"`.
+            Unique hardware identifier, `"<instance_type>-<instance_size>"`, e.g. `"nvidia-l4-x1"`.
         accelerator (`str`):
             The type of hardware accelerator, e.g. `"cpu"`, `"gpu"` or `"neuron"`.
         instance_type (`str`):
@@ -541,16 +543,21 @@ class InferenceEndpointHardware:
         num_accelerators (`int`):
             Number of accelerator units per replica.
         num_cpus (`int`, *optional*):
-            Number of vCPUs per replica.
-        memory_gb (`float`):
-            RAM per replica, in GB.
+            Number of vCPUs per replica. CPU instances only, `None` otherwise.
+        memory_gb (`float`, *optional*):
+            RAM per replica, in GB. CPU instances only, `None` otherwise.
         gpu_memory_gb (`int`, *optional*):
-            Total GPU memory per replica, in GB (i.e. summed over `num_accelerators`). `None` for non-GPU hardware.
+            Total accelerator memory per replica, in GB (i.e. summed over `num_accelerators`). `None` for CPU
+            instances.
         price_per_hour (`float`):
-            Cost per replica per hour, in USD.
-        status (`str`):
-            Availability of the hardware: `"available"`, `"low_availability"`, `"not_available"`, `"reserved"` or
-            `"deprecated"`.
+            Cost per replica per hour, in USD, the highest across the cloud providers offering it.
+        regions (`dict[str, str]`):
+            Availability per region, e.g. `{"us": "available", "eu": "low_availability"}`.
+            Values are `"available"`, `"low_availability"` or `"not_available"`.
+        deprecated (`bool`):
+            Whether the hardware is no longer offered for new Inference Endpoints.
+        reserved (`bool`):
+            Whether the hardware is only usable by namespaces with a quota for it.
         max_accelerators (`int`):
             Maximum number of accelerators of this type the namespace is allowed to run.
         used_accelerators (`int`):
@@ -561,44 +568,46 @@ class InferenceEndpointHardware:
         >>> from huggingface_hub import list_inference_endpoints_hardware
         >>> hardware = list_inference_endpoints_hardware()
         >>> hardware[0]
-        InferenceEndpointHardware(id='aws-us-east-1-nvidia-l4-x1', vendor='aws', region='us-east-1', ...)
+        InferenceEndpointHardware(id='nvidia-l4-x1', accelerator='gpu', instance_type='nvidia-l4', ...)
         ```
     """
 
     id: str
-    vendor: str
-    region: str
     accelerator: str
     instance_type: str
     instance_size: str
     architecture: str
     num_accelerators: int
     num_cpus: int | None
-    memory_gb: float
+    memory_gb: float | None
     gpu_memory_gb: int | None
     price_per_hour: float
-    status: str
+    regions: dict[str, str]
+    deprecated: bool
+    reserved: bool
     max_accelerators: int
     used_accelerators: int
 
     @classmethod
-    def from_raw(cls, raw: dict, *, vendor: str, region: str) -> "InferenceEndpointHardware":
-        """Initialize object from a raw compute dictionary, nested under a vendor and a region in the API response."""
+    def from_raw(cls, raw: dict) -> "InferenceEndpointHardware":
+        """Initialize object from a raw compute dictionary of the API response."""
         quota = raw["quota"]
+        # The host's vCPUs and RAM are only meaningful to customers on CPU instances.
+        is_cpu = raw["accelerator"] == "cpu"
         return cls(
-            id=raw["id"],
-            vendor=vendor,
-            region=region,
+            id=f"{raw['instanceType']}-{raw['instanceSize']}",
             accelerator=raw["accelerator"],
             instance_type=raw["instanceType"],
             instance_size=raw["instanceSize"],
             architecture=raw["architecture"],
             num_accelerators=raw["numAccelerators"],
-            num_cpus=raw.get("numCpus"),
-            memory_gb=raw["memoryGb"],
+            num_cpus=raw.get("numCpus") if is_cpu else None,
+            memory_gb=raw["memoryGb"] if is_cpu else None,
             gpu_memory_gb=raw.get("gpuMemoryGb"),
             price_per_hour=raw["pricePerHour"],
-            status=raw["status"],
+            regions={geo["geoRegionName"]: geo["computeStatus"] for geo in raw["geoRegions"]},
+            deprecated=raw["deprecated"],
+            reserved=raw["reserved"],
             max_accelerators=quota["maxAccelerators"],
             used_accelerators=quota["usedAccelerators"],
         )
@@ -623,6 +632,10 @@ class InferenceCatalogRecipe:
             The GGUF file deployed by the recipe. Only set for `"llamacpp"` recipes.
         revision (`str`, *optional*):
             The model revision the recipe is pinned to, if any.
+        label (`str`, *optional*):
+            A short label telling recipes of the same model apart, e.g. `"Low latency"` or `"Long context"`.
+        default_instance (`str`, *optional*):
+            The instance the recipe deploys on by default, e.g. `"nvidia-l4-x1"`.
     """
 
     id: str
@@ -630,6 +643,8 @@ class InferenceCatalogRecipe:
     engine: str
     gguf_file: str | None
     revision: str | None
+    label: str | None = None
+    default_instance: str | None = None
 
     @classmethod
     def from_raw(cls, raw: dict) -> "InferenceCatalogRecipe":
@@ -640,6 +655,8 @@ class InferenceCatalogRecipe:
             engine=raw["engineType"],
             gguf_file=raw.get("ggufFile"),
             revision=raw.get("revision"),
+            label=raw.get("customLabel"),
+            default_instance=raw.get("defaultInstance"),
         )
 
 

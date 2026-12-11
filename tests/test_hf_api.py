@@ -28,6 +28,7 @@ from typing import Optional, Union, get_args
 from unittest.mock import Mock, patch
 from urllib.parse import urlparse
 
+import httpx2
 import pytest
 
 from huggingface_hub import HfApi, SpaceHardware, SpaceStage, constants
@@ -47,6 +48,7 @@ from huggingface_hub.errors import (
     EntryNotFoundError,
     GatedRepoError,
     HfHubHTTPError,
+    LocalTokenNotFoundError,
     RepositoryNotFoundError,
     RevisionNotFoundError,
 )
@@ -65,6 +67,7 @@ from huggingface_hub.hf_api import (
     InferenceProviderMapping,
     ModelInfo,
     Organization,
+    PaperInfo,
     RepoSibling,
     RepoUrl,
     SpaceInfo,
@@ -73,6 +76,7 @@ from huggingface_hub.hf_api import (
     User,
     WebhookInfo,
     WebhookWatchedItem,
+    _resource_group_repo_payload,
 )
 from huggingface_hub.repocard_data import DatasetCardData, ModelCardData
 from huggingface_hub.utils import (
@@ -97,6 +101,8 @@ from .testing_constants import (
     ENDPOINT_PRODUCTION,
     ENDPOINT_STAGING,
     ENTERPRISE_ORG,
+    ENTERPRISE_OTHER_RESOURCE_GROUP_ID,
+    ENTERPRISE_RESOURCE_GROUP_ID,
     ENTERPRISE_TOKEN,
     FULL_NAME,
     OTHER_TOKEN,
@@ -278,6 +284,67 @@ class TestHfApiEndpoints:
         info = api.dataset_info(repo_id)
         assert info.gated == "auto"
         assert info.private
+
+
+class TestResourceGroupItems:
+    def test_assign_move_unassign_repo(self, api: HfApi, repo_factory: RepoFactory) -> None:
+        repo_id = repo_factory("dataset", repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+
+        def current_group() -> str | None:
+            info = api.repo_info(repo_id, repo_type="dataset", expand=["resourceGroup"], token=ENTERPRISE_TOKEN)
+            return info.resource_group["id"] if info.resource_group else None
+
+        api.assign_resource_group_item(
+            ENTERPRISE_RESOURCE_GROUP_ID, repo_id, item_type="dataset", token=ENTERPRISE_TOKEN
+        )
+        assert current_group() == ENTERPRISE_RESOURCE_GROUP_ID
+
+        # Assigning to another group moves the repo
+        api.assign_resource_group_item(
+            ENTERPRISE_OTHER_RESOURCE_GROUP_ID, repo_id, item_type="dataset", token=ENTERPRISE_TOKEN
+        )
+        assert current_group() == ENTERPRISE_OTHER_RESOURCE_GROUP_ID
+
+        api.unassign_resource_group_item(repo_id, item_type="dataset", token=ENTERPRISE_TOKEN)
+        assert current_group() is None
+
+        # Unassigning an item that is not in a group fails
+        with pytest.raises(HfHubHTTPError, match="not in a resource group"):
+            api.unassign_resource_group_item(repo_id, item_type="dataset", token=ENTERPRISE_TOKEN)
+
+    def test_assign_unassign_collection(self, api: HfApi) -> None:
+        collection = api.create_collection(repo_name("collection"), namespace=ENTERPRISE_ORG, token=ENTERPRISE_TOKEN)
+        try:
+            api.assign_resource_group_item(
+                ENTERPRISE_RESOURCE_GROUP_ID, collection.slug, item_type="collection", token=ENTERPRISE_TOKEN
+            )
+            # Unassign only succeeds if the collection was in a group
+            api.unassign_resource_group_item(collection.slug, item_type="collection", token=ENTERPRISE_TOKEN)
+        finally:
+            api.delete_collection(collection.slug, token=ENTERPRISE_TOKEN)
+
+    def test_assign_unknown_group(self, api: HfApi, repo_factory: RepoFactory) -> None:
+        repo_id = repo_factory(repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+        with pytest.raises(HfHubHTTPError, match="Resource group not found"):
+            api.assign_resource_group_item("0" * 24, repo_id, token=ENTERPRISE_TOKEN)
+
+    def test_invalid_item_type(self, api: HfApi) -> None:
+        with pytest.raises(ValueError, match="Invalid item type"):
+            api.unassign_resource_group_item("my-org/my-repo", item_type="kernel")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "repo, expected",
+        [
+            ("my-org/m", {"type": "model", "name": "my-org/m"}),
+            ("datasets/my-org/d", {"type": "dataset", "name": "my-org/d"}),
+            ("spaces/my-org/s", {"type": "space", "name": "my-org/s"}),
+            ("buckets/my-org/b", {"type": "bucket", "name": "my-org/b"}),
+            ("containers/my-org/c", {"type": "container", "name": "my-org/c"}),
+            ("kernels/my-org/k", {"type": "model", "name": "kernels/my-org/k"}),  # not a resource group repo type
+        ],
+    )
+    def test_resource_group_repo_payload(self, repo: str, expected: dict) -> None:
+        assert _resource_group_repo_payload(repo) == expected
 
 
 class TestCommitApi:
@@ -2599,19 +2666,25 @@ class TestHfApiPublicProduction:
             api.parse_safetensors_file_metadata("HuggingFaceH4/zephyr-7b-beta", "pytorch_model-00001-of-00008.bin")
 
     def test_inference_provider_mapping_model_info(self, api: HfApi):
-        model = api.model_info("deepseek-ai/DeepSeek-R1-0528", expand="inferenceProviderMapping")
+        model = api.model_info("black-forest-labs/FLUX.1-dev", expand="inferenceProviderMapping")
         mapping = model.inference_provider_mapping
         assert isinstance(mapping, list)
         assert len(mapping) > 0
         for item in mapping:
             assert isinstance(item, InferenceProviderMapping)
             assert item.provider is not None
-            assert item.hf_model_id == "deepseek-ai/DeepSeek-R1-0528"
+            assert item.hf_model_id == "black-forest-labs/FLUX.1-dev"
             assert item.provider_id is not None
 
     def test_inference_provider_mapping_list_models(self, api: HfApi):
         models = list(
-            api.list_models(author="deepseek-ai", expand="inferenceProviderMapping", limit=1, inference_provider="all")
+            api.list_models(
+                author="black-forest-labs",
+                search="FLUX.1-dev",
+                expand="inferenceProviderMapping",
+                limit=1,
+                inference_provider="all",
+            )
         )
         assert len(models) > 0
         mapping = models[0].inference_provider_mapping
@@ -4283,6 +4356,36 @@ class TestPaperApi:
         papers = list(self.api.list_daily_papers(date="2025-10-29", limit=10))
         assert len(papers) == 10
 
+    def test_paper_info_nested_metadata(self) -> None:
+        data = {
+            "title": "The Llama 3 Herd of Models",
+            "paper": {
+                "id": "2407.21783",
+                "authors": [{"name": "Meta AI"}],
+                "summary": "This paper presents...",
+                "upvotes": 100,
+                "projectPage": "https://ai.meta.com/llama/",
+                "githubRepo": "https://github.com/meta-llama/llama3",
+                "githubStars": 0,
+                "ai_summary": "AI summary text",
+                "ai_keywords": ["llama", "llm"],
+            },
+            "numComments": 5,
+        }
+        paper = PaperInfo(**data)
+        assert paper.id == "2407.21783"
+        assert paper.title == "The Llama 3 Herd of Models"
+        assert paper.project_page == "https://ai.meta.com/llama/"
+        assert paper.github_repo == "https://github.com/meta-llama/llama3"
+        assert paper.github_stars == 0
+        assert paper.ai_summary == "AI summary text"
+        assert paper.ai_keywords == ["llama", "llm"]
+
+        # Ensure explicit empty collections and zero values are preserved
+        empty_paper = PaperInfo(id="2407.21783", ai_keywords=[], github_stars=0)
+        assert empty_paper.ai_keywords == []
+        assert empty_paper.github_stars == 0
+
 
 class TestWebhookApi:
     @pytest.fixture(autouse=True)
@@ -4623,8 +4726,6 @@ def test_create_inference_endpoint_custom_image_payload(
         accelerator="gpu",
         instance_size="medium",
         instance_type="nvidia-a10g",
-        region="us-east-1",
-        vendor="aws",
         type="authenticated",
         task="text-generation",
         namespace="Wauplin",
@@ -4656,8 +4757,6 @@ def test_create_inference_endpoint_private_link_payload(mocker):
         "accelerator": "cpu",
         "instance_size": "x2",
         "instance_type": "intel-icl",
-        "region": "us-east-1",
-        "vendor": "aws",
         "namespace": "Wauplin",
     }
     api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
@@ -4703,8 +4802,6 @@ def test_create_inference_endpoint_rejects_invalid_registry_credentials(
             accelerator="gpu",
             instance_size="medium",
             instance_type="nvidia-a10g",
-            region="us-east-1",
-            vendor="aws",
             namespace="Wauplin",
             custom_image=custom_image,
             **registry_credentials,
@@ -4737,8 +4834,6 @@ def test_create_inference_endpoint_container_command_and_args_payload(mocker):
         accelerator="gpu",
         instance_size="x8",
         instance_type="nvidia-h200",
-        region="us-east-1",
-        vendor="aws",
         type="authenticated",
         namespace="Wauplin",
         custom_image={"url": "nexagi/sglang:v0.5.12", "healthRoute": "/health", "port": 30000},
@@ -4948,6 +5043,88 @@ class TestHfApiVerifyChecksums:
 
         res = api.verify_repo_checksums(repo_id=repo_id, revision=commit, cache_dir=storage.parent)
         assert res.revision == commit and res.checked_count == 1 and not res.mismatches
+
+
+class TestBillingRouting:
+    """`namespace` can be a user or an org: the org route is tried first, with a strict fallback to the user route."""
+
+    CREDITS = {"balanceUsd": 2, "billingMode": "prepaid", "balances": []}
+    ORG_URL = f"{ENDPOINT_STAGING}/api/organizations/{{}}/billing/credits"
+    USER_URL = f"{ENDPOINT_STAGING}/api/settings/billing/credits"
+
+    @staticmethod
+    def _response(status_code: int, json: dict) -> httpx2.Response:
+        return httpx2.Response(status_code, json=json, request=httpx2.Request("GET", "https://hub/api"))
+
+    @pytest.fixture
+    def api(self, mocker):
+        api = HfApi(endpoint=ENDPOINT_STAGING, token=TOKEN)
+        api.whoami = Mock(return_value={"name": "me"})
+        self.request = mocker.patch("huggingface_hub.hf_api.get_session").return_value.request
+        return api
+
+    def _urls(self) -> list[str]:
+        return [c.args[1] for c in self.request.call_args_list]
+
+    def test_namespace_omitted_uses_current_user(self, api):
+        self.request.return_value = self._response(200, self.CREDITS)
+        assert api.get_credits().balance_usd == 2
+        assert self._urls() == [self.USER_URL]
+        api.whoami.assert_not_called()
+
+    def test_org(self, api):
+        self.request.return_value = self._response(200, self.CREDITS)
+        assert api.get_credits(namespace="my-org").balance_usd == 2
+        assert self._urls() == [self.ORG_URL.format("my-org")]
+        api.whoami.assert_not_called()
+
+    def test_not_an_org_and_own_namespace_uses_user_route(self, api):
+        self.request.side_effect = [self._response(404, {"error": "Not found"}), self._response(200, self.CREDITS)]
+        assert api.get_credits(namespace="me").balance_usd == 2
+        assert self._urls() == [self.ORG_URL.format("me"), self.USER_URL]
+
+    def test_not_an_org_and_other_namespace_raises_org_error(self, api):
+        org_response = self._response(404, {"error": "Not found"})
+        self.request.return_value = org_response
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="someone-else")
+        assert exc_info.value.response is org_response
+        assert self._urls() == [self.ORG_URL.format("someone-else")]
+
+    @pytest.mark.parametrize(
+        "whoami_error",
+        [
+            HfHubHTTPError(
+                "Invalid user token.", response=httpx2.Response(401, request=httpx2.Request("GET", "https://hub/api"))
+            ),
+            LocalTokenNotFoundError("No token found."),
+        ],
+    )
+    def test_not_an_org_and_whoami_fails_raises_org_error(self, api, whoami_error):
+        org_response = self._response(404, {"error": "Not found"})
+        self.request.return_value = org_response
+        api.whoami.side_effect = whoami_error
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="me")
+        assert exc_info.value.response is org_response
+        assert self._urls() == [self.ORG_URL.format("me")]
+
+    @pytest.mark.parametrize("status_code", [400, 401, 403, 500])
+    def test_other_org_error_is_raised(self, api, status_code):
+        org_response = self._response(status_code, {"error": "Authorization error."})
+        self.request.return_value = org_response
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="me")
+        assert exc_info.value.response is org_response
+        api.whoami.assert_not_called()
+
+    def test_user_route_error_after_fallback_is_raised(self, api):
+        user_response = self._response(403, {"error": "Missing billing permission"})
+        self.request.side_effect = [self._response(404, {"error": "Not found"}), user_response]
+        with pytest.raises(HfHubHTTPError) as exc_info:
+            api.get_credits(namespace="me")
+        assert exc_info.value.response is user_response
+        assert self._urls() == [self.ORG_URL.format("me"), self.USER_URL]
 
 
 def _to_snake_case(name: str) -> str:

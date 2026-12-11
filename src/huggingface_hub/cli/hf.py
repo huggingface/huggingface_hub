@@ -110,6 +110,7 @@ _LAZY_COMMANDS: list[tuple[str, str, str, dict[str, Any]]] = [
 
 _LAZY_GROUPS: list[tuple[str, str, str, dict[str, Any]]] = [
     ("auth", "auth", "auth_cli", {}),
+    ("billing", "billing", "billing_cli", {}),
     ("buckets", "buckets", "buckets_cli", {}),
     ("cache", "cache", "cache_cli", {}),
     ("collections", "collections", "collections_cli", {}),
@@ -119,6 +120,7 @@ _LAZY_GROUPS: list[tuple[str, str, str, dict[str, Any]]] = [
     ("models", "models", "models_cli", {}),
     ("papers", "papers", "papers_cli", {}),
     ("repos", "repos", "repos_cli", {}),
+    ("resource-groups", "resource_groups", "resource_groups_cli", {}),
     ("sandbox", "sandbox", "sandbox_cli", {}),
     ("skills", "skills", "skills_cli", {}),
     ("spaces", "spaces", "spaces_cli", {}),

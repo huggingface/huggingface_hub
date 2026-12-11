@@ -22,7 +22,7 @@ In addition to the [`HfApi`], the `huggingface_hub` library provides [`HfFileSys
 
 >>> # List all files in a bucket directory
 >>> hffs.ls("buckets/my-username/my-bucket/experiment-data", detail=False)
-['bucket/my-username/my-bucket/data/train-0000.parquet', 'bucket/my-username/my-bucket/data/train-0001.parquet', ...]
+['buckets/my-username/my-bucket/experiment-data/train-0000.parquet', 'buckets/my-username/my-bucket/experiment-data/train-0001.parquet', ...]
 
 >>> # List all ".csv" files in a dataset repository
 >>> hffs.glob("datasets/my-username/my-dataset-repo/**/*.csv")
@@ -37,7 +37,7 @@ In addition to the [`HfApi`], the `huggingface_hub` library provides [`HfFileSys
 
 >>> # Write a remote file
 >>> with hffs.open("datasets/my-username/my-dataset-repo/data/validation.csv", "w") as f:
-...     f.write("text,label")
+...     f.write("text,label\n")
 ...     f.write("Fantastic movie!,good")
 ```
 
@@ -154,7 +154,7 @@ Some interesting integrations where [`HfFileSystem`] simplifies interacting with
   >>> df.to_csv("hf://buckets/my-username/my-bucket/test.csv")
   ```
 
-The same workflow can also be used for [Dask](https://docs.dask.org/en/stable/how-to/connect-to-remote-data.html) and [Polars](https://pola-rs.github.io/polars/py-polars/html/reference/io.html) DataFrames.
+The same workflow can also be used for [Dask](https://docs.dask.org/en/stable/how-to/connect-to-remote-data.html) and [Polars](https://docs.pola.rs/api/python/stable/reference/io.html) DataFrames.
 
 * Querying (remote) Hub files with [DuckDB](https://duckdb.org/docs/guides/python/filesystems):
 
@@ -169,7 +169,7 @@ The same workflow can also be used for [Dask](https://docs.dask.org/en/stable/ho
   >>> df = duckdb.query(f"SELECT * FROM '{fs_query_file}' LIMIT 10").df()
   ```
 
-* Using the Hub as an array store with [Zarr](https://zarr.readthedocs.io/en/stable/tutorial.html#io-with-fsspec):
+* Using the Hub as an array store with [Zarr](https://zarr.readthedocs.io/en/stable/user-guide/storage/#remote-store):
 
   ```python
   >>> import numpy as np

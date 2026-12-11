@@ -95,6 +95,7 @@ HUGGINGFACE_HEADER_X_REPO_COMMIT = "X-Repo-Commit"
 HUGGINGFACE_HEADER_X_LINKED_ETAG = "X-Linked-Etag"
 HUGGINGFACE_HEADER_X_LINKED_SIZE = "X-Linked-Size"
 HUGGINGFACE_HEADER_X_BILL_TO = "X-HF-Bill-To"
+HUGGINGFACE_HEADER_X_FILE_MODE = "X-File-Mode"
 # Header sent on every HTTP call made while downloading files from the Hub (see `flag_as_download_call`).
 X_HF_DOWNLOAD_COUNTER = "X-HF-Download-Counter"
 
@@ -325,6 +326,9 @@ OAUTH_CLIENT_ID = os.environ.get("OAUTH_CLIENT_ID")
 OAUTH_CLIENT_SECRET = os.environ.get("OAUTH_CLIENT_SECRET")
 OAUTH_SCOPES = os.environ.get("OAUTH_SCOPES")
 OPENID_PROVIDER_URL = os.environ.get("OPENID_PROVIDER_URL")
+
+# Stable per-Space secret injected in every Space (used to sign OAuth session cookies)
+SPACE_SIGNING_SECRET = os.environ.get("SPACE_SIGNING_SECRET")
 
 # OAuth client ID of the Device Code login flow (RFC 8628) used by `hf auth login` / `login()`.
 # Overridable for Hub deployments (staging, Enterprise) where the default client ID is not provisioned.
