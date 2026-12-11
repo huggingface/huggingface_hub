@@ -18,7 +18,7 @@ import shutil
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from huggingface_hub.errors import CacheNotFound, CorruptedCacheException
 
@@ -677,6 +677,87 @@ class HFCacheInfo:
             )
 
 
+def _get_cache_dir(cache_dir: str | Path | None) -> Path:
+    if cache_dir is None:
+        cache_dir = HF_HUB_CACHE
+
+    cache_dir = Path(cache_dir).expanduser().resolve()
+    if not cache_dir.exists():
+        raise CacheNotFound(
+            f"Cache directory not found: {cache_dir}. Please use `cache_dir` argument or set `HF_HUB_CACHE` environment variable.",
+            cache_dir=cache_dir,
+        )
+
+    if cache_dir.is_file():
+        raise ValueError(
+            f"Scan cache expects a directory but found a file: {cache_dir}. Please use `cache_dir` argument or set `HF_HUB_CACHE` environment variable."
+        )
+    return cache_dir
+
+
+def _get_cached_repo_key(repo_path: Path) -> tuple[REPO_TYPE_T, str]:
+    if "--" not in repo_path.name:
+        raise CorruptedCacheException(f"Repo path is not a valid HuggingFace cache directory: {repo_path}")
+
+    repo_type_prefix, repo_id = repo_path.name.split("--", maxsplit=1)
+    repo_id = repo_id.replace("--", "/")  # google/fleurs -> "google/fleurs"
+
+    if repo_type_prefix not in REPO_TYPES_MAPPING:
+        raise CorruptedCacheException(
+            f"Repo type must be one of {sorted(REPO_TYPES_MAPPING)}, found `{repo_type_prefix}` ({repo_path})."
+        )
+    return cast(REPO_TYPE_T, REPO_TYPES_MAPPING[repo_type_prefix]), repo_id
+
+
+def list_cached_files(cache_dir: str | Path | None = None) -> dict[tuple[REPO_TYPE_T, str], dict[str, list[str]]]:
+    """List the snapshot file paths in the local Hub cache without reading blob metadata.
+
+    Returns a dictionary keyed by `(repo_type, repo_id)`. Each value maps commit hashes to
+    lists of paths relative to their snapshot, using forward slashes. The order is unspecified.
+
+    This is a listing of live directories. Concurrent downloads can leave temporary entries
+    in the listing, and directories removed during a scan can raise `FileNotFoundError`.
+    Snapshot symlinks are listed without following them, including when a target is missing.
+    Use [`scan_cache_dir`] to check for corruption or inspect sizes, timestamps, and refs.
+
+    Args:
+        cache_dir (`str` or `Path`, *optional*):
+            Cache directory to scan. Defaults to the default HF cache directory.
+
+    Raises:
+        [`CacheNotFound`]: The cache directory does not exist.
+        [`ValueError`]: The cache path points to a file.
+    """
+    files_by_repo = {}
+    for repo_path in _get_cache_dir(cache_dir).iterdir():
+        try:
+            repo_key = _get_cached_repo_key(repo_path)
+        except CorruptedCacheException:
+            continue
+        snapshots_path = repo_path / "snapshots"
+        if not snapshots_path.is_dir():
+            continue
+        files_by_repo[repo_key] = {
+            revision_path.name: _list_snapshot_files(revision_path)
+            for revision_path in snapshots_path.iterdir()
+            if revision_path.name not in FILES_TO_IGNORE and revision_path.is_dir()
+        }
+    return files_by_repo
+
+
+def _list_snapshot_files(snapshot_path: Path) -> list[str]:
+    files = []
+    directories = [snapshot_path]
+    while directories:
+        with os.scandir(directories.pop()) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    directories.append(Path(entry.path))
+                elif entry.is_symlink() or entry.is_file(follow_symlinks=False):
+                    files.append(Path(entry.path).relative_to(snapshot_path).as_posix())
+    return files
+
+
 def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
     """Scan the entire HF cache-system and return a [`~HFCacheInfo`] structure.
 
@@ -757,20 +838,7 @@ def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
 
     Returns: a [`~HFCacheInfo`] object.
     """
-    if cache_dir is None:
-        cache_dir = HF_HUB_CACHE
-
-    cache_dir = Path(cache_dir).expanduser().resolve()
-    if not cache_dir.exists():
-        raise CacheNotFound(
-            f"Cache directory not found: {cache_dir}. Please use `cache_dir` argument or set `HF_HUB_CACHE` environment variable.",
-            cache_dir=cache_dir,
-        )
-
-    if cache_dir.is_file():
-        raise ValueError(
-            f"Scan cache expects a directory but found a file: {cache_dir}. Please use `cache_dir` argument or set `HF_HUB_CACHE` environment variable."
-        )
+    cache_dir = _get_cache_dir(cache_dir)
 
     repos: set[CachedRepoInfo] = set()
     warnings: list[CorruptedCacheException] = []
@@ -844,17 +912,7 @@ def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
     if not repo_path.is_dir():
         raise CorruptedCacheException(f"Repo path is not a directory: {repo_path}")
 
-    if "--" not in repo_path.name:
-        raise CorruptedCacheException(f"Repo path is not a valid HuggingFace cache directory: {repo_path}")
-
-    repo_type_prefix, repo_id = repo_path.name.split("--", maxsplit=1)
-    repo_id = repo_id.replace("--", "/")  # google/fleurs -> "google/fleurs"
-
-    if repo_type_prefix not in REPO_TYPES_MAPPING:
-        raise CorruptedCacheException(
-            f"Repo type must be one of {sorted(REPO_TYPES_MAPPING)}, found `{repo_type_prefix}` ({repo_path})."
-        )
-    repo_type = REPO_TYPES_MAPPING[repo_type_prefix]  # "models" -> "model"
+    repo_type, repo_id = _get_cached_repo_key(repo_path)
 
     blob_stats: dict[Path, os.stat_result] = {}  # Key is blob_path, value is blob stats
 
@@ -968,7 +1026,7 @@ def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
         nb_files=len(blob_stats),
         repo_id=repo_id,
         repo_path=repo_path,
-        repo_type=repo_type,  # type: ignore
+        repo_type=repo_type,
         revisions=frozenset(cached_revisions),
         size_on_disk=sum(stat.st_size for stat in blob_stats.values()),
         last_accessed=repo_last_accessed,

@@ -51,6 +51,7 @@ _SUBMOD_ATTRS = {
         "DeleteCacheStrategy",
         "HFCacheInfo",
         "_format_size",
+        "list_cached_files",
         "scan_cache_dir",
     ],
     "_chunk_utils": [
@@ -295,6 +296,7 @@ if TYPE_CHECKING:  # pragma: no cover
         DeleteCacheStrategy,  # noqa: F401
         HFCacheInfo,  # noqa: F401
         _format_size,  # noqa: F401
+        list_cached_files,  # noqa: F401
         scan_cache_dir,  # noqa: F401
     )
     from ._chunk_utils import chunk_iterable  # noqa: F401
