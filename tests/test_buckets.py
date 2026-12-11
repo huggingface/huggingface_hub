@@ -14,6 +14,7 @@
 # limitations under the License.
 import json
 import os
+import stat
 import time
 import warnings
 from collections.abc import Iterator
@@ -624,6 +625,34 @@ def test_batch_bucket_files_sends_mode(tmp_path):
     lines = [json.loads(line) for line in mock_backoff.call_args.kwargs["content"].decode().splitlines()]
     assert lines[0]["type"] == "addFile" and lines[0]["mode"] == 0o100755
     assert "mode" not in lines[1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes are not applied on Windows")
+@pytest.mark.parametrize("size", [0, 7])
+def test_download_bucket_files_applies_remote_mode(tmp_path, size):
+    # A script uploaded as 0o751 must still be runnable after `hf buckets cp` / `sync`.
+    def fake_download(xet_info, dest):
+        with open(dest, "wb") as f:
+            f.write(b"x" * size)
+
+    group = MagicMock()
+    group.__enter__.return_value.start_download_file.side_effect = fake_download
+    session = MagicMock()
+    session.new_file_download_group.return_value = group
+    remote = BucketFile(type="file", path="run.sh", size=size, xetHash="abc", mode=0o100751)
+    unknown = BucketFile(type="file", path="plain.txt", size=size, xetHash="abc")
+    dest, plain = tmp_path / "run.sh", tmp_path / "plain.txt"
+    api = HfApi(endpoint="https://hub.example", token="hf_fake")
+
+    with (
+        patch("huggingface_hub.utils._xet.get_xet_session", return_value=session),
+        patch.object(HfApi, "get_bucket_file_metadata"),
+    ):
+        api.download_bucket_files("user/bucket", [(remote, dest), (unknown, plain)])
+
+    assert stat.S_IMODE(os.stat(dest).st_mode) == 0o751
+    # Without a remote mode the file keeps the default one.
+    assert stat.S_IMODE(os.stat(plain).st_mode) != 0o751
 
 
 def test_bucket_file_mode():

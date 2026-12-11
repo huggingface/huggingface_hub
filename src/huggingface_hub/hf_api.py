@@ -18,6 +18,7 @@ import itertools
 import json
 import os
 import re
+import stat
 import struct
 import time
 import warnings
@@ -15839,6 +15840,7 @@ class HfApi:
 
         non_zero_download_items: list[tuple[XetFileInfo, str]] = []
         first_valid_bucket_file: BucketFile | None = None
+        local_modes: list[tuple[Path, int]] = []
         for remote_file, local_path in files:
             if not isinstance(remote_file, BucketFile):
                 if remote_file not in bucket_files_by_path:
@@ -15847,6 +15849,8 @@ class HfApi:
             if first_valid_bucket_file is None:
                 first_valid_bucket_file = remote_file
             dest_path = Path(local_path).absolute()
+            if remote_file.mode is not None:
+                local_modes.append((dest_path, remote_file.mode))
             if remote_file.size == 0:
                 # Create empty file without downloading
                 if dest_path.exists():
@@ -15860,7 +15864,16 @@ class HfApi:
             else:
                 non_zero_download_items.append((XetFileInfo(remote_file.xet_hash, remote_file.size), str(dest_path)))
 
+        def _apply_local_modes() -> None:
+            # Keep the mode the uploader set (e.g. the executable bit). Only the rwx bits are applied, never
+            # setuid/setgid/sticky from a remote object. Windows has no POSIX modes.
+            if os.name == "nt":
+                return
+            for path, mode in local_modes:
+                os.chmod(path, stat.S_IMODE(mode) & 0o777)
+
         if len(non_zero_download_items) == 0 or first_valid_bucket_file is None:
+            _apply_local_modes()
             return
 
         # Fetch refresh route (same for all files in this bucket)
@@ -15893,6 +15906,8 @@ class HfApi:
             except KeyboardInterrupt:
                 abort_xet_session()
                 raise
+
+        _apply_local_modes()
 
     @validate_hf_hub_args
     def sync_bucket(
