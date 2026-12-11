@@ -135,9 +135,10 @@ You can use [`InferenceClient`] to run chat completion with local inference serv
 
 ```python
 >>> from huggingface_hub import InferenceClient
->>> client = InferenceClient(model="http://localhost:8080")
+>>> client = InferenceClient(base_url="http://localhost:8080/v1")
 
 >>> response = client.chat.completions.create(
+...     model="local-chat",  # Replace with the model ID served by your server.
 ...     messages=[
 ...         {"role": "user", "content": "What is the capital of France?"}
 ...     ],
@@ -146,8 +147,9 @@ You can use [`InferenceClient`] to run chat completion with local inference serv
 >>> print(response.choices[0].message.content)
 ```
 
-> [!TIP]
-> Similarly to the OpenAI Python client, [`InferenceClient`] can be used to run Chat Completion inference with any OpenAI REST API-compatible endpoint.
+The `base_url` selects the server; the `model` argument on the chat call selects the model in the request body.
+If your server validates model IDs, use the ID it advertises at `GET /v1/models` (for example, an alias configured
+with vLLM's `--served-model-name`). Passing only the URL sends a placeholder model name, which such servers reject.
 
 ### Authentication
 
