@@ -770,7 +770,6 @@ def test_orchestrator_catches_already_healthy_sidecar_crash_during_startup_and_l
 def test_run_job_with_sidecars_rejects_token_false() -> None:
     api = HfApi(token="hf_stored_token")
     with (
-        patch.object(api, "whoami", return_value={"name": "alice"}),
         patch("huggingface_hub.constants.HF_HUB_DISABLE_EXPERIMENTAL_WARNING", False),
         pytest.warns(UserWarning, match="experimental"),
         pytest.raises(ValueError, match="token=False"),
@@ -799,7 +798,6 @@ def test_run_job_with_sidecars_submits_orchestrator() -> None:
         "owner": {"id": "u1", "name": "alice", "type": "user"},
     }
     with (
-        patch.object(api, "whoami", return_value={"name": "alice"}),
         patch("huggingface_hub.constants.HF_HUB_DISABLE_EXPERIMENTAL_WARNING", False),
         patch("huggingface_hub.hf_api.get_session") as mock_session,
         patch("huggingface_hub.hf_api.hf_raise_for_status"),
@@ -809,12 +807,20 @@ def test_run_job_with_sidecars_submits_orchestrator() -> None:
         job = api.run_job(
             image="python:3.12",
             command=["python", "client.py"],
-            sidecars={"srv": {"image": "python:3.12", "command": ["python", "-m", "http.server", "8000"]}},
+            sidecars={
+                "srv": {
+                    "image": "python:3.12",
+                    "command": ["python", "-m", "http.server", "8000"],
+                    "flavor": "h200",
+                    "healthcheck": {"http": "8000/health"},
+                }
+            },
         )
 
     assert job.id == "orch-123"
     posted = mock_session.return_value.post.call_args.kwargs["json"]
     assert posted["dockerImage"] == "python:3.12-slim"
+    assert posted["network"]["group"].startswith("sc-")
     assert posted["secrets"]["HF_ORCHESTRATOR_TOKEN"] == "hf_test_token"
     assert "HF_ORCHESTRATOR_TOKEN" not in posted["environment"]
 

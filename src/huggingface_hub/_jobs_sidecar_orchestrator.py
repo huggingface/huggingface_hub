@@ -232,32 +232,8 @@ class _HubJobsClient:
         return lines[-tail:]
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Disable HTTP redirects so health-check probes never forward auth headers to another host."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        return None
-
-
-_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
-
-
-def _probe_health(
-    host: str,
-    healthcheck: dict[str, Any],
-    *,
-    expose_url: str | None = None,
-    token: str | None = None,
-) -> tuple[bool, str]:
-    """Run one health check probe (`http` or `tcp`) against `host` or an authenticated `expose_url`."""
+def _probe_health(host: str, healthcheck: dict[str, Any]) -> tuple[bool, str]:
+    """Run one private-network health check probe (`http` or `tcp`) against `host`."""
     kind = healthcheck["kind"]
     port = int(healthcheck["port"])
     timeout = float(healthcheck.get("probe_timeout_secs", 5.0))
@@ -271,15 +247,10 @@ def _probe_health(
         path = str(healthcheck.get("path", "/"))
         if not path.startswith("/"):
             path = "/" + path
-        if expose_url is not None:
-            url = f"{expose_url.rstrip('/')}{path}"
-            headers = {"Authorization": f"Bearer {token}"} if token else {}
-        else:
-            url = f"http://{host}:{port}{path}"
-            headers = {}
-        req = urllib.request.Request(url, headers=headers, method="GET")
+        url = f"http://{host}:{port}{path}"
+        req = urllib.request.Request(url, method="GET")
         try:
-            with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 status = getattr(resp, "status", 200)
                 if 200 <= status < 300:
                     return True, f"{url} -> {status}"
@@ -291,12 +262,11 @@ def _probe_health(
     return False, f"Unknown healthcheck kind: {kind}"
 
 
-def _find_expose_url_for_port(expose_urls: list[str], port: int) -> str | None:
-    marker = f"--{port}."
-    for url in expose_urls:
-        if marker in url:
-            return url
-    return expose_urls[0] if len(expose_urls) == 1 else None
+def _job_url(endpoint: str, namespace: str, job_id: str, job: dict[str, Any] | None = None) -> str:
+    owner = (job or {}).get("owner")
+    owner_name = owner.get("name") if isinstance(owner, dict) else None
+    resolved_ns = owner_name or (os.environ.get("HF_JOB_OWNER") if namespace == "me" else None) or namespace
+    return f"{endpoint}/jobs/{resolved_ns}/{job_id}"
 
 
 def _job_stage(job: dict[str, Any] | None) -> str:
@@ -356,7 +326,6 @@ def run_orchestrator(
     *,
     token: str,
     child_secrets: dict[str, Any] | None = None,
-    network_prefix: str | None = None,
     probe_host_override: str | None = None,
     poll_interval_secs: float = 3.0,
     heartbeat_interval_secs: float = 25.0,
@@ -376,7 +345,6 @@ def run_orchestrator(
     if main_secrets:
         main_spec["secrets"] = main_secrets
 
-    prefix = network_prefix if network_prefix is not None else os.environ.get("HF_NETWORK_GROUP_PREFIX", "")
     client = _HubJobsClient(endpoint=endpoint, namespace=namespace, token=token)
 
     sidecar_jobs: dict[str, str] = {}  # instance_name -> job_id
@@ -551,7 +519,6 @@ def run_orchestrator(
             futures = [pool.submit(_submit_sidecar, sc) for sc in sidecars]
             errors: list[str] = []
             logged_expose_urls: set[str] = set()
-            sidecar_expose_urls: dict[str, list[str]] = {}
             for fut in concurrent.futures.as_completed(futures):
                 try:
                     sc_name, info = fut.result()
@@ -560,10 +527,10 @@ def run_orchestrator(
                     jid = str(info["id"])
                     expose_urls = (info.get("status") or {}).get("exposeUrls") or []
                     if expose_urls:
-                        sidecar_expose_urls[sc_name] = list(expose_urls)
                         logged_expose_urls.add(sc_name)
                     expose_suffix = f" expose={','.join(expose_urls)}" if expose_urls else ""
-                    _log(f"started sidecar '{sc_name}' id={jid} url={endpoint}/jobs/{namespace}/{jid}{expose_suffix}")
+                    sc_url = _job_url(endpoint, namespace, jid, info)
+                    _log(f"started sidecar '{sc_name}' id={jid} url={sc_url}{expose_suffix}")
                 except Exception as exc:
                     errors.append(str(exc))
             if terminated_by_signal.is_set():
@@ -650,7 +617,7 @@ def run_orchestrator(
                 continue
 
             now = time.monotonic()
-            due_probes: list[tuple[str, str, dict[str, Any], str | None]] = []
+            due_probes: list[tuple[str, str, dict[str, Any]]] = []
 
             for sc in sidecars:
                 name = sc["name"]
@@ -699,8 +666,6 @@ def run_orchestrator(
 
                 # Sidecar is RUNNING.
                 expose_urls = ((job or {}).get("status") or {}).get("exposeUrls") or []
-                if expose_urls:
-                    sidecar_expose_urls[name] = list(expose_urls)
                 if name not in running_since:
                     running_since[name] = now
                     if expose_urls and name not in logged_expose_urls:
@@ -708,11 +673,7 @@ def run_orchestrator(
                         _log(f"sidecar '{name}' exposed at {', '.join(expose_urls)}")
                     hc = sc.get("healthcheck")
                     if hc:
-                        if sc.get("probe_mode") == "expose":
-                            matched = _find_expose_url_for_port(sidecar_expose_urls.get(name, []), int(hc["port"]))
-                            target = f"{matched}{hc.get('path', '')}" if matched else f"exposed port {hc['port']}"
-                        else:
-                            target = f"{hc['kind']}://{prefix}{sc['probe_alias']}:{hc['port']}{hc.get('path', '')}"
+                        target = f"{hc['kind']}://{sc['probe_alias']}:{hc['port']}{hc.get('path', '')}"
                         _log(f"sidecar '{name}' is RUNNING (probing {target})")
                     else:
                         _log(f"sidecar '{name}' is RUNNING (no healthcheck configured; marking ready)")
@@ -727,36 +688,18 @@ def run_orchestrator(
                 interval = float(hc.get("interval_secs", 2.0))
                 if now - last_probe_at.get(name, 0.0) >= interval:
                     last_probe_at[name] = now
-                    host = probe_host_override or f"{prefix}{sc['probe_alias']}"
-                    expose_url: str | None = None
-                    if sc.get("probe_mode") == "expose" and probe_host_override is None:
-                        expose_url = _find_expose_url_for_port(sidecar_expose_urls.get(name, []), int(hc["port"]))
-                        if expose_url is None:
-                            last_probe_err[name] = f"waiting for exposed URL on port {hc['port']}"
-                            continue
-                    due_probes.append((name, host, hc, expose_url))
+                    host = probe_host_override or sc["probe_alias"]
+                    due_probes.append((name, host, hc))
 
             # Run due health probes concurrently so many replicas don't serialize probe timeouts.
             if due_probes:
                 if len(due_probes) == 1:
-                    p_name, p_host, p_hc, p_expose = due_probes[0]
-                    probe_results = [
-                        (p_name, _probe_health(p_host, p_hc, expose_url=p_expose, token=token if p_expose else None))
-                    ]
+                    p_name, p_host, p_hc = due_probes[0]
+                    probe_results = [(p_name, _probe_health(p_host, p_hc))]
                 else:
                     with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(due_probes))) as pool:
                         probe_futs = [
-                            (
-                                p_name,
-                                pool.submit(
-                                    _probe_health,
-                                    p_host,
-                                    p_hc,
-                                    expose_url=p_expose,
-                                    token=token if p_expose else None,
-                                ),
-                            )
-                            for p_name, p_host, p_hc, p_expose in due_probes
+                            (p_name, pool.submit(_probe_health, p_host, p_hc)) for p_name, p_host, p_hc in due_probes
                         ]
                         probe_results = [(p_name, fut.result()) for p_name, fut in probe_futs]
                 for p_name, (ok, detail) in probe_results:
@@ -815,15 +758,17 @@ def run_orchestrator(
         _log("All sidecars ready; starting main job...")
         main_submit_time = time.monotonic()
         main_error: list[BaseException] = []
+        main_info: dict[str, Any] | None = None
 
         def _submit_main() -> None:
-            nonlocal main_job_id
+            nonlocal main_job_id, main_info
             try:
                 info = client.create_job(main_spec)
             except BaseException as exc:
                 main_error.append(exc)
                 return
             jid = str(info["id"])
+            main_info = info
             with tracked_jobs_lock:
                 main_job_id = jid
             if terminated_by_signal.is_set():
@@ -842,7 +787,7 @@ def run_orchestrator(
         if main_error:
             raise main_error[0]
         assert main_job_id is not None
-        main_url = f"{endpoint}/jobs/{namespace}/{main_job_id}"
+        main_url = _job_url(endpoint, namespace, main_job_id, main_info)
         print(f"{MAIN_JOB_ID_PREFIX}{main_job_id} url={main_url}", flush=True)
 
         # 4. Supervise main Job and sidecars until main finishes or a required sidecar dies.

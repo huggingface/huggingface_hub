@@ -587,7 +587,7 @@ SidecarsOpt = Annotated[
     Option(
         "--sidecars",
         help="[Experimental] Path to an `hf-jobs.yaml` file of sidecar Jobs launched in an auto-created network group "
-        "and cleaned up when the main Job exits. Reach sidecars at `${HF_NETWORK_GROUP_PREFIX}<name>` (no extra "
+        "and cleaned up when the main Job exits. Reach sidecars by name as a bare hostname (no extra "
         "`--network-group` needed). Schema: `sidecars: {<name>: {image, command, flavor?, replicas?, env?, "
         "secrets?: [NAME], volumes?, healthcheck?: {http: '8000/health' | tcp: 8786}, startup_timeout?, "
         "readiness_timeout?, on_exit?: fail|ignore}}` (optional top-level `defaults:`).",
