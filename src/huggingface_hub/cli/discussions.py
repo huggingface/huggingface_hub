@@ -292,6 +292,12 @@ def discussion_create(
     kind = "pull request" if pull_request else "discussion"
     ref = f"refs/pr/{discussion.num}" if pull_request else None
     out.result(f"Created {kind} #{discussion.num} on {repo_id}", num=discussion.num, url=discussion.url, ref=ref)
+    if pull_request:
+        type_flag = f" --type {repo_type.value}" if repo_type != RepoType.model else ""
+        out.hint(
+            f"#{discussion.num} is a draft: push changes with 'hf upload {repo_id} PATH --revision {ref}{type_flag}',"
+            f" then run 'hf discussions ready {repo_id} {discussion.num}{type_flag}' before merging."
+        )
 
 
 @discussions_cli.command(
@@ -471,6 +477,24 @@ def discussion_reopen(
 
 
 @discussions_cli.command(
+    "ready",
+    examples=["hf discussions ready username/my-model 5"],
+)
+def discussion_ready(
+    repo_id: RepoIdArg,
+    num: DiscussionNumArg,
+    repo_type: RepoTypeOpt = RepoType.model,
+    token: TokenOpt = None,
+) -> None:
+    """Mark a draft pull request as ready, so it can be merged."""
+    api = get_hf_api(token=token)
+    api.change_discussion_status(repo_id=repo_id, discussion_num=num, new_status="open", repo_type=repo_type.value)
+    out.result(f"Marked #{num} as ready in {repo_id}", num=num, repo=repo_id)
+    type_flag = f" --type {repo_type.value}" if repo_type != RepoType.model else ""
+    out.hint(f"Use 'hf discussions merge {repo_id} {num}{type_flag}' to merge it.")
+
+
+@discussions_cli.command(
     "rename",
     examples=[
         'hf discussions rename username/my-model 5 "Updated title"',
@@ -527,7 +551,7 @@ def discussion_merge(
     repo_type: RepoTypeOpt = RepoType.model,
     token: TokenOpt = None,
 ) -> None:
-    """Merge a pull request."""
+    """Merge a pull request. Mark a draft pull request as ready first with `hf discussions ready`."""
     out.confirm(f"Merge #{num} on '{repo_id}'?", yes=yes)
     api = get_hf_api(token=token)
     api.merge_pull_request(
