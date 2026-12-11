@@ -78,8 +78,8 @@ _CACHED_NO_EXIST_T = Any
 # Regex to get filename from a "Content-Disposition" header for CDN-served files
 HEADER_FILENAME_PATTERN = re.compile(r'filename="(?P<filename>.*?)";')
 
-# Regex to check if the revision IS directly a commit_hash
-REGEX_COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
+# Regex to check if the revision IS directly a commit_hash (SHA-1 or SHA-256 repo)
+REGEX_COMMIT_HASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 # Regex to check if the file etag IS a valid sha256
 REGEX_SHA256 = re.compile(r"[0-9a-f]{64}")

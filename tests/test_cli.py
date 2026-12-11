@@ -178,8 +178,9 @@ class TestCacheCommand:
         # Check limit of 2 entries
         assert "model1" not in stdout
 
-    def test_rm_revision_executes_strategy(self, runner: CliRunner) -> None:
-        revision = _make_revision("c" * 40)
+    @pytest.mark.parametrize("commit_hash", ["c" * 40, "c" * 64])
+    def test_rm_revision_executes_strategy(self, runner: CliRunner, commit_hash: str) -> None:
+        revision = _make_revision(commit_hash)
         repo = _make_repo("user/model", revisions=[revision])
 
         repo_lookup = {"model/user/model": repo}

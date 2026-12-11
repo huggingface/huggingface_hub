@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 
 from huggingface_hub._commit_api import (
@@ -5,6 +7,7 @@ from huggingface_hub._commit_api import (
     CommitOperationDelete,
     _warn_on_overwriting_operations,
 )
+from huggingface_hub.hf_api import HfApi
 
 
 class TestCommitOperationDelete:
@@ -146,3 +149,19 @@ class TestWarnOnOverwritingOperations:
 
     def test_delete_folder_then_add(self) -> None:
         _warn_on_overwriting_operations([self.delete_folder_a, self.add_file_ab, self.add_file_abc])
+
+
+@pytest.mark.parametrize("algorithm", ["sha1", "sha256"])
+def test_local_oid_matches_remote_oid_of_unchanged_regular_file(algorithm) -> None:
+    content = b"unchanged"
+    op = CommitOperationAdd(path_in_repo="file.txt", path_or_fileobj=content)
+    op._upload_mode = "regular"
+    op._remote_oid = hashlib.new(algorithm, b"blob %d\0%s" % (len(content), content)).hexdigest()
+    assert op._local_oid == op._remote_oid
+
+
+@pytest.mark.parametrize("parent_commit", ["a" * 40, "a" * 64])
+def test_create_commit_accepts_sha1_and_sha256_parent_commit(parent_commit) -> None:
+    # A valid `parent_commit` gets past its check and fails on the empty commit message, before any request
+    with pytest.raises(ValueError, match="commit_message"):
+        HfApi().create_commit("user/repo", operations=[], commit_message="", parent_commit=parent_commit)

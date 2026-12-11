@@ -38,3 +38,16 @@ def test_git_hash(tmpdir):
 
     output = subprocess.run(f"git hash-object -t blob {path}", shell=True, capture_output=True, text=True)
     assert output.stdout.strip() == git_hash(b"Hello, World!")
+
+
+def test_git_hash_sha256(tmpdir):
+    """Test the `git_hash` output is the same as `git hash-object` in a SHA-256 repo."""
+    subprocess.run(["git", "init", "-q", "--object-format=sha256", str(tmpdir)], check=True)
+    path = os.path.join(tmpdir, "file.txt")
+    with open(path, "wb") as file:
+        file.write(b"Hello, World!")
+
+    output = subprocess.run(
+        ["git", "-C", str(tmpdir), "hash-object", path], capture_output=True, text=True, check=True
+    )
+    assert output.stdout.strip() == git_hash(b"Hello, World!", "sha256")

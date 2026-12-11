@@ -289,7 +289,8 @@ class CommitOperationAdd:
         If the file did not change, we won't upload it again to prevent empty commits.
 
         For LFS files, the OID corresponds to the SHA256 of the file content (used a LFS ref).
-        For regular files, the OID corresponds to the SHA1 of the file content.
+        For regular files, the OID corresponds to the git hash of the file content: SHA-1, or SHA-256 when the remote OID
+        comes from a SHA-256 repo.
         Note: this is slightly different to git OID computation since the oid of an LFS file is usually the git-SHA1 of the
               pointer file content (not the actual file content). However, using the SHA256 is enough to detect changes
               and more convenient client-side.
@@ -299,10 +300,9 @@ class CommitOperationAdd:
         elif self._upload_mode == "lfs":
             return self.upload_info.sha256.hex()
         else:
-            # Regular file => compute sha1
-            # => no need to read by chunk since the file is guaranteed to be <=5MB.
+            # Regular file => no need to read by chunk since the file is guaranteed to be <=5MB.
             with self.as_file() as file:
-                return sha.git_hash(file.read())
+                return sha.git_hash(file.read(), "sha256" if len(self._remote_oid or "") == 64 else "sha1")
 
 
 def _validate_path_in_repo(path_in_repo: str) -> str:

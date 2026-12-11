@@ -9,6 +9,7 @@ import huggingface_hub.utils._verification as verification_module
 from huggingface_hub.hf_api import HfApi, RepoFile, RepoFolder
 from huggingface_hub.utils._verification import (
     HashAlgo,
+    _resolve_commit_hash_from_cache,
     collect_local_files,
     compute_file_hash,
     resolve_local_root,
@@ -144,6 +145,27 @@ def test_verify_maps_reports_mismatch(tmp_path: Path) -> None:
     m = res.mismatches[0]
     assert m["path"] == "a.txt" and m["algorithm"] == "git-sha1"
     assert res.verified_path == loc
+
+
+def test_verify_maps_sha256_repo(tmp_path: Path) -> None:
+    _write(tmp_path / "a.txt", b"aa")
+    _write(tmp_path / "b.txt", b"wrong")
+    remote_by_path = {
+        "a.txt": SimpleNamespace(path="a.txt", blob_id=hashlib.sha256(b"blob 2\0aa").hexdigest(), lfs=None),
+        "b.txt": SimpleNamespace(path="b.txt", blob_id=hashlib.sha256(b"blob 5\0right").hexdigest(), lfs=None),
+    }
+    res = verify_maps(
+        remote_by_path=remote_by_path,
+        local_by_path=collect_local_files(tmp_path),
+        revision="r",
+        verified_path=tmp_path,
+    )
+    assert [(m["path"], m["algorithm"]) for m in res.mismatches] == [("b.txt", "git-sha256")]
+
+
+def test_resolve_commit_hash_from_cache_sha256_revision(tmp_path: Path) -> None:
+    revision = "a" * 64
+    assert _resolve_commit_hash_from_cache(tmp_path, revision) == revision
 
 
 def test_api_verify_repo_checksums_cache_mode(tmp_path: Path) -> None:
