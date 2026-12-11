@@ -1862,7 +1862,12 @@ def _get_metadata_or_catch_error(
         except httpx2.ProxyError:
             # Actually raise on proxy error
             raise
-        except (httpx2.ConnectError, httpx2.TimeoutException, OfflineModeIsEnabled) as error:
+        except (
+            httpx2.NetworkError,
+            httpx2.TimeoutException,
+            httpx2.RemoteProtocolError,
+            OfflineModeIsEnabled,
+        ) as error:
             # Otherwise, our Internet connection is down.
             # etag is None
             head_error_call = error
