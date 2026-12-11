@@ -25,6 +25,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 **Commands**:
 
 * `auth`: Manage authentication (login, logout, etc.).
+* `billing`: Manage billing on the Hub.
 * `buckets`: Commands to interact with buckets.
 * `cache`: Manage local cache directory.
 * `collections`: Interact with collections on the Hub.
@@ -42,7 +43,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 * `papers`: Interact with papers on the Hub.
 * `repos`: Manage repos on the Hub.
 * `resource-groups`: Manage resource groups of an organization on the Hub.
-* `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs.
+* `sandbox`: Run and manage experimental sandboxes on Hugging Face Jobs (list with `hf jobs ls --label hf-sandbox=1`).
 * `skills`: Manage skills for AI assistants.
 * `spaces`: Interact with spaces on the Hub.
 * `sync`: Sync files between local directory and a bucket.
@@ -112,6 +113,8 @@ Learn more
 
 Login from your browser, or using a token from huggingface.co/settings/tokens.
 
+If you are already logged in, the new token is saved alongside the existing ones and becomes the active one.
+
 **Usage**:
 
 ```console
@@ -122,7 +125,6 @@ $ hf auth login [OPTIONS]
 
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--add-to-git-credential / --no-add-to-git-credential`: Save to git credential helper. Useful only if you plan to run git commands directly.  [default: no-add-to-git-credential]
-* `--force / --no-force`: Force re-login even if already logged in.  [default: no-force]
 * `--help`: Show this message and exit.
 
 Also accepts the global [formatting options](#formatting-options).
@@ -131,7 +133,6 @@ Examples
   $ hf auth login
   $ hf auth login --token $HF_TOKEN
   $ hf auth login --token $HF_TOKEN --add-to-git-credential
-  $ hf auth login --force
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -247,7 +248,7 @@ Learn more
 
 ### `hf auth whoami`
 
-Find out which huggingface.co account you are logged in as.
+Find out which huggingface.co account you are logged in as. Use `--raw` to see the raw whoami response including token's permissions.
 
 **Usage**:
 
@@ -257,6 +258,7 @@ $ hf auth whoami [OPTIONS]
 
 **Options**:
 
+* `--raw / --no-raw`: Print the raw whoami response from the Hub as JSON (token role and fine-grained permissions, orgs, etc.).  [default: no-raw]
 * `--help`: Show this message and exit.
 
 Also accepts the global [formatting options](#formatting-options).
@@ -264,6 +266,110 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf auth whoami
   $ hf auth whoami --format json
+  $ hf auth whoami --raw
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+## `hf billing`
+
+Manage billing on the Hub.
+
+**Usage**:
+
+```console
+$ hf billing [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `credits`: Check credits balance and purchase credits.
+
+### `hf billing credits`
+
+Check credits balance and purchase credits.
+
+**Usage**:
+
+```console
+$ hf billing credits [OPTIONS] COMMAND [ARGS]...
+```
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+**Commands**:
+
+* `info`: Show the credits balance of a user or an organization.
+* `purchase-link`: Create a link to purchase credits.
+
+#### `hf billing credits info`
+
+Show the credits balance of a user or an organization.
+
+With `--quiet`, only the total balance (in USD) is printed.
+
+**Usage**:
+
+```console
+$ hf billing credits info [OPTIONS]
+```
+
+**Options**:
+
+* `--namespace TEXT`: The user or organization to use. Defaults to the authenticated user.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf billing credits info
+  $ hf billing credits info --namespace my-org
+  $ hf billing credits info --format json
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+#### `hf billing credits purchase-link`
+
+Create a link to purchase credits. Nothing is charged until the purchase is confirmed in a browser.
+
+The link is also sent by email to the token owner. Useful for agents that need a human to add credits.
+With `--quiet`, only the URL is printed.
+
+**Usage**:
+
+```console
+$ hf billing credits purchase-link [OPTIONS] AMOUNT_USD
+```
+
+**Arguments**:
+
+* `AMOUNT_USD`: Amount of credits to purchase, in USD.  [required]
+
+**Options**:
+
+* `--namespace TEXT`: The user or organization to use. Defaults to the authenticated user.
+* `--wait`: Block until credits are purchased (polls every 10s for up to 15 minutes).
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf billing credits purchase-link 50
+  $ hf billing credits purchase-link 50 --namespace my-org
+  $ hf billing credits purchase-link 50 --wait
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -293,7 +399,7 @@ $ hf buckets [OPTIONS] COMMAND [ARGS]...
 * `list`: List buckets or files in a bucket. [alias: ls]
 * `move`: Move (rename) a bucket to a new name or namespace.
 * `remove`: Remove files from a bucket. [alias: rm]
-* `settings`: Update bucket settings (visibility).
+* `settings`: Update bucket settings (visibility, description).
 * `sync`: Sync files between local directory and a bucket.
 
 ### `hf buckets cp`
@@ -357,6 +463,7 @@ $ hf buckets create [OPTIONS] BUCKET_ID
 
 * `--private`: Create a private bucket.
 * `--region [us|eu]`: Cloud region in which to create the bucket. Can be one of 'us' or 'eu'. Requires Team plan or above.
+* `--description TEXT`: Description of the bucket (max 500 characters).
 * `--exist-ok`: Do not raise an error if the bucket already exists.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
@@ -370,6 +477,7 @@ Examples
   $ hf buckets create user/my-bucket --private
   $ hf buckets create user/my-bucket --exist-ok
   $ hf buckets create user/my-bucket --region us
+  $ hf buckets create user/my-bucket --description "Training checkpoints"
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -561,7 +669,7 @@ Learn more
 
 ### `hf buckets settings`
 
-Update bucket settings (visibility).
+Update bucket settings (visibility, description).
 
 **Usage**:
 
@@ -577,6 +685,7 @@ $ hf buckets settings [OPTIONS] BUCKET_ID
 
 * `--private`: Make the bucket private.
 * `--public`: Make the bucket public.
+* `--description TEXT`: Description of the bucket (max 500 characters). Pass "" to remove it.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -586,6 +695,8 @@ Examples
   $ hf buckets settings user/my-bucket --private
   $ hf buckets settings user/my-bucket --public
   $ hf buckets settings hf://buckets/user/my-bucket --private
+  $ hf buckets settings user/my-bucket --description "Training checkpoints"
+  $ hf buckets settings user/my-bucket --description ""
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -1795,7 +1906,7 @@ $ hf endpoints [OPTIONS] COMMAND [ARGS]...
 * `delete`: Delete an Inference Endpoint permanently.
 * `deploy`: Deploy an Inference Endpoint from a Hub repository.
 * `describe`: Get information about an existing endpoint.
-* `hardware`: List the hardware available to deploy an Inference Endpoint on.
+* `hardware`: List Inference Endpoint hardware with pricing, quota, and regional availability.
 * `list`: Lists all Inference Endpoints for the given namespace. [alias: ls]
 * `list-catalog`: List the models available in the Model Catalog.
 * `pause`: Pause an Inference Endpoint.
@@ -1928,8 +2039,8 @@ Learn more
 
 Deploy an Inference Endpoint from a Hub repository.
 
-Run `hf endpoints hardware` to list the valid `--vendor`, `--region`, `--accelerator`, `--instance-type` and
-`--instance-size` combinations.
+Run `hf endpoints hardware` for valid `--accelerator`, `--instance-type` and `--instance-size`
+values, pricing, quota, and availability.
 
 **Usage**:
 
@@ -1948,8 +2059,8 @@ $ hf endpoints deploy [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').  [required]
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').  [required]
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').  [required]
-* `--region TEXT`: The cloud region in which the Inference Endpoint will be created (e.g. 'us-east-1').  [required]
-* `--vendor TEXT`: The cloud provider or vendor where the Inference Endpoint will be hosted (e.g. 'aws').  [required]
+* `--region [us|eu]`: Region to deploy in. The platform picks a cloud provider and cloud region there that offers the instance. With the deprecated --vendor, a cloud region to pin the Inference Endpoint to (e.g. 'us-east-1').
+* `--vendor TEXT`: Deprecated, set --region alone. Pins the Inference Endpoint to this cloud provider (e.g. 'aws'), in the cloud region given by --region.
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
@@ -2019,10 +2130,11 @@ Learn more
 
 ### `hf endpoints hardware`
 
-List the hardware available to deploy an Inference Endpoint on.
+List Inference Endpoint hardware with pricing, quota, and regional availability.
 
-Only the hardware the namespace can deploy on right now is listed: a usable status, and enough accelerator
-quota left for one replica. Use `--all` to list every combination the API returns.
+Each instance type and size is listed once, with the regions it is offered in. Only the hardware
+the namespace can deploy on right now is listed: offered in a region (`--region` when set), not
+deprecated, and enough accelerator quota left for one replica. Use `--all` to list every one the API returns.
 
 Quota is per namespace, so pass the same `--namespace` you will pass to `hf endpoints deploy`. Prices are in
 USD, per replica per hour.
@@ -2036,8 +2148,7 @@ $ hf endpoints hardware [OPTIONS]
 **Options**:
 
 * `--namespace TEXT`: The namespace associated with the Inference Endpoint. Defaults to the current user's namespace.
-* `--vendor TEXT`: Only show hardware hosted by this cloud provider (e.g. 'aws').
-* `--region TEXT`: Only show hardware available in this cloud region (e.g. 'us-east-1').
+* `--region [us|eu]`: Only show hardware offered in this region.
 * `--accelerator TEXT`: Only show hardware with this accelerator (e.g. 'cpu', 'gpu', 'neuron').
 * `--instance-type TEXT`: Only show hardware of this instance type (e.g. 'nvidia-l4').
 * `-a, --all`: Also show hardware that cannot be deployed on right now (unavailable, deprecated or out of quota).
@@ -2048,7 +2159,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf endpoints hardware
-  $ hf endpoints hardware --vendor aws --accelerator gpu
+  $ hf endpoints hardware --region eu --accelerator gpu
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -2220,6 +2331,7 @@ $ hf endpoints update [OPTIONS] NAME
 * `--accelerator TEXT`: The hardware accelerator to be used for inference (e.g. 'cpu').
 * `--instance-size TEXT`: The size or type of the instance to be used for hosting the model (e.g. 'x4').
 * `--instance-type TEXT`: The cloud instance type where the Inference Endpoint will be deployed (e.g. 'intel-icl').
+* `--region [us|eu]`: Region to move the Inference Endpoint to ('us' or 'eu'). The platform picks a cloud provider and cloud region there that offers the instance.
 * `--framework TEXT`: The machine learning framework used for the model (e.g. 'custom').
 * `--revision TEXT`: The specific model revision to deploy on the Inference Endpoint (e.g. '6c0e6080953db56375760c0471a8c5f2929baf11').
 * `--task TEXT`: The task on which to deploy the model (e.g. 'text-classification').
@@ -2477,13 +2589,13 @@ $ hf jobs [OPTIONS] COMMAND [ARGS]...
 
 * `cancel`: Cancel a Job
 * `expose`: Replace exposed ports on a running Job.
-* `hardware`: List available hardware options for Jobs
+* `hardware`: List hardware flavors for Jobs with specs, pricing, and live availability.
 * `inspect`: Display detailed information on one or more Jobs
 * `labels`: Update labels on a Job.
 * `list`: List Jobs. [alias: ls, ps]
 * `logs`: Fetch the logs of a Job.
-* `rerun`: Run a new Job with an existing Job's spec.
-* `run`: Run a Job.
+* `rerun`: Run a new Job with an existing Job's spec (streams logs unless `--detach`).
+* `run`: Run a Job and stream logs until completion (pass `--detach` to return immediately).
 * `scheduled`: Create and manage scheduled Jobs on the Hub.
 * `ssh`: SSH into a running Job.
 * `stats`: Fetch the resource usage statistics and metrics of Jobs.
@@ -2557,7 +2669,7 @@ Learn more
 
 ### `hf jobs hardware`
 
-List available hardware options for Jobs
+List hardware flavors for Jobs with specs, pricing, and live availability.
 
 **Usage**:
 
@@ -2727,7 +2839,7 @@ Learn more
 
 ### `hf jobs rerun`
 
-Run a new Job with an existing Job's spec.
+Run a new Job with an existing Job's spec (streams logs unless `--detach`).
 
 **Usage**:
 
@@ -2759,7 +2871,9 @@ Learn more
 
 ### `hf jobs run`
 
-Run a Job.
+Run a Job and stream logs until completion (pass `--detach` to return immediately).
+
+Options go before IMAGE: everything after it is passed to the container command as is.
 
 **Usage**:
 
@@ -2781,16 +2895,17 @@ $ hf jobs run [OPTIONS] IMAGE COMMAND...
 * `-v, --volume TEXT`: Mount one or more volumes. Format: hf://[TYPE/]SOURCE:/MOUNT_PATH[:ro|:rw] or LOCAL_DIR:/MOUNT_PATH[:ro|:rw]. TYPE is one of: models, datasets, spaces, buckets. TYPE defaults to models if omitted. models, datasets and spaces are always mounted read-only. buckets are read+write by default. A local directory source is first synced to a bucket and mounted read-only by default. E.g. -v hf://datasets/org/ds:/data or -v hf://buckets/org/b:/mnt:ro or -v ./inputs:/inputs
 * `--env-file TEXT`: Read in a file of environment variables. Use `-` to read them from stdin.
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
-* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
+* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `-d, --detach`: Run the Job in the background and print the Job ID.
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
 * `--expose INTEGER`: Expose a container port through the jobs proxy. Repeat the flag for multiple ports (e.g. `--expose 8000 --expose 8001`). Each exposed port is reachable on the public jobs domain; access requires an HF token with read access to the job's namespace.
 * `--expose-public INTEGER`: Expose a container port through the jobs proxy without authentication. Repeat the flag for multiple ports. No need to also pass the port with `--expose`.
 * `--ssh`: Make the job's container reachable over SSH. Connect with `hf jobs ssh <job_id>`. Requires an SSH public key registered on https://huggingface.co/settings/keys.
-* `--network-group TEXT`: Join a network group. Jobs in the same namespace and resource group sharing a group are placed together and reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every member. Lowercase alphanumerics and dashes, 46 characters max.
-* `--network-alias TEXT`: Claim an alias in the network group. Members reach the jobs claiming it at `${HF_NETWORK_GROUP_PREFIX}<alias>`. Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 34 characters max, unique within the job. Requires `--network-group`.
+* `--network-group TEXT`: Join a network group. Jobs in the same namespace and resource group sharing a group reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every member. Lowercase alphanumerics and dashes, 46 characters max.
+* `--network-alias TEXT`: Claim an alias in the network group. Members reach the jobs claiming it at the bare alias as hostname (e.g. `master`). Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 40 characters max, at most 10 per job, unique within the job. Requires `--network-group`.
 * `--resource-group-id TEXT`: The ID of the resource group to create the Job in. Used to control access to resources within an organization and for cost attribution/spending-limit features.
 * `--sidecars TEXT`: [Experimental] Path to an `hf-jobs.yaml` file of sidecar Jobs launched in an auto-created network group and cleaned up when the main Job exits. Reach sidecars at `${HF_NETWORK_GROUP_PREFIX}<name>` (no extra `--network-group` needed). Schema: `sidecars: {<name>: {image, command, flavor?, replicas?, env?, secrets?: [NAME], volumes?, healthcheck?: {http: '8000/health' | tcp: 8786}, startup_timeout?, readiness_timeout?, on_exit?: fail|ignore}}` (optional top-level `defaults:`).
 * `--namespace TEXT`: The namespace where the job will be running. Defaults to the current user's namespace.
@@ -2806,6 +2921,7 @@ Examples
   $ hf jobs run -e FOO=foo python:3.12 python script.py
   $ hf jobs run --secrets HF_TOKEN python:3.12 python script.py
   $ hf jobs run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt python:3.12 python script.py
+  $ hf jobs run -v ./inputs:/inputs python:3.12 python script.py
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -3059,8 +3175,9 @@ $ hf jobs scheduled run [OPTIONS] SCHEDULE IMAGE COMMAND...
 * `-v, --volume TEXT`: Mount one or more volumes. Format: hf://[TYPE/]SOURCE:/MOUNT_PATH[:ro|:rw] or LOCAL_DIR:/MOUNT_PATH[:ro|:rw]. TYPE is one of: models, datasets, spaces, buckets. TYPE defaults to models if omitted. models, datasets and spaces are always mounted read-only. buckets are read+write by default. A local directory source is first synced to a bucket and mounted read-only by default. E.g. -v hf://datasets/org/ds:/data or -v hf://buckets/org/b:/mnt:ro or -v ./inputs:/inputs
 * `--env-file TEXT`: Read in a file of environment variables. Use `-` to read them from stdin.
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
-* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
+* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
 * `--expose INTEGER`: Expose a container port through the jobs proxy. Repeat the flag for multiple ports (e.g. `--expose 8000 --expose 8001`). Each exposed port is reachable on the public jobs domain; access requires an HF token with read access to the job's namespace.
@@ -3157,11 +3274,11 @@ $ hf jobs scheduled uv [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `run`: Run a UV script (local file or URL) on HF infrastructure
+* `run`: Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults.
 
 ##### `hf jobs scheduled uv run`
 
-Run a UV script (local file or URL) on HF infrastructure
+Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults.
 
 **Usage**:
 
@@ -3180,7 +3297,7 @@ $ hf jobs scheduled uv run [OPTIONS] SCHEDULE SCRIPT [SCRIPT_ARGS]...
 * `--suspend / --no-suspend`: Suspend (pause) the scheduled Job
 * `--concurrency / --no-concurrency`: Allow multiple instances of this Job to run concurrently
 * `--image TEXT`: Use a custom Docker image with `uv` installed.
-* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
+* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
 * `-e, --env TEXT`: Set environment variables. E.g. --env ENV=value
 * `-s, --secrets TEXT`: Set secret environment variables. Prefer `--secrets SECRET` to read the value from your environment (e.g. `--secrets HF_TOKEN` to pass your Hugging Face token); `--secrets SECRET=value` puts the value in your shell history.
 * `--name TEXT`: Name the Job. Stored as the `name` label. Names do not have to be unique. Defaults to the image or script name plus a short hash of the resolved launch configuration.
@@ -3189,6 +3306,7 @@ $ hf jobs scheduled uv run [OPTIONS] SCHEDULE SCRIPT [SCRIPT_ARGS]...
 * `--env-file TEXT`: Read in a file of environment variables. Use `-` to read them from stdin.
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
 * `--expose INTEGER`: Expose a container port through the jobs proxy. Repeat the flag for multiple ports (e.g. `--expose 8000 --expose 8001`). Each exposed port is reachable on the public jobs domain; access requires an HF token with read access to the job's namespace.
@@ -3302,11 +3420,11 @@ $ hf jobs uv [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `run`: Run a UV script (local file or URL) on HF infrastructure
+* `run`: Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`).
 
 #### `hf jobs uv run`
 
-Run a UV script (local file or URL) on HF infrastructure
+Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`).
 
 **Usage**:
 
@@ -3322,7 +3440,7 @@ $ hf jobs uv run [OPTIONS] SCRIPT [SCRIPT_ARGS]...
 **Options**:
 
 * `--image TEXT`: Use a custom Docker image with `uv` installed.
-* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
+* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
 * `-e, --env TEXT`: Set environment variables. E.g. --env ENV=value
 * `-s, --secrets TEXT`: Set secret environment variables. Prefer `--secrets SECRET` to read the value from your environment (e.g. `--secrets HF_TOKEN` to pass your Hugging Face token); `--secrets SECRET=value` puts the value in your shell history.
 * `--name TEXT`: Name the Job. Stored as the `name` label. Names do not have to be unique. Defaults to the image or script name plus a short hash of the resolved launch configuration.
@@ -3331,14 +3449,15 @@ $ hf jobs uv run [OPTIONS] SCRIPT [SCRIPT_ARGS]...
 * `--env-file TEXT`: Read in a file of environment variables. Use `-` to read them from stdin.
 * `--secrets-file TEXT`: Read in a file of secret environment variables. Use `-` to read them from stdin.
 * `--timeout TEXT`: Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).
+* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
 * `--attempts INTEGER RANGE`: Maximum attempts, including the first run. Defaults to 1.  [x>=1]
 * `-d, --detach`: Run the Job in the background and print the Job ID.
 * `--dry-run`: Print the resolved Job configuration without submitting the Job.
 * `--expose INTEGER`: Expose a container port through the jobs proxy. Repeat the flag for multiple ports (e.g. `--expose 8000 --expose 8001`). Each exposed port is reachable on the public jobs domain; access requires an HF token with read access to the job's namespace.
 * `--expose-public INTEGER`: Expose a container port through the jobs proxy without authentication. Repeat the flag for multiple ports. No need to also pass the port with `--expose`.
 * `--ssh`: Make the job's container reachable over SSH. Connect with `hf jobs ssh <job_id>`. Requires an SSH public key registered on https://huggingface.co/settings/keys.
-* `--network-group TEXT`: Join a network group. Jobs in the same namespace and resource group sharing a group are placed together and reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every member. Lowercase alphanumerics and dashes, 46 characters max.
-* `--network-alias TEXT`: Claim an alias in the network group. Members reach the jobs claiming it at `${HF_NETWORK_GROUP_PREFIX}<alias>`. Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 34 characters max, unique within the job. Requires `--network-group`.
+* `--network-group TEXT`: Join a network group. Jobs in the same namespace and resource group sharing a group reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every member. Lowercase alphanumerics and dashes, 46 characters max.
+* `--network-alias TEXT`: Claim an alias in the network group. Members reach the jobs claiming it at the bare alias as hostname (e.g. `master`). Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 40 characters max, at most 10 per job, unique within the job. Requires `--network-group`.
 * `--resource-group-id TEXT`: The ID of the resource group to create the Job in. Used to control access to resources within an organization and for cost attribution/spending-limit features.
 * `--sidecars TEXT`: [Experimental] Path to an `hf-jobs.yaml` file of sidecar Jobs launched in an auto-created network group and cleaned up when the main Job exits. Reach sidecars at `${HF_NETWORK_GROUP_PREFIX}<name>` (no extra `--network-group` needed). Schema: `sidecars: {<name>: {image, command, flavor?, replicas?, env?, secrets?: [NAME], volumes?, healthcheck?: {http: '8000/health' | tcp: 8786}, startup_timeout?, readiness_timeout?, on_exit?: fail|ignore}}` (optional top-level `defaults:`).
 * `--namespace TEXT`: The namespace where the job will be running. Defaults to the current user's namespace.
@@ -3355,7 +3474,8 @@ Examples
   $ hf jobs uv run --detach my_script.py
   $ hf jobs uv run --flavor a10g-small ml_training.py
   $ hf jobs uv run --with transformers train.py
-  $ hf jobs uv run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt script.py
+  $ hf jobs uv run -v hf://org/my-model:/model -v hf://buckets/org/b:/mnt script.py
+  $ hf jobs uv run -v ./inputs:/inputs script.py
   $ hf jobs uv run --dry-run script.py
 
 Learn more
@@ -4285,7 +4405,12 @@ $ hf resource-groups [OPTIONS] COMMAND [ARGS]...
 **Commands**:
 
 * `assign`: Assign an item to a resource group.
+* `create`: Create a resource group in an organization.
+* `delete`: Delete a resource group.
+* `info`: Show a resource group.
+* `list`: List the resource groups of an organization. [alias: ls]
 * `unassign`: Remove an item from its resource group.
+* `update`: Update a resource group's name, description, or spend limits (`--spend-limit` values are in cents).
 
 ### `hf resource-groups assign`
 
@@ -4314,6 +4439,138 @@ Examples
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-model
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
   $ hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-collection-64f9a55bb3115b4f513ec026 --type collection
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups create`
+
+Create a resource group in an organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups create [OPTIONS] NAME
+```
+
+**Arguments**:
+
+* `NAME`: Name of the resource group.  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--description TEXT`: Description of the resource group.
+* `--user TEXT`: Member to add, as `username:role` (role: admin, write, contributor, read, no_access or inherit). Can be used multiple times.
+* `--repo TEXT`: Repo to assign to the group. Prefix non-model repos by their type (e.g. `datasets/my-org/my-data`, `spaces/...`, `buckets/...`, `containers/...`). A repo already in another group is moved. Can be used multiple times.
+* `--auto-join [admin|write|contributor|read|no_access|inherit]`: Make organization members join the group automatically, with this role.
+* `--auto-join-scope [all|read_plus]`: Which members auto-join: all of them, or those with at least the read role (read_plus).
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups create research --org my-org
+  $ hf resource-groups create research --org my-org --description "Research team" --user alice:admin --user bob:write
+  $ hf resource-groups create research --org my-org --repo my-org/my-model --repo datasets/my-org/my-data
+  $ hf resource-groups create research --org my-org --auto-join read --auto-join-scope read_plus
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups delete`
+
+Delete a resource group. Its items stay in the organization, without a group.
+
+**Usage**:
+
+```console
+$ hf resource-groups delete [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `-y, --yes`: Skip confirmation prompt.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org
+  $ hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups info`
+
+Show a resource group.
+
+Prints its description, auto-join setting, spend limits, members and resources.
+Requires being an admin of the group or of the organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups info [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
+### `hf resource-groups list`
+
+List the resource groups of an organization. [alias: ls]
+
+Only the groups you administer are listed, or all of them if you are an admin of the organization.
+
+**Usage**:
+
+```console
+$ hf resource-groups list [OPTIONS]
+```
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups ls --org my-org
+  $ hf resource-groups ls --org my-org -q
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -4351,9 +4608,45 @@ Learn more
   Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
 
 
+### `hf resource-groups update`
+
+Update a resource group's name, description, or spend limits (`--spend-limit` values are in cents).
+
+**Usage**:
+
+```console
+$ hf resource-groups update [OPTIONS] RESOURCE_GROUP_ID
+```
+
+**Arguments**:
+
+* `RESOURCE_GROUP_ID`: The 24-character hexadecimal ID of the resource group (last part of its settings URL).  [required]
+
+**Options**:
+
+* `--org TEXT`: Name of the organization.  [required]
+* `--name TEXT`: New name of the resource group.
+* `--description TEXT`: New description of the resource group.
+* `--spend-limit TEXT`: Spend limit to set, in cents, as `key=value` (key: total, inferenceProviders, spaces, jobs, endpoints). Can be used multiple times.
+* `--no-spend-limit TEXT`: Spend limit to remove (same keys). Can be used multiple times.
+* `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--help`: Show this message and exit.
+
+Also accepts the global [formatting options](#formatting-options).
+
+Examples
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --description "ML research team"
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --spend-limit total=50000 --spend-limit jobs=10000
+  $ hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
+
+Learn more
+  Use `hf <command> --help` for more information about a command.
+  Read the documentation at https://huggingface.co/docs/huggingface_hub/en/guides/cli
+
+
 ## `hf sandbox`
 
-Run and manage experimental sandboxes on Hugging Face Jobs.
+Run and manage experimental sandboxes on Hugging Face Jobs (list with `hf jobs ls --label hf-sandbox=1`).
 
 **Usage**:
 
@@ -4429,7 +4722,7 @@ $ hf sandbox create [OPTIONS] [IMAGE]
 **Options**:
 
 * `--pool TEXT`: Spawn a cheap shared sandbox in this pool (from `hf sandbox pool create`).
-* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
+* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
 * `--idle-timeout TEXT`: Auto-terminate the sandbox after this much inactivity (e.g. '10m'). Defaults to 10m.
 * `-e, --env TEXT`: Set environment variables. E.g. --env ENV=value
 * `-s, --secrets TEXT`: Set secret environment variables. Prefer `--secrets SECRET` to read the value from your environment (e.g. `--secrets HF_TOKEN` to pass your Hugging Face token); `--secrets SECRET=value` puts the value in your shell history.
@@ -4566,7 +4859,7 @@ $ hf sandbox pool create [OPTIONS] [IMAGE]
 
 **Options**:
 
-* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.
+* `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
 * `--per-host INTEGER RANGE`: Sandboxes packed per host VM (default 50).  [default: 50; x>=1]
 * `--max-hosts INTEGER RANGE`: Optional cap on the number of host VMs.  [x>=1]
 * `--idle-timeout TEXT`: Shut a host down once it has had no sandboxes for this long (e.g. '10m'). Defaults to 10m.
@@ -4913,8 +5206,8 @@ $ hf spaces [OPTIONS] COMMAND [ARGS]...
 
 * `card`: Get the Space card (README) for a Space on the Hub.
 * `dev-mode`: Enable or disable dev mode on a Space.
-* `hardware`: List available hardware options for Spaces.
-* `hot-reload`: Hot-reload any Python file of a Space without a full rebuild + restart.
+* `hardware`: List hardware flavors for Spaces with specs and pricing.
+* `hot-reload`: Hot-reload a Python file in a Gradio 6.1+ Space (creates a commit; pass `--local-file` for non-interactive use).
 * `info`: Get info about a space on the Hub.
 * `list`: List spaces on the Hub, or files in a space repo. [alias: ls]
 * `logs`: Fetch the run or build logs of a Space.
@@ -5002,7 +5295,7 @@ Learn more
 
 ### `hf spaces hardware`
 
-List available hardware options for Spaces.
+List hardware flavors for Spaces with specs and pricing.
 
 **Usage**:
 
@@ -5027,7 +5320,7 @@ Learn more
 
 ### `hf spaces hot-reload`
 
-Hot-reload any Python file of a Space without a full rebuild + restart.
+Hot-reload a Python file in a Gradio 6.1+ Space (creates a commit; pass `--local-file` for non-interactive use).
 
 ⚠ This feature is experimental ⚠
 
@@ -5418,7 +5711,7 @@ $ hf spaces settings [OPTIONS] SPACE_ID
 **Options**:
 
 * `--sleep-time INTEGER`: Idle time in seconds after which the Space goes to sleep. Use -1 to never sleep. Only available on upgraded hardware.
-* `--hardware [cpu-basic|cpu-upgrade|zero-a10g|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Space hardware flavor (e.g. 'cpu-basic', 't4-medium', 'l4x4'). Run 'hf spaces hardware' to list available options.
+* `--hardware [cpu-basic|cpu-upgrade|zero-a10g|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Space hardware flavor (e.g. 'cpu-basic', 't4-medium', 'l4x4'). Run 'hf spaces hardware' to check specs and pricing.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -5872,7 +6165,7 @@ $ hf upload [OPTIONS] REPO_ID [LOCAL_PATH] [PATH_IN_REPO]
 **Arguments**:
 
 * `REPO_ID`: The ID of the repo (e.g. `username/repo-name` or `spaces/username/repo-name`).  [required]
-* `[LOCAL_PATH]`: Local path to the file or folder to upload. Wildcard patterns are supported. Defaults to current directory.
+* `[LOCAL_PATH]`: Local path to the file or folder to upload. Wildcard patterns are supported. Defaults to a local file or folder matching the repo name (pass '.' for the current directory).
 * `[PATH_IN_REPO]`: Path of the file or folder in the repo. Defaults to the relative path of the file or folder.
 
 **Options**:
@@ -5886,7 +6179,7 @@ $ hf upload [OPTIONS] REPO_ID [LOCAL_PATH] [PATH_IN_REPO]
 * `--commit-message TEXT`: The summary / title / first line of the generated commit.
 * `--commit-description TEXT`: The description of the generated commit.
 * `--create-pr / --no-create-pr`: Whether to upload content as a new Pull Request.  [default: no-create-pr]
-* `--every FLOAT`: If set, a background job is scheduled to create commits every `every` minutes.
+* `--every FLOAT`: If set, periodically commit changes every `every` minutes (keeps running in the foreground until interrupted).
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -5936,17 +6229,17 @@ $ hf webhooks [OPTIONS] COMMAND [ARGS]...
 
 **Commands**:
 
-* `create`: Create a new webhook.
+* `create`: Create a new webhook (`--url` or `--job-id`; `--watch` uses `type:name`).
 * `delete`: Delete a webhook permanently.
 * `disable`: Disable an active webhook.
 * `enable`: Enable a disabled webhook.
 * `info`: Show full details for a single webhook.
 * `list`: List all webhooks for the current user. [alias: ls]
-* `update`: Update an existing webhook.
+* `update`: Replace an existing webhook's configuration (`--url` or `--job-id`; pass full `--watch` and `--domain` lists).
 
 ### `hf webhooks create`
 
-Create a new webhook.
+Create a new webhook (`--url` or `--job-id`; `--watch` uses `type:name`).
 
 Provide either --url (to ping a remote server) or --job-id (to trigger a Job), but not both.
 The source Job's secrets are not copied to the webhook: pass them again with --secrets / --secrets-file.
@@ -6129,7 +6422,7 @@ Learn more
 
 ### `hf webhooks update`
 
-Update an existing webhook.
+Replace an existing webhook's configuration (`--url` or `--job-id`; pass full `--watch` and `--domain` lists).
 
 Provide the complete watched list, domains and destination, including values that have not changed.
 Provide either --url or --job-id.

@@ -292,6 +292,8 @@ Or using the Python API:
 >>> list_jobs_hardware()
 ```
 
+Both also report each flavor's current `availability`: `available`, `low` (a Job may wait longer for hardware) or `not_available`.
+
 That's it! You're now running code on Hugging Face's infrastructure.
 
 ## Mount a volume
@@ -413,7 +415,7 @@ Only users with write access to the Job's namespace are allowed in (the Job crea
 
 ## Network groups
 
-Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in the same namespace and resource group reach each other on every port. Inside each member, `HF_NETWORK_GROUP_HOSTNAME` resolves to every Job in the group, and `${HF_NETWORK_GROUP_PREFIX}<alias>` to the members that claimed an alias with `network_aliases=[...]`:
+Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in the same namespace and resource group reach each other on every port. Inside each member, `HF_NETWORK_GROUP_HOSTNAME` resolves to every Job in the group, and each alias, as a bare hostname, to the members that claimed it with `network_aliases=[...]`:
 
 ```python
 >>> from huggingface_hub import run_job
@@ -425,14 +427,14 @@ Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in 
 ... )
 >>> client = run_job(
 ...     image="python:3.12",
-...     command=["sh", "-c", 'curl --retry 10 --retry-connrefused "http://${HF_NETWORK_GROUP_PREFIX}master:8000/"'],
+...     command=["sh", "-c", 'curl --retry 10 --retry-connrefused "http://master:8000/"'],
 ...     network_group="train",
 ... )
 >>> server.network
 JobNetwork(group='train', aliases=['master'])
 ```
 
-Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 34 characters max.
+Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 40 characters max, with at most 10 aliases per Job.
 
 ## Configure Job Timeout
 
@@ -511,6 +513,24 @@ When running long tasks, it's good practice to:
 ```
 
 For more details about the timeout parameter, see the [`run_job` API reference](https://huggingface.co/docs/huggingface_hub/package_reference/hf_api#huggingface_hub.HfApi.run_job.timeout).
+
+### Fail if hardware isn't available in time
+
+`timeout` counts once the Job runs. To bound the time a Job waits for hardware, set `scheduling_timeout` (same format, between 5 seconds and 1 day). A Job still scheduling after that fails instead of waiting:
+
+```python
+>>> from huggingface_hub import run_job
+>>> job = run_job(
+...     image="python:3.12",
+...     command=["python", "train.py"],
+...     flavor="h200",
+...     scheduling_timeout="30m",
+... )
+>>> job.scheduling_timeout
+1800
+```
+
+It also works with `run_uv_job`, `create_scheduled_job`, and `create_scheduled_uv_job`.
 
 ## Pass Environment variables and Secrets
 

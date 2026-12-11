@@ -67,6 +67,8 @@ Pick any image and hardware [flavor](./jobs#select-the-hardware):
 >>> sbx.run("make -j4", cwd="/app", env={"CC": "gcc"}, timeout=600, on_stdout=print, on_stderr=print)
 ```
 
+In a dedicated sandbox, commands run as an unprivileged user, not as root. `HOME` is `/sbx/home`, and commands start in the image's `WORKDIR` (or in `HOME` if the image has none). `pip install` falls back to a user install, which is on `PATH`. Writing to root-owned paths (`/usr`, `/opt`, `/root`), `apt-get install` and `sudo` fail: install system packages in the image instead.
+
 By default the mode is inferred from the type (a string runs through `/bin/sh -c`, a list is exec'd directly as argv). Pass `shell=` to make it explicit — handy to avoid the classic footgun where a one-element list like `["echo hi"]` is exec'd as a single program named `"echo hi"`:
 
 ```python
@@ -183,7 +185,7 @@ The policy applies to every command the sandbox runs, and to every process they 
 - Blocking also applies to `127.0.0.1`. Tools that talk to themselves over local TCP (Ray, NCCL, Jupyter kernels) need `"127.0.0.1"` in the allowlist.
 - Mounted volumes are not affected. A writable volume is still a way to send data out, so mount volumes read-only (`read_only=True`) for strict isolation.
 - Debuggers (`gdb`, `strace`) do not work in a sandbox with a network policy.
-- With an allowlist, start long-running services with `run(..., background=True)`, and run `apt-get` with `-o APT::Sandbox::User=root`. See [Network policies](../concepts/sandbox#network-policies) for these limits and a few others.
+- See [Network policies](../concepts/sandbox#network-policies) for a few other limits.
 
 Pooled sandboxes take the same argument, per sandbox, so one host can run isolated and connected sandboxes side by side:
 

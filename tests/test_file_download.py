@@ -142,6 +142,99 @@ def test_download_egress_limit_reached(tmp_path: Path, use_local_dir: bool) -> N
             hf_hub_download("user/repo", "file.txt", **download_kwargs)
 
 
+_COMMIT = "a" * 40
+_SHA256 = "b" * 64
+_RESOLVE_URL = "https://huggingface.co/datasets/user/repo/resolve/main/data.parquet"
+_HF_CO_PROXY_URL = "https://hf.co/api/s3proxy?GET=signed"
+_HUB_PROXY_URL = "https://huggingface.co/api/s3proxy?GET=signed"
+_S3_URL = "https://hf-hub-lfs-us-east-1.s3.us-east-1.amazonaws.com/repos/ab/cd/blob?X-Amz-Signature=abc"
+_RESOLVE_CACHE_PATH = f"/api/resolve-cache/models/user/new/{_COMMIT}/config.json"
+_FILE_METADATA_HEADERS = {
+    constants.HUGGINGFACE_HEADER_X_REPO_COMMIT: _COMMIT,
+    constants.HUGGINGFACE_HEADER_X_LINKED_ETAG: f'"{_SHA256}"',
+    constants.HUGGINGFACE_HEADER_X_LINKED_SIZE: "1122911494",
+}
+
+
+@pytest.mark.parametrize(
+    ("url", "responses", "expected_location", "expected_size"),
+    [
+        pytest.param(
+            _RESOLVE_URL,
+            {
+                # The Hub sends internal callers to its S3 proxy, on the hf.co short domain or on its own host
+                _RESOLVE_URL: (302, {**_FILE_METADATA_HEADERS, "Location": _HF_CO_PROXY_URL}),
+                _HF_CO_PROXY_URL: (307, {"Location": _HUB_PROXY_URL}),
+                _HUB_PROXY_URL: (302, {"Location": _S3_URL}),
+            },
+            _HF_CO_PROXY_URL,
+            1122911494,
+            id="lfs-file-through-s3-proxy-on-short-domain",
+        ),
+        pytest.param(
+            _RESOLVE_URL,
+            {
+                _RESOLVE_URL: (302, {**_FILE_METADATA_HEADERS, "Location": _HUB_PROXY_URL}),
+                _HUB_PROXY_URL: (302, {"Location": _S3_URL}),
+            },
+            _HUB_PROXY_URL,
+            1122911494,
+            id="lfs-file-through-s3-proxy-on-same-host",
+        ),
+        pytest.param(
+            "https://hf.co/user/old/resolve/main/config.json",
+            {
+                # Short domain, then repo rename, then the commit-pinned resolve cache: all followed
+                "https://hf.co/user/old/resolve/main/config.json": (
+                    307,
+                    {"Location": "https://huggingface.co/user/old/resolve/main/config.json"},
+                ),
+                "https://huggingface.co/user/old/resolve/main/config.json": (
+                    307,
+                    {"Location": "/user/new/resolve/main/config.json"},
+                ),
+                "https://huggingface.co/user/new/resolve/main/config.json": (
+                    307,
+                    {
+                        **_FILE_METADATA_HEADERS,
+                        constants.HUGGINGFACE_HEADER_X_LINKED_SIZE: "18",
+                        "Location": _RESOLVE_CACHE_PATH,
+                    },
+                ),
+                "https://huggingface.co" + _RESOLVE_CACHE_PATH: (
+                    200,
+                    {
+                        constants.HUGGINGFACE_HEADER_X_REPO_COMMIT: _COMMIT,
+                        "ETag": f'"{_SHA256}"',
+                        "Content-Length": "18",
+                    },
+                ),
+            },
+            "https://huggingface.co" + _RESOLVE_CACHE_PATH,
+            18,
+            id="renamed-repo-on-short-domain",
+        ),
+    ],
+)
+def test_get_hf_file_metadata_follows_redirects(
+    url: str, responses: dict[str, tuple[int, dict[str, str]]], expected_location: str, expected_size: int
+) -> None:
+    """The metadata comes from the /resolve response that carries it, not from a redirect it points to."""
+
+    def _mock_http_backoff(*, method: str, url: str, **kwargs) -> httpx2.Response:
+        assert not kwargs["follow_redirects"]
+        status_code, headers = responses[url]
+        return httpx2.Response(status_code, headers=headers, request=httpx2.Request(method, url))
+
+    with patch("huggingface_hub.utils._http.http_backoff", side_effect=_mock_http_backoff):
+        metadata = get_hf_file_metadata(url)
+
+    assert metadata.commit_hash == _COMMIT
+    assert metadata.etag == _SHA256
+    assert metadata.location == expected_location
+    assert metadata.size == expected_size
+
+
 class TestDiskUsageWarning:
     @pytest.fixture(scope="class", autouse=True)
     def setup(self, request):
@@ -410,7 +503,7 @@ class TestCachedDownload:
                     user_agent="foo/bar",
                 )
                 calls = mock_request.call_args_list
-                assert len(calls) >= 3  # at least HEAD, HEAD, GET
+                assert len(calls) >= 2  # at least HEAD, GET
                 for call in calls:
                     _check_user_agent(call.kwargs["headers"])
 
@@ -425,7 +518,7 @@ class TestCachedDownload:
                     user_agent="foo/bar",
                 )
                 calls = mock_request.call_args_list
-                assert len(calls) >= 2  # at least HEAD, HEAD
+                assert len(calls) >= 1  # at least HEAD
                 for call in calls:
                     _check_user_agent(call.kwargs["headers"])
 
@@ -583,7 +676,11 @@ class TestCachedDownload:
         url = hf_hub_url("gpt2", filename="tf_model.h5")
         metadata = get_hf_file_metadata(url)
 
-        assert "xethub.hf.co" in metadata.location or "cdn.hf.co" in metadata.location  # Redirection
+        # Xet file info is returned directly (no redirect to the CDN), with all metadata headers.
+        # See https://github.com/huggingface/huggingface_hub/issues/5563 (browsers never expose a 302's headers).
+        assert metadata.location == url
+        assert metadata.commit_hash is not None
+        assert metadata.xet_file_data is not None
         assert metadata.size == 497933648  # Size of LFS file, not pointer
 
     def test_file_consistency_check_fails_regular_file(self):

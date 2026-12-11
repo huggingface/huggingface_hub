@@ -6,11 +6,22 @@ from pathlib import Path
 
 import click
 
-from huggingface_hub.cli._cli_utils import _FORMATTING_OPTIONS_HELP_RECORDS
-from huggingface_hub.cli.skills import _accepts_global_format_flags
+from huggingface_hub.cli._cli_utils import (
+    _FORMATTING_OPTIONS_HELP_RECORDS,
+    _has_local_formatting_option,
+    _is_pass_through,
+)
 
 
 PACKAGE_REFERENCE_PATH = Path(__file__).parents[1] / "docs" / "source" / "en" / "package_reference" / "cli.md"
+
+
+def _accepts_global_format_flags(cmd: click.Command) -> bool:
+    """Return True if the leaf command accepts the global '--format' / '--json' / '-q' flags."""
+    if _is_pass_through(cmd):
+        return False
+    return not _has_local_formatting_option(cmd)
+
 
 # Hidden (deprecated) commands that should not appear in the generated reference.
 HIDDEN_COMMANDS = ["repo-files"]

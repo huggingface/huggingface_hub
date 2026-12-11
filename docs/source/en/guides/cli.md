@@ -170,11 +170,7 @@ In many cases, you must be logged in to a Hugging Face account to interact with 
 >>> hf auth login
 ```
 
-If you are already logged in, this command will skip the prompt and display a message. To force re-login (e.g. to switch tokens), use `--force`:
-
-```bash
->>> hf auth login --force
-```
+If you are already logged in, the command logs you in again: the new token is saved alongside the existing ones and becomes the active one. Use `hf auth switch` to switch back.
 
 By default, the command logs you in with your browser: it prints a URL and a short code. Open the URL, enter the code, approve the request, and the CLI retrieves and saves an access token on your machine. The token expires after a while but is refreshed automatically as long as you keep using it.
 
@@ -222,12 +218,32 @@ For more details about authentication, check out [this section](../quick-start#a
 
 ## hf auth whoami
 
-If you want to know if you are logged in, you can use `hf auth whoami`. This command doesn't have any options and simply prints your username and the organizations you are a part of on the Hub:
+If you want to know if you are logged in, you can use `hf auth whoami`. It prints your username and the organizations you are a part of on the Hub:
 
 ```bash
-hf auth whoami
-Wauplin
-orgs:  huggingface,eu-test,OAuthTesters,hf-accelerate,HFSmolCluster
+>>> hf auth whoami
+✓ Logged in
+  user: Wauplin
+  orgs: huggingface,hf-internal-testing,templates
+```
+
+Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`) when applicable:
+
+```bash
+>>> hf auth whoami --raw
+{
+  "type": "user",
+  "name": "Wauplin",
+  ...
+  "auth": {
+    "type": "access_token",
+    "accessToken": {
+      "displayName": "my-token",
+      "role": "fineGrained",
+      "fineGrained": {...}
+    }
+  }
+}
 ```
 
 If you are not logged in, an error message will be printed.
@@ -1509,12 +1525,12 @@ Datasets and Spaces:
 
 ```bash
 >>> hf repos settings Wauplin/my-cool-model --gated auto
->>> hf repos settings Wauplin/my-cool-model --private true
->>> hf repos settings Wauplin/my-cool-model --private false
+>>> hf repos settings Wauplin/my-cool-model --private
+>>> hf repos settings Wauplin/my-cool-model --public
 ```
 
 - `--gated`: one of `auto`, `manual`, `false`
-- `--private true|false`: set repository privacy
+- `--private` / `--public`: set repository privacy
 
 ### Delete files from a repo
 
@@ -1570,7 +1586,10 @@ Use `hf repos branch` to create and delete branches for repositories on the Hub.
 
 ## hf resource-groups
 
-Resource groups let Enterprise organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+Resource groups let organizations control which members can access a given set of repos, collections and blog posts. To learn more, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
+> [!WARNING]
+> Resource groups are a paid feature, available to organizations on the Team & Enterprise plans. See the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
 
 ### Assign an item to a resource group
 
@@ -1582,9 +1601,36 @@ Use `hf resource-groups assign` to assign an item (a repo, a collection or a blo
 >>> hf resource-groups unassign my-org/my-data --type dataset
 ```
 
-The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`). Each item is updated with its own API call and gets its own result line. If an item fails, the command still processes the others, then exits with code 1.
+The default type is `model`. Use `--type` for a `dataset`, `space`, `bucket`, `container`, `collection` (pass the collection slug) or `blog` (pass `<namespace>/<slug>`).
 
 Taking an item out of a group (unassigning or moving it) requires being an admin of that group or of the organization. Adding it requires the admin, write or contributor role in the target group. Fine-grained tokens need the "Write to resource groups" permission on the organization.
+
+### Manage resource groups
+
+Use `hf resource-groups ls`, `info`, `create`, `update` and `delete` to manage the resource groups of an organization. Groups are passed by their 24-character hexadecimal ID, shown by `hf resource-groups ls`.
+
+```bash
+# List the groups you administer (all groups if you are an organization admin)
+>>> hf resource-groups ls --org my-org
+
+# Show a group: description, auto-join, spend limits, members and resources
+>>> hf resource-groups info 66980ecfc1e12a49c8f0e42d --org my-org
+
+# Create a group with members, repos and auto-join
+>>> hf resource-groups create research --org my-org --description "Research team" \
+    --user alice:admin --user bob:write \
+    --repo my-org/my-model --repo datasets/my-org/my-data \
+    --auto-join read --auto-join-scope read_plus
+
+# Rename it and set spend limits (in cents), or remove one
+>>> hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --name ml-research --spend-limit total=50000 --spend-limit jobs=10000
+>>> hf resource-groups update 66980ecfc1e12a49c8f0e42d --org my-org --no-spend-limit jobs
+
+# Delete it (its items stay in the organization, without a group)
+>>> hf resource-groups delete 66980ecfc1e12a49c8f0e42d --org my-org --yes
+```
+
+Members, invitations and per-group settings are not supported by the CLI yet.
 
 ## hf cache
 
@@ -1891,6 +1937,8 @@ Run compute jobs on Hugging Face infrastructure with a familiar Docker-like inte
 >>> hf jobs uv run --name my-script my_script.py
 ```
 
+As with `docker run`, `hf jobs run` options go before the image: everything after the image is passed to the container as is, including flags like `--format` or `-q`.
+
 > [!TIP]
 > **Hugging Face Jobs** are available to any user or organization with [pre-paid credits](https://huggingface.co/settings/billing).
 
@@ -1961,13 +2009,6 @@ Running this will show the following output!
 
 ```bash
 This code ran with the following GPU: NVIDIA A10G
-```
-
-Use `--` to separate Jobs options from arguments passed to your command or script.
-Jobs does not interpret options after `--`.
-
-```bash
->>> hf jobs run --flavor cpu-basic python:3.12 -- python --help
 ```
 
 That's it! You're now running code on Hugging Face's infrastructure.
@@ -2071,6 +2112,12 @@ The `--timeout` option also works with UV scripts and scheduled jobs:
 
 > [!WARNING]
 > If your job exceeds the timeout, it will be automatically terminated. Always set an appropriate timeout with some buffer for long-running tasks to avoid unexpected job terminations.
+
+Use `--scheduling-timeout` to fail a Job that waits too long for hardware, instead of leaving it in the scheduling stage. It takes the same format as `--timeout`, between 5 seconds and 1 day, and works with Docker, UV, and scheduled Jobs:
+
+```bash
+>>> hf jobs run --flavor h200 --scheduling-timeout 30m python:3.12 python train.py
+```
 
 ### Retry and rerun a Job
 
@@ -2225,17 +2272,17 @@ Only users with write access to the Job's namespace are allowed in (the Job crea
 
 ### Network groups
 
-Pass `--network-group <name>` to `hf jobs run` (or `hf jobs uv run`) to let Jobs in the same namespace and resource group reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every Job in the group, and `${HF_NETWORK_GROUP_PREFIX}<alias>` to the members that claimed an alias with `--network-alias <alias>`:
+Pass `--network-group <name>` to `hf jobs run` (or `hf jobs uv run`) to let Jobs in the same namespace and resource group reach each other on every port. Inside each member, `$HF_NETWORK_GROUP_HOSTNAME` resolves to every Job in the group, and each alias, as a bare hostname, to the members that claimed it with `--network-alias <alias>`:
 
 ```bash
 # Start a server, reachable by the other members of the group as "master"
 >>> hf jobs run --detach --network-group train --network-alias master python:3.12 python -m http.server 8000
 
 # Start a client in the same group
->>> hf jobs run --detach --network-group train python:3.12 sh -c 'curl --retry 10 --retry-connrefused "http://${HF_NETWORK_GROUP_PREFIX}master:8000/"'
+>>> hf jobs run --detach --network-group train python:3.12 sh -c 'curl --retry 10 --retry-connrefused "http://master:8000/"'
 ```
 
-Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 34 characters max.
+Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 40 characters max, with at most 10 aliases per Job.
 
 ### UV Scripts (Experimental)
 
@@ -2270,7 +2317,7 @@ rather than showing Jobs help:
 >>> hf jobs uv run --flavor t4-small train.py -- --help
 ```
 
-This also applies to the formatting flags: `hf jobs run`, `hf jobs uv run` and their `scheduled` variants consume `--format`, `--json` and `-q` wherever they appear, so use `--` when your script needs them.
+This also applies to the formatting flags: `hf jobs uv run`, `hf jobs scheduled run` and `hf jobs scheduled uv run` consume `--format`, `--json` and `-q` wherever they appear, so use `--` when your script needs them.
 
 #### Ship the launch config with the script
 
@@ -2567,7 +2614,7 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 # Deploy an endpoint from the Hugging Face Hub
 >>> hf endpoints deploy my-endpoint --repo gpt2 --framework pytorch \
-      --accelerator cpu --vendor aws --region us-east-1 \
+      --accelerator cpu --region eu \
       --instance-size x2 --instance-type intel-icl
 
 # List catalog entries
@@ -2588,23 +2635,23 @@ Use `hf endpoints` to list, deploy, describe, and manage Inference Endpoints dir
 
 #### Find hardware to deploy on
 
-`hf endpoints deploy` needs five hardware flags (`--vendor`, `--region`, `--accelerator`, `--instance-type` and `--instance-size`). `hf endpoints hardware` lists the valid combinations, with the price per replica per hour in USD and the accelerator quota of your namespace:
+`hf endpoints deploy` needs three hardware flags (`--accelerator`, `--instance-type` and `--instance-size`), and optionally `--region` (`us` or `eu`) to choose where it runs: the platform picks a cloud provider and cloud region there that offers the instance. `hf endpoints hardware` lists the valid combinations, with the regions each one is available in, the price per replica per hour in USD and the accelerator quota of your namespace:
 
 ```bash
->>> hf endpoints hardware --vendor aws --region eu-west-1
-VENDOR REGION    ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB GPU_MEMORY_GB PRICE_PER_HOUR QUOTA STATUS
------- --------- ----------- ------------- ------------- --------- ------------- -------------- ----- ---------
-aws    eu-west-1 cpu         intel-spr     x1                  2.0                        0.033 0/60  available
-aws    eu-west-1 cpu         intel-spr     x2                  4.0                        0.067 0/60  available
-aws    eu-west-1 cpu         intel-spr     x4                  8.0                        0.134 0/60  available
-aws    eu-west-1 cpu         intel-spr     x8                 16.0                        0.268 0/60  available
-aws    eu-west-1 cpu         intel-spr     x16                32.0                        0.536 0/60  available
-aws    eu-west-1 gpu         nvidia-a10g   x1                 30.0            24            1.0 0/16  available
-aws    eu-west-1 gpu         nvidia-t4     x1                 15.0            16            0.5 1/30  available
-Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --vendor aws --region eu-west-1 --accelerator cpu --instance-type intel-spr --instance-size x1
+>>> hf endpoints hardware --region eu
+ACCELERATOR INSTANCE_TYPE INSTANCE_SIZE MEMORY_GB PRICE_PER_HOUR QUOTA AVAILABILITY
+----------- ------------- ------------- --------- -------------- ----- ------------
+cpu         intel-spr     x1                  2.0          0.033 0/60  us, eu
+cpu         intel-spr     x2                  4.0          0.067 0/60  us, eu
+cpu         intel-spr     x4                  8.0          0.134 0/60  us, eu
+cpu         intel-spr     x8                 16.0          0.268 0/60  us, eu
+cpu         intel-spr     x16                32.0          0.536 0/60  us, eu
+gpu         nvidia-a10g   x1                   24            1.0 0/16  us, eu (low)
+gpu         nvidia-t4     x1                   16            0.5 1/30  us, eu
+Hint: Deploy on one of these, e.g.: hf endpoints deploy my-endpoint --repo <repo> --framework <framework> --accelerator cpu --instance-type intel-spr --instance-size x1 --region eu
 ```
 
-The filter flags are the deploy flags (`--vendor`, `--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: a usable status, and enough accelerator quota left in your namespace for one replica. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (vCPUs, architecture, number of accelerators) to each entry.
+The filter flags are the deploy flags (`--region`, `--accelerator`, `--instance-type`), so whatever you filter on is what you pass to `deploy`. Only hardware you can deploy on right now is listed: available in a region (the one given by `--region`, if any), not deprecated, and enough accelerator quota left in your namespace for one replica. `MEMORY_GB` is the RAM of a CPU instance and the accelerator memory of a GPU or Neuron one. `(low)` marks a region with low availability. Add `--all` to also see what is deprecated, temporarily unavailable or out of quota. `--format json` adds the remaining per-replica specs (architecture, number of accelerators, and vCPUs on CPU instances) and the status per region to each entry.
 
 > [!TIP]
 > Quota is per namespace, and it decides which rows are listed at all. If you are deploying into an organization, pass the same `--namespace` you will pass to `deploy` — otherwise you are looking at your personal quota, which can both hide hardware the organization can deploy on and show hardware it cannot.
@@ -2617,7 +2664,7 @@ To deploy your own Docker image instead of a Hugging Face managed one, pass `--f
 >>> hf endpoints deploy nex-n2-pro \
       --repo nex-agi/Nex-N2-Pro \
       --framework custom \
-      --accelerator gpu --vendor aws --region us-east-1 \
+      --accelerator gpu \
       --instance-type nvidia-h200 --instance-size x8 \
       --custom-image nexagi/sglang:v0.5.12 \
       --health-route /health --port 30000 \
@@ -2641,7 +2688,7 @@ To deploy your own Docker image instead of a Hugging Face managed one, pass `--f
 >>> hf endpoints deploy gpt-oss-120b-vllm \
       --repo openai/gpt-oss-120b \
       --framework custom \
-      --accelerator gpu --vendor aws --region us-east-1 \
+      --accelerator gpu \
       --instance-type nvidia-h200 --instance-size x8 \
       --engine vllm --custom-image vllm/vllm-openai:v0.23.0 \
       --tensor-parallel-size 8

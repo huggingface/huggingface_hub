@@ -30,7 +30,7 @@ from typing import Any, Literal
 
 import yaml
 
-from huggingface_hub._jobs_api import JobHardware, _create_job_spec, _parse_job_timeout, _sanitize_job_name
+from huggingface_hub._jobs_api import JobHardware, _create_job_spec, _parse_timeout_seconds, _sanitize_job_name
 from huggingface_hub._jobs_sidecar_orchestrator import MAIN_JOB_ID_PREFIX
 from huggingface_hub._space_api import Volume
 from huggingface_hub.errors import HfUriError
@@ -209,7 +209,7 @@ def _parse_positive_duration_secs(value: int | float | str, *, field_name: str) 
                 secs = float(parse_duration(stripped))
         except ValueError:
             try:
-                secs = float(_parse_job_timeout(stripped))
+                secs = float(_parse_timeout_seconds(stripped, name=field_name))
             except ValueError as exc:
                 raise ValueError(
                     f"Invalid '{field_name}' value {value!r}. Use seconds or a duration like '30s', '5m', '2h'."

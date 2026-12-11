@@ -130,7 +130,7 @@ If you want to check if offline mode is enabled or not, you can use the [`is_off
 
 Authentication is not mandatory for every request to the Hub. For instance, requesting
 details about `"gpt2"` model does not require to be authenticated. However, if a user is
-[logged in](../package_reference/login), the default behavior will be to always send the token
+[logged in](./authentication), the default behavior will be to always send the token
 in order to ease user experience (never get a HTTP 401 Unauthorized) when accessing private or gated repositories. For privacy, you can
 disable this behavior by setting `HF_HUB_DISABLE_IMPLICIT_TOKEN=1`. In this case,
 the token will be sent only for "write-access" calls (example: create a commit).
@@ -196,7 +196,7 @@ Set to disable using `hf-xet`, even if it is available in your Python environmen
 > [!WARNING]
 > This is a deprecated environment variable.
 > Now that the Hugging Face Hub is fully powered by the Xet storage backend, all file transfers go through the `hf-xet` binary package. It provides efficient transfers using a chunk-based deduplication strategy and integrates seamlessly with `huggingface_hub`.
-> This means `hf_transfer` can't be used anymore. If you are interested in higher performance, check out the [`HF_XET_HIGH_PERFORMANCE` section](#hf_xet_high_performance)
+> This means `hf_transfer` can't be used anymore. If you are interested in higher performance, check out the [`HF_XET_HIGH_PERFORMANCE` section](#hfxethighperformance)
 
 ### HF_HUB_DISABLE_SHARED_BLOBS
 

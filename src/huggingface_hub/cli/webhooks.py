@@ -169,7 +169,7 @@ def webhooks_create(
     secrets_file: SecretsFileOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Create a new webhook.
+    """Create a new webhook (`--url` or `--job-id`; `--watch` uses `type:name`).
 
     Provide either --url (to ping a remote server) or --job-id (to trigger a Job), but not both.
     The source Job's secrets are not copied to the webhook: pass them again with --secrets / --secrets-file.
@@ -230,7 +230,7 @@ def webhooks_update(
     secrets_file: SecretsFileOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Update an existing webhook.
+    """Replace an existing webhook's configuration (`--url` or `--job-id`; pass full `--watch` and `--domain` lists).
 
     Provide the complete watched list, domains and destination, including values that have not changed.
     Provide either --url or --job-id.

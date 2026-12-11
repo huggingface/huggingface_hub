@@ -20,7 +20,15 @@ import click
 from huggingface_hub.constants import ENDPOINT
 from huggingface_hub.hf_api import whoami
 
-from .._login import _save_oauth_token, auth_list, auth_switch, login, logout, revoke_tokens
+from .._login import (
+    _already_logged_in_message,
+    _save_oauth_token,
+    auth_list,
+    auth_switch,
+    login,
+    logout,
+    revoke_tokens,
+)
 from ..errors import CLIError
 from ..utils import get_stored_tokens, get_token, logging, select_choice
 from ..utils._oauth_device import poll_device_token, request_device_code
@@ -41,7 +49,6 @@ auth_cli = typer_factory(help="Manage authentication (login, logout, etc.).")
         "hf auth login",
         "hf auth login --token $HF_TOKEN",
         "hf auth login --token $HF_TOKEN --add-to-git-credential",
-        "hf auth login --force",
     ],
 )
 def auth_login(
@@ -54,15 +61,17 @@ def auth_login(
     ] = False,
     force: Annotated[
         bool,
-        Option(
-            help="Force re-login even if already logged in.",
-        ),
+        # Kept for backward compatibility: `hf auth login` always logs in again now.
+        Option(hidden=True),
     ] = False,
 ) -> None:
-    """Login from your browser, or using a token from huggingface.co/settings/tokens."""
+    """Login from your browser, or using a token from huggingface.co/settings/tokens.
+
+    If you are already logged in, the new token is saved alongside the existing ones and becomes the active one.
+    """
     if token is not None or out.mode == OutputFormat.human:
         # `--token` bypasses any prompt; in human mode the gh-style menu lives in `login()`.
-        login(token=token, add_to_git_credential=add_to_git_credential, skip_if_logged_in=not force)
+        login(token=token, add_to_git_credential=add_to_git_credential, skip_if_logged_in=False)
         return
 
     # Logging in is an interactive flow: besides human mode, only agent mode is supported.
@@ -73,9 +82,8 @@ def auth_login(
         )
 
     # agent mode: never prompt; print instructions the agent can relay to its user.
-    if not force and get_token() is not None:
-        out.text(agent="Already logged in. Use `hf auth login --force` to re-login.")
-        return
+    if message := _already_logged_in_message():
+        out.hint(message)
     device_info = request_device_code()
     out.text(
         agent=(
@@ -171,9 +179,16 @@ def auth_token() -> None:
     out.hint("Run `hf auth whoami` to see which account this token belongs to.")
 
 
-@auth_cli.command("whoami", examples=["hf auth whoami", "hf auth whoami --format json"])
-def auth_whoami() -> None:
-    """Find out which huggingface.co account you are logged in as."""
+@auth_cli.command("whoami", examples=["hf auth whoami", "hf auth whoami --format json", "hf auth whoami --raw"])
+def auth_whoami(
+    raw: Annotated[
+        bool,
+        Option(
+            help="Print the raw whoami response from the Hub as JSON (token role and fine-grained permissions, orgs, etc.)."
+        ),
+    ] = False,
+) -> None:
+    """Find out which huggingface.co account you are logged in as. Use `--raw` to see the raw whoami response including token's permissions."""
 
     token = get_token()
     if token is None:
@@ -181,6 +196,9 @@ def auth_whoami() -> None:
         raise click.exceptions.Exit(code=1)
 
     info = whoami(token)
+    if raw:
+        out.dict(info)
+        return
     orgs = ",".join(org["name"] for org in info["orgs"]) or None
     endpoint = ENDPOINT if ENDPOINT != "https://huggingface.co" else None
     out.result("Logged in", user=info["name"], orgs=orgs, endpoint=endpoint)

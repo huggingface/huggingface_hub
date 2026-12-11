@@ -12,6 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import json
 import os
 import time
 import warnings
@@ -270,6 +271,18 @@ def test_update_bucket_settings(api: HfApi, bucket_write: str):
 
     api.update_bucket_settings(bucket_write, private=False)
     assert api.bucket_info(bucket_write).private is False
+
+
+def test_update_bucket_description(api: HfApi, bucket_write: str):
+    assert api.bucket_info(bucket_write).description is None
+
+    api.update_bucket_settings(bucket_write, description="My bucket")
+    info = api.bucket_info(bucket_write)
+    assert info.description == "My bucket"
+    assert info.private is False  # visibility untouched
+
+    api.update_bucket_settings(bucket_write, description="")
+    assert api.bucket_info(bucket_write).description is None
 
 
 def test_list_bucket_tree_on_public_bucket(api: HfApi, bucket_read: str):
@@ -578,6 +591,64 @@ def test_bucket_add_file_content_type(source, destination, expected_content_type
     assert entry.content_type == expected_content_type
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not derived on Windows")
+def test_bucket_add_file_mode(tmp_path):
+    """Test that _BucketAddFile derives the POSIX mode from local files, following symlinks."""
+    from huggingface_hub._buckets import _BucketAddFile
+
+    script = tmp_path / "run.sh"
+    script.write_text("#!/bin/sh")
+    script.chmod(0o755)
+    link = tmp_path / "link.sh"
+    link.symlink_to(script)
+
+    assert _BucketAddFile(source=script, destination="run.sh").mode == 0o100755
+    assert _BucketAddFile(source=str(link), destination="link.sh").mode == 0o100755  # symlink followed
+    assert _BucketAddFile(source=script, destination="run.sh", mode=0o644).mode == 0o644  # explicit mode wins
+    assert _BucketAddFile(source=b"raw", destination="raw.bin").mode is None
+
+
+def test_batch_bucket_files_sends_mode(tmp_path):
+    from huggingface_hub._buckets import _BucketAddFile
+
+    api = HfApi(endpoint="https://hub.example", token="hf_fake")
+    ops = [
+        _BucketAddFile(source=b"a", destination="a.sh", xet_hash="hash-a", size=1, mode=0o100755),
+        _BucketAddFile(source=b"b", destination="b.txt", xet_hash="hash-b", size=1),
+    ]
+    with patch("huggingface_hub.hf_api.http_backoff") as mock_backoff:
+        mock_backoff.return_value.status_code = 200
+        mock_backoff.return_value.json.return_value = {"failed": []}
+        api._batch_bucket_files("user/bucket", add=ops)
+
+    lines = [json.loads(line) for line in mock_backoff.call_args.kwargs["content"].decode().splitlines()]
+    assert lines[0]["type"] == "addFile" and lines[0]["mode"] == 0o100755
+    assert "mode" not in lines[1]
+
+
+def test_bucket_file_mode():
+    entry = {"type": "file", "path": "run.sh", "size": 1, "xetHash": "abc"}
+    assert BucketFile(**entry, mode=0o100755).mode == 0o100755
+    assert BucketFile(**entry).mode is None
+
+
+@pytest.mark.parametrize("mode_header, expected_mode", [("33261", 0o100755), (None, None)])
+def test_get_bucket_file_metadata_mode(mode_header, expected_mode):
+    api = HfApi(endpoint="https://hub.example", token="hf_fake")
+    headers = {"X-Xet-Hash": "abc", "X-Linked-Size": "12", "X-Xet-Refresh-Route": "https://hub.example/refresh"}
+    if mode_header is not None:
+        headers["X-File-Mode"] = mode_header
+    with patch("huggingface_hub.hf_api._httpx2_follow_hub_redirects_with_backoff") as mock_request:
+        mock_request.return_value.headers = headers
+        mock_request.return_value.links = {}
+        mock_request.return_value.is_redirect = True
+        metadata = api.get_bucket_file_metadata("user/bucket", "run.sh")
+
+    assert metadata.size == 12
+    assert metadata.xet_file_data.file_hash == "abc"
+    assert metadata.mode == expected_mode
+
+
 def test_download_file_should_truncate_existing_one(api: HfApi, bucket_write: str, tmp_path):
     """Regression test for  https://github.com/huggingface/huggingface_hub/issues/3995.
 
@@ -705,6 +776,15 @@ def test_execute_plan_download_keeps_remote_mtime(tmp_path):
         # Backslashes in patterns are treated as path separators
         ({"include_patterns": ["data\\*"]}, "data/x.bin", True),
         ({"filter_rules": [("-", "logs\\*")]}, "logs/a.txt", False),
+        # A trailing slash matches everything under that folder, like in `upload_folder` and `snapshot_download`
+        ({"exclude_patterns": [".venv/"]}, ".venv/bin/python", False),
+        ({"exclude_patterns": [".venv/"]}, "src/.venv/bin/python", True),
+        ({"exclude_patterns": ["outputs/"]}, "outputs/a/b.bin", False),
+        ({"exclude_patterns": ["outputs/"]}, "train.py", True),
+        ({"include_patterns": ["logs/"]}, "logs/a.txt", True),
+        ({"include_patterns": ["logs/"]}, "train.py", False),
+        ({"filter_rules": [("-", "logs/")]}, "logs/a.txt", False),
+        ({"exclude_patterns": ["logs\\"]}, "logs/a.txt", False),
     ],
 )
 def test_filter_matcher(kwargs, path, expected):
