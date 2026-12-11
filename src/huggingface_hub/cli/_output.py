@@ -65,10 +65,12 @@ class Output:
     mode: OutputFormat
     no_truncate: bool
     _text_skipped: bool
+    _structured_emitted: bool
 
     def __init__(self) -> None:
         self.no_truncate = False
         self._text_skipped = False
+        self._structured_emitted = False
         self.set_mode()
         atexit.register(self._warn_text_skipped)
 
@@ -114,7 +116,7 @@ class Output:
                     self._text_skipped = True
 
     def _warn_text_skipped(self) -> None:
-        if self._text_skipped and not _stdout_printed:
+        if self._text_skipped and not _stdout_printed and not self._structured_emitted:
             self.warning(
                 f"Text output is not printed with `--format {self.mode.value}`."
                 " Use `--format agent` or `--format human` to see it."
@@ -138,6 +140,7 @@ class Output:
             alignments: Optional mapping of header name to "left" or "right". Defaults to "left".
             keep_id: Never shorten the `id_key` column to fit the terminal; the other columns shrink instead.
         """
+        self._structured_emitted = True
         if not items:
             match self.mode:
                 case OutputFormat.agent | OutputFormat.human:
@@ -190,6 +193,7 @@ class Output:
 
         Accepts a dict or a dataclass.
         """
+        self._structured_emitted = True
         if dataclasses.is_dataclass(data) and not isinstance(data, type):
             data = _dataclass_to_dict(data)
         if self.mode == OutputFormat.quiet and id_key is not None:
@@ -200,6 +204,7 @@ class Output:
 
     def result(self, message: str, **data: Any) -> None:
         """Print a success summary to stdout."""
+        self._structured_emitted = True
         match self.mode:
             case OutputFormat.human:  # ✓ message + key: value lines
                 parts = [ANSI.green(f"{_ascii_safe('✓', '[OK]')} {message}")]

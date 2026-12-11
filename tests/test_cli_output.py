@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import atexit
 import io
 import os
 import shutil
@@ -20,6 +21,7 @@ import sys
 
 import pytest
 
+from huggingface_hub.cli import _output as _output_module
 from huggingface_hub.cli._output import Output, OutputFormat, _ascii_safe, _to_header
 from huggingface_hub.errors import ConfirmationError
 
@@ -477,3 +479,67 @@ def test_result_uses_ascii_marker_on_legacy_windows_stdout(stdout_encoding):
 
     stream.flush()
     assert "[OK] Logged in" in stream.buffer.getvalue().decode("cp1252")
+
+
+@pytest.mark.parametrize("mode", [JSON, QUIET])
+def test_warn_text_skipped_for_text_only_output(capsys, monkeypatch, mode):
+    monkeypatch.setattr(_output_module, "_stdout_printed", False)
+    o = Output()
+    try:
+        o.set_mode(mode)
+        o.text("Hello")
+        o._warn_text_skipped()
+    finally:
+        atexit.unregister(o._warn_text_skipped)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"Warning: Text output is not printed with `--format {mode.value}`." in captured.err
+
+
+def test_warn_text_skipped_suppressed_after_empty_table_in_quiet_mode(capsys, monkeypatch):
+    monkeypatch.setattr(_output_module, "_stdout_printed", False)
+    o = Output()
+    try:
+        o.set_mode(QUIET)
+        o.table([])
+        o.text("Summary")
+        o._warn_text_skipped()
+    finally:
+        atexit.unregister(o._warn_text_skipped)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_warn_text_skipped_suppressed_after_empty_result_in_quiet_mode(capsys, monkeypatch):
+    monkeypatch.setattr(_output_module, "_stdout_printed", False)
+    o = Output()
+    try:
+        o.set_mode(QUIET)
+        o.result("Done")
+        o.text("Summary")
+        o._warn_text_skipped()
+    finally:
+        atexit.unregister(o._warn_text_skipped)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_warn_text_skipped_suppressed_when_stdout_printed(capsys, monkeypatch):
+    monkeypatch.setattr(_output_module, "_stdout_printed", False)
+    o = Output()
+    try:
+        o.set_mode(QUIET)
+        o.table([{"id": "repo1"}])
+        o.text("Found 1 repo")
+        o._warn_text_skipped()
+    finally:
+        atexit.unregister(o._warn_text_skipped)
+
+    captured = capsys.readouterr()
+    assert captured.out == "repo1\n"
+    assert captured.err == ""
