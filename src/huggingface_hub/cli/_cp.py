@@ -126,6 +126,9 @@ def _run_cp(src: str, dst: str | None, token: str | None) -> None:
 
     # --- At least one side must be a remote hf:// URI (rules out local->local, stdin->local, etc.) ---
     if not src_is_hf and not dst_is_hf:
+        for value in (src, dst):
+            if value is not None and value.startswith(("hf://", "https://", "http://")):
+                parse_hf_uri(value)  # raises HfUriError with the precise reason
         if dst is None:
             raise click.BadParameter("Missing destination. Provide a repo or bucket hf:// URI as DST.")
         raise click.BadParameter(

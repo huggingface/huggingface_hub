@@ -55,6 +55,13 @@ from ._validators import validate_repo_id
 # 'constants.HF_URI_TYPE_PREFIXES' and used to render URIs.
 _TYPE_TO_PREFIX: dict[str, str] = {v: k for k, v in constants.HF_URI_TYPE_PREFIXES.items()}
 
+# Hub routes that can't be repo owners: reject them instead of resolving to a missing model.
+_UNSUPPORTED_NAMESPACES: dict[str, str] = {
+    "papers": " Use 'hf papers read <ID>' to read a paper.",
+    "collections": " Use 'hf collections info <SLUG>' to get a collection.",
+    "docs": "",
+}
+
 # Special revisions that contain a '/'. They take precedence when splitting
 # the part after '@' into '<revision>/<path-in-repo>'. Matches 'refs/pr/N'
 # (Pull Request refs) and 'refs/convert/<name>' (e.g. parquet conversions).
@@ -313,6 +320,9 @@ def parse_hf_uri(uri: str, endpoint: str | None = None) -> HfUri:
         )
 
     type_, location = _split_type(body, raw=raw)
+    owner = location.split("/", 1)[0]
+    if (hint := _UNSUPPORTED_NAMESPACES.get(owner)) is not None:
+        raise HfUriError(uri=raw, msg=f"Unsupported namespace '{owner}/'.{hint}")
 
     if type_ == "bucket":
         return _parse_bucket_body(location, type_, raw=raw)
