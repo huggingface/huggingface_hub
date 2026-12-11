@@ -683,6 +683,7 @@ def build_orchestrator_job_spec(
     namespace: str,
     orchestrator_token: str,
     network_group: str | None = None,
+    main_network_aliases: list[str] | None = None,
     resource_group_id: str | None = None,
     poll_interval_secs: float = 3.0,
 ) -> tuple[str, dict[str, Any]]:
@@ -721,6 +722,8 @@ def build_orchestrator_job_spec(
     main_spec_clean["labels"] = main_labels
     main_network = dict(main_spec_clean.get("network") or {})
     main_network["group"] = net_group
+    if main_network_aliases:
+        main_network["aliases"] = list(main_network_aliases)
     main_spec_clean["network"] = main_network
     if resource_group_id:
         main_spec_clean["resourceGroupId"] = resource_group_id

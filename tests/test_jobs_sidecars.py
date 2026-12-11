@@ -807,6 +807,7 @@ def test_run_job_with_sidecars_submits_orchestrator() -> None:
         job = api.run_job(
             image="python:3.12",
             command=["python", "client.py"],
+            network_aliases=["master"],
             sidecars={
                 "srv": {
                     "image": "python:3.12",
@@ -821,6 +822,10 @@ def test_run_job_with_sidecars_submits_orchestrator() -> None:
     posted = mock_session.return_value.post.call_args.kwargs["json"]
     assert posted["dockerImage"] == "python:3.12-slim"
     assert posted["network"]["group"].startswith("sc-")
+    manifest = json.loads(
+        zlib.decompress(base64.b64decode(posted["environment"]["HF_ORCHESTRATOR_MANIFEST"])).decode("utf-8")
+    )
+    assert manifest["main"]["spec"]["network"] == {"group": posted["network"]["group"], "aliases": ["master"]}
     assert posted["secrets"]["HF_ORCHESTRATOR_TOKEN"] == "hf_test_token"
     assert "HF_ORCHESTRATOR_TOKEN" not in posted["environment"]
 
@@ -957,3 +962,44 @@ sidecars:
     assert result.exit_code == 1
     assert isinstance(result.exception, CLIError)
     assert "finished with stage 'ERROR'" in str(result.exception)
+
+
+def test_cli_run_sidecars_terminal_orchestrator_does_not_follow(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "hf-jobs.yaml"
+    cfg_path.write_text(
+        """
+sidecars:
+  srv:
+    image: python:3.12
+    command: ["python", "-m", "http.server", "8000"]
+""",
+        encoding="utf-8",
+    )
+    owner = JobOwner(id="u1", name="alice", type="user")
+    orch_job = Mock(
+        id="orch-1",
+        owner=owner,
+        url="https://huggingface.co/jobs/alice/orch-1",
+        labels={SIDECAR_GROUP_LABEL: "sc-123", SIDECAR_ROLE_LABEL: "orchestrator"},
+    )
+    orch_job.status.stage = JobStage.ERROR
+    orch_job.status.message = "scheduling timeout"
+
+    runner = CliRunner()
+    with (
+        patch("huggingface_hub.cli.jobs.get_hf_api") as api_cls,
+        patch("huggingface_hub.cli.jobs._get_extended_environ", return_value={}),
+    ):
+        api = api_cls.return_value
+        api.run_job.return_value = orch_job
+        api.fetch_job_logs.return_value = iter([])
+        result = runner.invoke(
+            app,
+            ["jobs", "run", "--sidecars", str(cfg_path), "python:3.12", "python", "client.py"],
+        )
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, CLIError)
+    assert "scheduling timeout" in str(result.exception)
+    api.fetch_job_logs.assert_called_once_with(job_id="orch-1", namespace="alice", follow=False)
+    api.wait_for_job.assert_not_called()

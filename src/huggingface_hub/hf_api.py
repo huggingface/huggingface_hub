@@ -12914,7 +12914,7 @@ class HfApi:
             expose_public=expose_public,
             ssh=ssh,
             network_group=network_group,
-            network_aliases=network_aliases,
+            network_aliases=None if (sidecars is not None and not network_group) else network_aliases,
             resource_group_id=resource_group_id,
         )
         if sidecars is not None:
@@ -12922,6 +12922,7 @@ class HfApi:
                 main_job_spec=job_spec,
                 sidecars=sidecars,
                 network_group=network_group,
+                main_network_aliases=network_aliases,
                 resource_group_id=resource_group_id,
                 namespace=namespace,
                 token=token,
@@ -12952,6 +12953,7 @@ class HfApi:
         main_job_spec: dict[str, Any],
         sidecars: SidecarsConfig | Path | str | Mapping[str, Any],
         network_group: str | None,
+        main_network_aliases: list[str] | None,
         resource_group_id: str | None,
         namespace: str,
         token: bool | str | None,
@@ -12966,6 +12968,7 @@ class HfApi:
             namespace=namespace,
             orchestrator_token=orchestrator_token,
             network_group=network_group,
+            main_network_aliases=main_network_aliases,
             resource_group_id=resource_group_id,
         )
         return orch_spec

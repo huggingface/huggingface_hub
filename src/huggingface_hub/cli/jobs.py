@@ -785,9 +785,12 @@ def _follow_sidecar_orchestrator(api: HfApi, orch_job: JobInfo, *, detach: bool)
         return
 
     main_job_id: str | None = None
+    orch_state = orch_job
+    follow = True
     try:
-        _wait_while_scheduling(api, orch_job)
-        for log in api.fetch_job_logs(job_id=orch_job.id, namespace=orch_job.owner.name, follow=True):
+        orch_state = _wait_while_scheduling(api, orch_job)
+        follow = orch_state.status.stage not in TERMINAL_JOB_STAGES
+        for log in api.fetch_job_logs(job_id=orch_job.id, namespace=orch_job.owner.name, follow=follow):
             out.text(log)
             marker = parse_main_job_marker(log)
             if marker is not None:
@@ -857,7 +860,7 @@ def _follow_sidecar_orchestrator(api: HfApi, orch_job: JobInfo, *, detach: bool)
             out.hint(f"Sidecars cleaned up for group '{group_id}'.")
         return
 
-    final = api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name)
+    final = api.wait_for_job(job_id=orch_job.id, namespace=orch_job.owner.name) if follow else orch_state
     if final.status.stage != JobStage.COMPLETED:
         stage = final.status.stage.value if isinstance(final.status.stage, JobStage) else final.status.stage
         message = f": {final.status.message}" if final.status.message else ""
