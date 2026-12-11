@@ -1517,6 +1517,88 @@ class TestDownloadImpl:
         with pytest.raises(CLIError, match="Buckets are not supported"):
             download(repo_id="hf://buckets/author/bucket")
 
+    @pytest.mark.parametrize(
+        "url, repo_id, repo_type, revision, filename",
+        [
+            (
+                "https://huggingface.co/author/model/blob/main/config.json",
+                "author/model",
+                "model",
+                "main",
+                "config.json",
+            ),
+            (
+                "https://huggingface.co/datasets/author/dataset/resolve/refs%2Fpr%2F3/data/train.csv?download=true",
+                "author/dataset",
+                "dataset",
+                "refs/pr/3",
+                "data/train.csv",
+            ),
+            ("https://hf.co/spaces/author/space/raw/v1.0/app.py", "author/space", "space", "v1.0", "app.py"),
+        ],
+    )
+    @patch("huggingface_hub.cli.download.snapshot_download")
+    @patch("huggingface_hub.cli.download.hf_hub_download")
+    def test_download_url_single_file(
+        self,
+        mock_download: Mock,
+        mock_snapshot: Mock,
+        url: str,
+        repo_id: str,
+        repo_type: str,
+        revision: str,
+        filename: str,
+    ) -> None:
+        """A Hub file URL copied from the browser resolves to a single-file download."""
+        download(repo_id=url)
+        mock_snapshot.assert_not_called()
+        kwargs = mock_download.call_args.kwargs
+        assert (kwargs["repo_id"], kwargs["repo_type"], kwargs["revision"], kwargs["filename"]) == (
+            repo_id,
+            repo_type,
+            revision,
+            filename,
+        )
+
+    @pytest.mark.parametrize(
+        "url, revision, allow_patterns",
+        [
+            ("https://huggingface.co/datasets/author/dataset/tree/main/data", "main", ["data/**"]),
+            ("https://huggingface.co/datasets/author/dataset/tree/v1.0", "v1.0", None),
+            ("https://huggingface.co/datasets/author/dataset", None, None),
+        ],
+    )
+    @patch("huggingface_hub.cli.download.snapshot_download")
+    @patch("huggingface_hub.cli.download.hf_hub_download")
+    def test_download_url_folder_or_repo(
+        self,
+        mock_download: Mock,
+        mock_snapshot: Mock,
+        url: str,
+        revision: str | None,
+        allow_patterns: list[str] | None,
+    ) -> None:
+        """A '/tree/' folder URL or a repo page URL resolves to a snapshot download."""
+        download(repo_id=url)
+        mock_download.assert_not_called()
+        kwargs = mock_snapshot.call_args.kwargs
+        assert kwargs["repo_id"] == "author/dataset"
+        assert kwargs["repo_type"] == "dataset"
+        assert kwargs["revision"] == revision
+        assert kwargs["allow_patterns"] == allow_patterns
+
+    def test_download_url_with_revision_raises(self) -> None:
+        with pytest.raises(CLIError, match="'--revision' cannot be used with a URL"):
+            download(repo_id="https://huggingface.co/author/model/blob/main/config.json", revision="v1.0")
+
+    def test_download_url_unsupported_route_raises(self) -> None:
+        with pytest.raises(HfUriError, match="unsupported '/commits/' route"):
+            download(repo_id="https://huggingface.co/author/model/commits/main")
+
+    def test_download_url_rejects_buckets(self) -> None:
+        with pytest.raises(CLIError, match="Buckets are not supported"):
+            download(repo_id="https://huggingface.co/buckets/author/bucket/tree/data")
+
 
 class TestTagCommands:
     def test_tag_create_basic(self, runner: CliRunner) -> None:

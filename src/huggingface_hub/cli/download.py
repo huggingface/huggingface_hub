@@ -34,6 +34,7 @@ DOWNLOAD_EXAMPLES = [
     "hf download meta-llama/Llama-3.2-1B-Instruct --local-dir ./models/llama",
     "hf download HuggingFaceM4/FineVision art/ --repo-type dataset",
     "hf download hf://datasets/HuggingFaceH4/ultrachat_200k",
+    "hf download https://huggingface.co/openai-community/gpt2/blob/main/config.json",
 ]
 
 
@@ -99,31 +100,35 @@ def download(
             "or `--local-dir` for a one-off download to a specific directory."
         )
 
-    # `repo_id` may be a plain repo id or an `hf://` URI (e.g. `hf://datasets/my-org/my-dataset@v1.0/data/`).
-    # When a URI is provided, it is authoritative for the repo type, revision and (optionally) file path,
+    # `repo_id` may be a plain repo id, an `hf://` URI (e.g. `hf://datasets/my-org/my-dataset@v1.0/data/`) or a Hub
+    # web URL copied from the browser (e.g. `https://huggingface.co/my-org/my-model/blob/main/config.json`). URLs are
+    # parsed by `parse_hf_uri` too, which normalizes them to the same `HfUri`.
+    # When a URI/URL is provided, it is authoritative for the repo type, revision and (optionally) file path,
     # so explicit `--repo-type` / `--revision` options are forbidden alongside it.
-    # We branch on the `hf://` prefix (the user's *intent*) rather than on whether the string parses as a
+    # We branch on the prefix (the user's *intent*) rather than on whether the string parses as a
     # valid URI: a malformed URI then surfaces a precise `HfUriError` (formatted globally in `cli/_errors.py`)
     # instead of silently falling through to the plain-repo-id path and failing later with an opaque error.
-    if repo_id.startswith(constants.HF_PROTOCOL):
+    is_url = repo_id.startswith(("http://", "https://"))
+    if is_url or repo_id.startswith(constants.HF_PROTOCOL):
+        kind = "a URL" if is_url else "an 'hf://' URI"
         if repo_type is not None:
-            raise CLIError(f"'--repo-type' cannot be used with an 'hf://' URI ('{repo_id}').")
+            raise CLIError(f"'--repo-type' cannot be used with {kind} ('{repo_id}').")
         if revision is not None:
-            raise CLIError(f"'--revision' cannot be used with an 'hf://' URI ('{repo_id}').")
-        uri = parse_hf_uri(repo_id)
+            raise CLIError(f"'--revision' cannot be used with {kind} ('{repo_id}').")
+        uri = parse_hf_uri(repo_id, endpoint=constants.ENDPOINT)
         if uri.is_bucket:
             raise CLIError("Buckets are not supported by `hf download`. Use `hf sync` instead.")
         # The URI parser strips trailing slashes, but `hf download` uses a trailing '/' to denote a subfolder
-        # download (e.g. `data/` -> `data/**`). Re-append it when the URI explicitly ended with '/' so a folder
-        # URI keeps routing through the subfolder code path below.
+        # download (e.g. `data/` -> `data/**`). Re-append it when the URI explicitly ended with '/', or when the
+        # URL is a folder viewer link ('/tree/<revision>/<path>'), so it routes through the subfolder code path below.
         path_in_repo = uri.path_in_repo
-        if path_in_repo and repo_id.endswith("/"):
+        if path_in_repo and (repo_id.endswith("/") or (is_url and f"/{uri.id}/tree/" in repo_id)):
             path_in_repo += "/"
         repo_id, repo_type_str, revision = uri.id, uri.type, uri.revision
         if path_in_repo:
             if filenames:
                 raise CLIError(
-                    f"Cannot combine a file path in the hf:// URI ('{path_in_repo}') with positional filenames {filenames}."
+                    f"Cannot combine a file path in {kind} ('{path_in_repo}') with positional filenames {filenames}."
                 )
             filenames = [path_in_repo]
     else:

@@ -169,6 +169,13 @@ You can also point at the repo (and optionally a revision and file) using a sing
 >>> hf download hf://datasets/google/fleurs
 ```
 
+A Hub URL copied from your browser works too (file links with `/blob/`, `/resolve/` or `/raw/`, folder links with `/tree/`, or a repo page):
+
+```bash
+>>> hf download https://huggingface.co/openai-community/gpt2/blob/main/config.json
+>>> hf download https://huggingface.co/datasets/google/fleurs/tree/main/data
+```
+
 For more details about the CLI download command, please refer to the [CLI guide](./cli#hf-download).
 
 ## Dry-run mode

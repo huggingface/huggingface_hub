@@ -372,6 +372,13 @@ Instead of passing the repo type, revision and file path as separate arguments a
 
 When a URI is given, `--repo-type` and `--revision` cannot be set as well since they are already part of the URI (an error is raised otherwise), and a file path embedded in the URI cannot be combined with positional filenames. A trailing `/` on the path denotes a subfolder (as with the positional argument). Branch names that contain a `/` must be URL-encoded as `%2F` (e.g. `hf://my-org/my-model@feature%2Ffoo`).
 
+You can also paste a Hub URL copied from your browser. File links (`/blob/`, `/resolve/`, `/raw/`) download a single file, folder links (`/tree/<revision>/<folder>`) download that subfolder and repo pages download the whole repo. The same rules as for `hf://` URIs apply:
+
+```bash
+>>> hf download https://huggingface.co/openai-community/gpt2/blob/main/config.json
+>>> hf download https://huggingface.co/datasets/HuggingFaceM4/FineVision/tree/main/art
+```
+
 ### Download to a local folder
 
 The recommended (and default) way to download files from the Hub is to use the cache-system. However, in some cases you want to download files and move them to a specific folder. This is useful to get a workflow closer to what git commands offer. You can do that using the `--local-dir` option.
