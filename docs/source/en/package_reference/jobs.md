@@ -22,6 +22,10 @@ Check the [`HfApi`] documentation page for the reference of methods to manage yo
 
 [[autodoc]] JobInfo
 
+### JobHardware
+
+[[autodoc]] JobHardware
+
 ### JobOwner
 
 [[autodoc]] JobOwner

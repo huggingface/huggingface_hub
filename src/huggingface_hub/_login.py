@@ -26,6 +26,7 @@ from . import constants
 from .errors import DeviceCodeError
 from .utils import (
     ANSI,
+    build_hf_headers,
     get_token,
     is_google_colab,
     is_notebook,
@@ -48,7 +49,11 @@ from .utils._auth import (
     _write_secret,
     get_stored_tokens,
 )
+from .utils._http import get_session, hf_raise_for_status
 from .utils._oauth_device import OAuthTokenResponse, poll_device_token, request_device_code
+
+
+_REVOKE_TOKENS_BATCH_SIZE = 1000
 
 
 logger = logging.get_logger(__name__)
@@ -86,7 +91,8 @@ def login(
             is provided; ignored by the browser-based flow.
         skip_if_logged_in (`bool`, defaults to `True`):
             If `True`, do not prompt for token if user is already logged in.
-            Set to `False` to force re-login. In CLI, use `--force` instead.
+            Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
+            the active one. `hf auth login` always logs in again.
     Raises:
         [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError)
             If an organization token is passed. Only personal account tokens are valid
@@ -157,6 +163,40 @@ def logout(token_name: str | None = None) -> None:
             "Token has been deleted from your machine but you are still logged in.\n"
             "To log out, you must clear out both `HF_TOKEN` and `HUGGING_FACE_HUB_TOKEN` environment variables."
         )
+
+
+def revoke_tokens(tokens: list[str]) -> None:
+    """Revoke Hugging Face access tokens, typically leaked ones.
+
+    Anyone holding the raw value of a token can revoke it: no authentication is needed and the owner of each token is
+    notified by email. The Hub doesn't tell whether a token existed, so this function returns nothing once the
+    revocation request is accepted.
+
+    The request is sent without any `Authorization` header, so your own token is never used (or revoked) by mistake.
+    Tokens are sent in batches of 1000.
+
+    Args:
+        tokens (`list[str]`):
+            The tokens to revoke (e.g. `["hf_xxx"]`).
+
+    Example:
+    ```py
+    >>> from huggingface_hub import revoke_tokens
+    >>> revoke_tokens(["hf_xxx"])
+    ```
+    """
+    if isinstance(tokens, str):
+        raise ValueError("`tokens` must be a list of tokens, not a single string.")
+    if not tokens:
+        raise ValueError("No token to revoke.")
+    headers = build_hf_headers(token=False)
+    for i in range(0, len(tokens), _REVOKE_TOKENS_BATCH_SIZE):
+        response = get_session().post(
+            f"{constants.ENDPOINT}/api/credentials/revoke",
+            headers=headers,
+            json={"credentials": tokens[i : i + _REVOKE_TOKENS_BATCH_SIZE]},
+        )
+        hf_raise_for_status(response)
 
 
 def auth_switch(token_name: str, add_to_git_credential: bool = False) -> None:
@@ -294,19 +334,33 @@ def interpreter_login(*, skip_if_logged_in: bool = True) -> None:
     Args:
         skip_if_logged_in (`bool`, defaults to `True`):
             If `True`, do not prompt for token if user is already logged in.
-            Set to `False` to force re-login. In CLI, use `--force` instead.
+            Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
+            the active one. `hf auth login` always logs in again.
     """
     if skip_if_logged_in and get_token() is not None:
-        logger.info("User is already logged in. Use `hf auth login --force` to force re-login.")
+        logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
-    if get_token() is not None:
-        logger.info("Note: a token is already saved on this machine. Logging in again will replace the active token.")
+    if message := _already_logged_in_message():
+        logger.info(message)
 
     if _prompt_login_method() == "token":
         _paste_token_login()
     else:
         _device_code_login()
+
+
+def _already_logged_in_message() -> str | None:
+    """Message to show before logging in again, if the active token is a saved one (it stays saved)."""
+    active_token = _get_token_from_file()
+    for token_name, token in get_stored_tokens().items():
+        if token == active_token:
+            return (
+                f"You are already logged in with token `{token_name}`. Logging in again saves one more token and "
+                "makes it the active one, without deleting the previous one. Use `hf auth switch` to switch between "
+                f"saved tokens, or `hf auth logout --token-name {token_name}` to delete it from this machine."
+            )
+    return None
 
 
 def _prompt_login_method() -> str:
@@ -345,10 +399,11 @@ def notebook_login(*, skip_if_logged_in: bool = True) -> None:
     Args:
         skip_if_logged_in (`bool`, defaults to `True`):
             If `True`, do not prompt for token if user is already logged in.
-            Set to `False` to force re-login. In CLI, use `--force` instead.
+            Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
+            the active one. `hf auth login` always logs in again.
     """
     if skip_if_logged_in and get_token() is not None:
-        logger.info("User is already logged in. Use `hf auth login --force` to force re-login.")
+        logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
     try:

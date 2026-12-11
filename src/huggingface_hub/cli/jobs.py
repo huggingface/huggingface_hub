@@ -28,6 +28,7 @@ from queue import Empty, Queue
 from typing import Annotated, Any, TypeVar
 from urllib.parse import urlsplit
 
+import click
 import httpx2
 
 from huggingface_hub import HfApi, JobHardware, JobInfo, JobNetwork, JobStage, Volume, constants
@@ -458,7 +459,7 @@ ImageOpt = Annotated[
 FlavorOpt = Annotated[
     str | None,
     Option(
-        help="Flavor for the hardware. Run 'hf jobs hardware' to list available flavors. Defaults to `cpu-basic`.",
+        help="Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.",
         click_type=SoftChoice(JobHardware),
     ),
 ]
@@ -484,6 +485,14 @@ TimeoutOpt = Annotated[
     str | None,
     Option(
         help="Max duration: int with s (seconds, default), m (minutes), h (hours) or d (days).",
+    ),
+]
+
+SchedulingTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--scheduling-timeout",
+        help="Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.",
     ),
 ]
 
@@ -561,7 +570,7 @@ NetworkAliasOpt = Annotated[
     list[str] | None,
     Option(
         "--network-alias",
-        help="Claim an alias in the network group. Members reach the jobs claiming it at `${HF_NETWORK_GROUP_PREFIX}<alias>`. Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 34 characters max, unique within the job. Requires `--network-group`.",
+        help="Claim an alias in the network group. Members reach the jobs claiming it at the bare alias as hostname (e.g. `master`). Repeat the flag for several aliases. Lowercase alphanumerics and dashes, 40 characters max, at most 10 per job, unique within the job. Requires `--network-group`.",
     ),
 ]
 
@@ -664,8 +673,11 @@ JobVolumesOpt = Annotated[
 jobs_cli = typer_factory(help="Run and manage Jobs on the Hub.")
 
 
-def _wait_while_scheduling(api: HfApi, job: JobInfo) -> None:
-    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long."""
+def _wait_while_scheduling(api: HfApi, job: JobInfo) -> JobInfo:
+    """Wait while the Job is scheduling, showing why (e.g. waiting for hardware) and for how long.
+
+    Returns the last known state of the Job.
+    """
     status = out.status()
     start = time.monotonic()
     try:
@@ -680,16 +692,21 @@ def _wait_while_scheduling(api: HfApi, job: JobInfo) -> None:
         pass  # best effort: if a poll fails, start streaming the logs right away
     finally:
         status.update("")
+    return job
 
 
 def _stream_logs_and_check_status(api: HfApi, job: JobInfo) -> None:
     """Stream Job logs until the Job ends, then fail the command if the Job did not complete successfully."""
     try:
-        _wait_while_scheduling(api, job)
-        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=True):
+        final = _wait_while_scheduling(api, job)
+        # A Job may already be over (it ran between two polls, or hit its scheduling timeout): only replay its
+        # logs then, as following the logs of a Job that never started would not end.
+        follow = final.status.stage not in TERMINAL_JOB_STAGES
+        for log in api.fetch_job_logs(job_id=job.id, namespace=job.owner.name, follow=follow):
             out.text(log)
-        # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
-        final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
+        if follow:
+            # The stream can still end before the Job does (e.g. on a malformed response): settle the final state.
+            final = api.wait_for_job(job_id=job.id, namespace=job.owner.name)
     except KeyboardInterrupt:
         job_ref = f"{job.owner.name}/{job.id}"
         out.hint(
@@ -713,10 +730,11 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
         out.hint(f"Use `hf jobs ssh {job_ref}` to open an SSH session into the job.")
     if isinstance(job.network, JobNetwork):
         group = job.network.group
+        aliases = ", ".join(f"`{alias}`" for alias in job.network.aliases)
         out.hint(
             f"Joined network group '{group}'. Jobs of this namespace and resource group started with "
             f"`--network-group {group}` reach each other at `$HF_NETWORK_GROUP_HOSTNAME` (every member) "
-            "or `${HF_NETWORK_GROUP_PREFIX}<alias>` (members claiming an alias)."
+            + (f"and this job at {aliases}." if aliases else "or at the aliases they claim.")
         )
     if detach:
         out.hint(f"Use `hf jobs logs -f {job_ref}` to stream logs, or `hf jobs inspect {job_ref}` to check status.")
@@ -727,13 +745,15 @@ def _hint_or_follow_started_job(api: HfApi, job: JobInfo, *, detach: bool) -> No
 
 @jobs_cli.command(
     "run",
-    context_settings={"ignore_unknown_options": True},
+    # Like `docker run`: everything after IMAGE belongs to the container command, even `--format` or `-q`.
+    context_settings={"allow_interspersed_args": False},
     examples=[
         "hf jobs run --name hello-world python:3.12 python -c 'print(\"Hello!\")'",
         "hf jobs run --detach python:3.12 python script.py",
         "hf jobs run -e FOO=foo python:3.12 python script.py",
         "hf jobs run --secrets HF_TOKEN python:3.12 python script.py",
         "hf jobs run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt python:3.12 python script.py",
+        "hf jobs run -v ./inputs:/inputs python:3.12 python script.py",
     ],
 )
 def jobs_run(
@@ -748,6 +768,7 @@ def jobs_run(
     secrets_file: SecretsFileOpt = None,
     flavor: FlavorOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     detach: DetachOpt = False,
     dry_run: DryRunOpt = False,
@@ -763,8 +784,19 @@ def jobs_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a Job."""
+    """Run a Job and stream logs until completion (pass `--detach` to return immediately).
+
+    Options go before IMAGE: everything after it is passed to the container command as is.
+    """
+    if command in (["--help"], ["-h"]):  # `hf jobs run IMAGE --help` shows help instead of running `--help`
+        ctx = click.get_current_context()
+        click.echo(ctx.get_help(), color=ctx.color)
+        ctx.exit()
     set_output_format(format, json_output, quiet)
+    if command and command[0] == "--":  # keep `hf jobs run IMAGE -- CMD` working
+        command = command[1:]
+        if not command:
+            raise CLIError("Missing argument 'COMMAND...'.")
     env_map = parse_env_map(env, env_file)
     secrets_map = _parse_secrets_map(secrets, secrets_file, dry_run=dry_run)
     labels_map = _parse_labels_map(label, name=name) or {}
@@ -795,6 +827,7 @@ def jobs_run(
             "command": shlex.join(command),
             "flavor": flavor or JobHardware.CPU_BASIC.value,
             "timeout": timeout,
+            "scheduling_timeout": scheduling_timeout,
             "attempts": attempts,
             "env": env_map,
             "secrets": secrets_map,
@@ -821,6 +854,7 @@ def jobs_run(
         volumes=volumes,
         flavor=flavor,
         timeout=timeout,
+        scheduling_timeout=scheduling_timeout,
         attempts=attempts,
         expose=expose,
         expose_public=expose_public,
@@ -970,14 +1004,8 @@ def jobs_stats(
             parsed_ids.append(job_id)
         job_ids = parsed_ids
     api = get_hf_api(token=token)
-    if namespace is None:
-        namespace = api.whoami()["name"]
     if job_ids is None:
-        job_ids = [
-            job.id
-            for job in api.list_jobs(namespace=namespace)
-            if (job.status.stage if job.status else "UNKNOWN") in ("RUNNING", "UPDATING")
-        ]
+        job_ids = [job.id for job in api.list_jobs(namespace=namespace, status=JobStage.RUNNING)]
     if len(job_ids) == 0:
         out.table([])
         out.hint("No running jobs. Use `hf jobs ps -a` to list finished (and failed) jobs.")
@@ -1009,7 +1037,7 @@ def jobs_stats(
         if out.mode == OutputFormat.human and items:
             rows = [row for item in items for row in _format_job_stats_rows(item["job_id"], item, table_headers)]
             out.text(_tabulate(rows, headers=table_headers))
-            job_refs = " ".join(f"{namespace}/{item['job_id']}" for item in items)
+            job_refs = " ".join(f"{namespace}/{item['job_id']}" if namespace else item["job_id"] for item in items)
             out.hint(f"Use `hf jobs stats -f {job_refs}` to follow live stats.")
         else:
             out.table(items, id_key="job_id")
@@ -1045,7 +1073,7 @@ def jobs_stats(
                 total_rows = [row for job_id in rows_per_job_id for row in rows_per_job_id[job_id]]
                 print(_tabulate(total_rows, headers=table_headers))
                 last_update_time = now
-    job_refs = " ".join(f"{namespace}/{job_id}" for job_id in job_ids)
+    job_refs = " ".join(f"{namespace}/{job_id}" if namespace else job_id for job_id in job_ids)
     out.hint(f"Stream ended. Run `hf jobs inspect {job_refs}` to check the final status (e.g. COMPLETED or ERROR).")
 
 
@@ -1179,13 +1207,18 @@ def jobs_ps(
                 [*(f"status={s}" for s in raw_statuses), *(f"label={k}={v}" for k, v in labels.items())]
             )
             out.text(f"No jobs matched filters: {filters_msg}")
+            if not all and not raw_statuses:
+                out.hint(
+                    "Only running and scheduling jobs are shown by default. "
+                    "Use `-a`/`--all` to include finished (and failed) jobs."
+                )
         elif not all:
             out.hint("No running jobs. Use `-a`/`--all` to include finished (and failed) jobs.")
 
 
 @jobs_cli.command("hardware", examples=["hf jobs hardware"])
 def jobs_hardware() -> None:
-    """List available hardware options for Jobs"""
+    """List hardware flavors for Jobs with specs, pricing, and live availability."""
     api = get_hf_api()
     hardware_list = api.list_jobs_hardware()
     items = []
@@ -1205,9 +1238,10 @@ def jobs_hardware() -> None:
                 "accelerator": accelerator_info,
                 "cost/min": cost_min,
                 "cost/hour": cost_hour,
+                "availability": hw.availability,
             }
         )
-    out.table(items)
+    out.table(items, keep_id=True)
     out.hint("Use `hf jobs run --flavor <name> ...` to request a specific hardware flavor.")
 
 
@@ -1240,7 +1274,7 @@ def jobs_rerun(
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Run a new Job with an existing Job's spec."""
+    """Run a new Job with an existing Job's spec (streams logs unless `--detach`)."""
     job_id, namespace = _parse_namespace_from_job_id(job_id, namespace)
     api = get_hf_api(token=token)
     job = api.rerun_job(job_id=job_id, namespace=namespace)
@@ -1457,7 +1491,8 @@ jobs_cli.add_group(uv_app, name="uv")
         "hf jobs uv run --detach my_script.py",
         "hf jobs uv run --flavor a10g-small ml_training.py",
         "hf jobs uv run --with transformers train.py",
-        "hf jobs uv run -v hf://org/my-model:/data -v hf://buckets/org/b:/mnt script.py",
+        "hf jobs uv run -v hf://org/my-model:/model -v hf://buckets/org/b:/mnt script.py",
+        "hf jobs uv run -v ./inputs:/inputs script.py",
         "hf jobs uv run --dry-run script.py",
     ],
 )
@@ -1474,6 +1509,7 @@ def jobs_uv_run(
     env_file: EnvFileOpt = None,
     secrets_file: SecretsFileOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     detach: DetachOpt = False,
     dry_run: DryRunOpt = False,
@@ -1491,7 +1527,7 @@ def jobs_uv_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a UV script (local file or URL) on HF infrastructure"""
+    """Run a UV script (local file or URL); reads `[tool.hf-jobs]` defaults (streams logs unless `--detach`)."""
     set_output_format(format, json_output, quiet)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
@@ -1525,6 +1561,7 @@ def jobs_uv_run(
                 "flavor": config.flavor or JobHardware.CPU_BASIC.value,
                 "python": config.python,
                 "timeout": config.timeout,
+                "scheduling_timeout": scheduling_timeout,
                 "attempts": attempts,
                 "env": config.env,
                 "secrets": config.secrets,
@@ -1555,6 +1592,7 @@ def jobs_uv_run(
             volumes=config.volumes,
             flavor=config.flavor,
             timeout=config.timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             expose=expose,
             expose_public=expose_public,
@@ -1608,6 +1646,7 @@ def scheduled_run(
     secrets_file: SecretsFileOpt = None,
     flavor: FlavorOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     dry_run: DryRunOpt = False,
     expose: ExposeOpt = None,
@@ -1652,6 +1691,7 @@ def scheduled_run(
             "command": shlex.join(command),
             "flavor": flavor or JobHardware.CPU_BASIC.value,
             "timeout": timeout,
+            "scheduling_timeout": scheduling_timeout,
             "attempts": attempts,
             "env": env_map,
             "secrets": secrets_map,
@@ -1678,6 +1718,7 @@ def scheduled_run(
         volumes=volumes,
         flavor=flavor,
         timeout=timeout,
+        scheduling_timeout=scheduling_timeout,
         attempts=attempts,
         expose=expose,
         expose_public=expose_public,
@@ -1828,6 +1869,10 @@ def scheduled_ps(
                 [*(f"status={s}" for s in raw_statuses), *(f"label={k}={v}" for k, v in labels.items())]
             )
             out.text(f"No scheduled jobs matched filters: {filters_msg}")
+            if not all and not raw_statuses:
+                out.hint(
+                    "Only active scheduled jobs are shown by default. Use `-a`/`--all` to include suspended ones."
+                )
         elif not all:
             out.hint("No active scheduled jobs. Use `-a`/`--all` to include suspended ones.")
     if items:
@@ -1999,6 +2044,7 @@ def scheduled_uv_run(
     env_file: EnvFileOpt = None,
     secrets_file: SecretsFileOpt = None,
     timeout: TimeoutOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     attempts: AttemptsOpt = None,
     dry_run: DryRunOpt = False,
     expose: ExposeOpt = None,
@@ -2012,7 +2058,7 @@ def scheduled_uv_run(
     json_output: JsonOpt = False,
     quiet: QuietOpt = False,
 ) -> None:
-    """Run a UV script (local file or URL) on HF infrastructure"""
+    """Schedule a UV script (local file or URL); reads `[tool.hf-jobs]` defaults."""
     set_output_format(format, json_output, quiet)
     api = get_hf_api(token=token)
     with _resolve_uv_job_config(
@@ -2055,6 +2101,7 @@ def scheduled_uv_run(
                 "flavor": config.flavor or JobHardware.CPU_BASIC.value,
                 "python": config.python,
                 "timeout": config.timeout,
+                "scheduling_timeout": scheduling_timeout,
                 "attempts": attempts,
                 "env": config.env,
                 "secrets": config.secrets,
@@ -2085,6 +2132,7 @@ def scheduled_uv_run(
             volumes=config.volumes,
             flavor=config.flavor,
             timeout=config.timeout,
+            scheduling_timeout=scheduling_timeout,
             attempts=attempts,
             expose=expose,
             expose_public=expose_public,

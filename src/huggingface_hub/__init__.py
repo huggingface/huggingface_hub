@@ -46,7 +46,7 @@ import sys
 from typing import TYPE_CHECKING
 
 
-__version__ = "2.5.0.dev0"
+__version__ = "2.8.0.dev0"
 
 # Alphabetical order of definitions is ensured in tests
 # WARNING: any comment added in this dictionary definition will be lost when
@@ -104,6 +104,7 @@ _SUBMOD_ATTRS = {
         "login",
         "logout",
         "notebook_login",
+        "revoke_tokens",
     ],
     "_oauth": [
         "OAuthInfo",
@@ -197,6 +198,9 @@ _SUBMOD_ATTRS = {
         "Collection",
         "CollectionItem",
         "CommitInfo",
+        "CreditBalance",
+        "CreditsInfo",
+        "CreditsPurchaseLink",
         "DatasetInfo",
         "DatasetLeaderboardEntry",
         "DuplicatedRepoUrl",
@@ -211,6 +215,7 @@ _SUBMOD_ATTRS = {
         "RepoFolder",
         "RepoStorageInfo",
         "RepoUrl",
+        "ResourceGroup",
         "SpaceInfo",
         "SpaceSearchResult",
         "SpaceTemplate",
@@ -222,6 +227,7 @@ _SUBMOD_ATTRS = {
         "add_collection_item",
         "add_space_secret",
         "add_space_variable",
+        "assign_resource_group_item",
         "auth_check",
         "batch_bucket_files",
         "bucket_info",
@@ -234,11 +240,13 @@ _SUBMOD_ATTRS = {
         "create_bucket",
         "create_collection",
         "create_commit",
+        "create_credits_purchase_link",
         "create_discussion",
         "create_inference_endpoint",
         "create_inference_endpoint_from_catalog",
         "create_pull_request",
         "create_repo",
+        "create_resource_group",
         "create_scheduled_job",
         "create_scheduled_uv_job",
         "create_tag",
@@ -252,6 +260,7 @@ _SUBMOD_ATTRS = {
         "delete_folder",
         "delete_inference_endpoint",
         "delete_repo",
+        "delete_resource_group",
         "delete_scheduled_job",
         "delete_space_secret",
         "delete_space_variable",
@@ -272,6 +281,7 @@ _SUBMOD_ATTRS = {
         "get_bucket_file_metadata",
         "get_bucket_paths_info",
         "get_collection",
+        "get_credits",
         "get_dataset_leaderboard",
         "get_dataset_tags",
         "get_discussion_details",
@@ -282,6 +292,7 @@ _SUBMOD_ATTRS = {
         "get_organization_overview",
         "get_paths_info",
         "get_repo_discussions",
+        "get_resource_group",
         "get_safetensors_metadata",
         "get_sharded_safetensors_metadata",
         "get_space_runtime",
@@ -319,6 +330,7 @@ _SUBMOD_ATTRS = {
         "list_repo_likers",
         "list_repo_refs",
         "list_repo_tree",
+        "list_resource_groups",
         "list_scheduled_jobs",
         "list_space_templates",
         "list_spaces",
@@ -363,6 +375,7 @@ _SUBMOD_ATTRS = {
         "sync_bucket",
         "sync_job_volume",
         "trigger_scheduled_job",
+        "unassign_resource_group_item",
         "unlike",
         "update_bucket_settings",
         "update_collection_item",
@@ -372,6 +385,7 @@ _SUBMOD_ATTRS = {
         "update_job_expose",
         "update_job_labels",
         "update_repo_settings",
+        "update_resource_group",
         "update_scheduled_job_labels",
         "update_scheduled_job_schedule",
         "update_webhook",
@@ -723,6 +737,9 @@ __all__ = [
     "CommitOperationDelete",
     "CommitScheduler",
     "CorruptedCacheException",
+    "CreditBalance",
+    "CreditsInfo",
+    "CreditsPurchaseLink",
     "DDUFEntry",
     "DatasetCard",
     "DatasetCardData",
@@ -845,6 +862,7 @@ __all__ = [
     "RepoStorageInfo",
     "RepoUrl",
     "ResolvedRevision",
+    "ResourceGroup",
     "Sandbox",
     "SandboxCommandResult",
     "SandboxPool",
@@ -960,6 +978,7 @@ __all__ = [
     "add_collection_item",
     "add_space_secret",
     "add_space_variable",
+    "assign_resource_group_item",
     "attach_huggingface_oauth",
     "auth_check",
     "auth_list",
@@ -978,11 +997,13 @@ __all__ = [
     "create_bucket",
     "create_collection",
     "create_commit",
+    "create_credits_purchase_link",
     "create_discussion",
     "create_inference_endpoint",
     "create_inference_endpoint_from_catalog",
     "create_pull_request",
     "create_repo",
+    "create_resource_group",
     "create_scheduled_job",
     "create_scheduled_uv_job",
     "create_tag",
@@ -996,6 +1017,7 @@ __all__ = [
     "delete_folder",
     "delete_inference_endpoint",
     "delete_repo",
+    "delete_resource_group",
     "delete_scheduled_job",
     "delete_space_secret",
     "delete_space_variable",
@@ -1023,6 +1045,7 @@ __all__ = [
     "get_bucket_paths_info",
     "get_cached_repo_tree",
     "get_collection",
+    "get_credits",
     "get_dataset_leaderboard",
     "get_dataset_tags",
     "get_discussion_details",
@@ -1034,6 +1057,7 @@ __all__ = [
     "get_organization_overview",
     "get_paths_info",
     "get_repo_discussions",
+    "get_resource_group",
     "get_safetensors_metadata",
     "get_session",
     "get_sharded_safetensors_metadata",
@@ -1081,6 +1105,7 @@ __all__ = [
     "list_repo_likers",
     "list_repo_refs",
     "list_repo_tree",
+    "list_resource_groups",
     "list_scheduled_jobs",
     "list_space_templates",
     "list_spaces",
@@ -1127,6 +1152,7 @@ __all__ = [
     "resume_inference_endpoint",
     "resume_scheduled_job",
     "revision_exists",
+    "revoke_tokens",
     "run_as_future",
     "run_job",
     "run_uv_job",
@@ -1150,6 +1176,7 @@ __all__ = [
     "trigger_scheduled_job",
     "try_to_load_from_cache",
     "typer_factory",
+    "unassign_resource_group_item",
     "unlike",
     "update_bucket_settings",
     "update_collection_item",
@@ -1159,6 +1186,7 @@ __all__ = [
     "update_job_expose",
     "update_job_labels",
     "update_repo_settings",
+    "update_resource_group",
     "update_scheduled_job_labels",
     "update_scheduled_job_schedule",
     "update_webhook",
@@ -1324,6 +1352,7 @@ if TYPE_CHECKING:  # pragma: no cover
         login,  # noqa: F401
         logout,  # noqa: F401
         notebook_login,  # noqa: F401
+        revoke_tokens,  # noqa: F401
     )
     from ._oauth import (
         OAuthInfo,  # noqa: F401
@@ -1413,6 +1442,9 @@ if TYPE_CHECKING:  # pragma: no cover
         Collection,  # noqa: F401
         CollectionItem,  # noqa: F401
         CommitInfo,  # noqa: F401
+        CreditBalance,  # noqa: F401
+        CreditsInfo,  # noqa: F401
+        CreditsPurchaseLink,  # noqa: F401
         DatasetInfo,  # noqa: F401
         DatasetLeaderboardEntry,  # noqa: F401
         DuplicatedRepoUrl,  # noqa: F401
@@ -1427,6 +1459,7 @@ if TYPE_CHECKING:  # pragma: no cover
         RepoFolder,  # noqa: F401
         RepoStorageInfo,  # noqa: F401
         RepoUrl,  # noqa: F401
+        ResourceGroup,  # noqa: F401
         SpaceInfo,  # noqa: F401
         SpaceSearchResult,  # noqa: F401
         SpaceTemplate,  # noqa: F401
@@ -1438,6 +1471,7 @@ if TYPE_CHECKING:  # pragma: no cover
         add_collection_item,  # noqa: F401
         add_space_secret,  # noqa: F401
         add_space_variable,  # noqa: F401
+        assign_resource_group_item,  # noqa: F401
         auth_check,  # noqa: F401
         batch_bucket_files,  # noqa: F401
         bucket_info,  # noqa: F401
@@ -1450,11 +1484,13 @@ if TYPE_CHECKING:  # pragma: no cover
         create_bucket,  # noqa: F401
         create_collection,  # noqa: F401
         create_commit,  # noqa: F401
+        create_credits_purchase_link,  # noqa: F401
         create_discussion,  # noqa: F401
         create_inference_endpoint,  # noqa: F401
         create_inference_endpoint_from_catalog,  # noqa: F401
         create_pull_request,  # noqa: F401
         create_repo,  # noqa: F401
+        create_resource_group,  # noqa: F401
         create_scheduled_job,  # noqa: F401
         create_scheduled_uv_job,  # noqa: F401
         create_tag,  # noqa: F401
@@ -1468,6 +1504,7 @@ if TYPE_CHECKING:  # pragma: no cover
         delete_folder,  # noqa: F401
         delete_inference_endpoint,  # noqa: F401
         delete_repo,  # noqa: F401
+        delete_resource_group,  # noqa: F401
         delete_scheduled_job,  # noqa: F401
         delete_space_secret,  # noqa: F401
         delete_space_variable,  # noqa: F401
@@ -1488,6 +1525,7 @@ if TYPE_CHECKING:  # pragma: no cover
         get_bucket_file_metadata,  # noqa: F401
         get_bucket_paths_info,  # noqa: F401
         get_collection,  # noqa: F401
+        get_credits,  # noqa: F401
         get_dataset_leaderboard,  # noqa: F401
         get_dataset_tags,  # noqa: F401
         get_discussion_details,  # noqa: F401
@@ -1498,6 +1536,7 @@ if TYPE_CHECKING:  # pragma: no cover
         get_organization_overview,  # noqa: F401
         get_paths_info,  # noqa: F401
         get_repo_discussions,  # noqa: F401
+        get_resource_group,  # noqa: F401
         get_safetensors_metadata,  # noqa: F401
         get_sharded_safetensors_metadata,  # noqa: F401
         get_space_runtime,  # noqa: F401
@@ -1535,6 +1574,7 @@ if TYPE_CHECKING:  # pragma: no cover
         list_repo_likers,  # noqa: F401
         list_repo_refs,  # noqa: F401
         list_repo_tree,  # noqa: F401
+        list_resource_groups,  # noqa: F401
         list_scheduled_jobs,  # noqa: F401
         list_space_templates,  # noqa: F401
         list_spaces,  # noqa: F401
@@ -1579,6 +1619,7 @@ if TYPE_CHECKING:  # pragma: no cover
         sync_bucket,  # noqa: F401
         sync_job_volume,  # noqa: F401
         trigger_scheduled_job,  # noqa: F401
+        unassign_resource_group_item,  # noqa: F401
         unlike,  # noqa: F401
         update_bucket_settings,  # noqa: F401
         update_collection_item,  # noqa: F401
@@ -1588,6 +1629,7 @@ if TYPE_CHECKING:  # pragma: no cover
         update_job_expose,  # noqa: F401
         update_job_labels,  # noqa: F401
         update_repo_settings,  # noqa: F401
+        update_resource_group,  # noqa: F401
         update_scheduled_job_labels,  # noqa: F401
         update_scheduled_job_schedule,  # noqa: F401
         update_webhook,  # noqa: F401

@@ -65,7 +65,7 @@ Create an empty repository with [`create_repo`] and give it a name with the `rep
 ```py
 >>> from huggingface_hub import create_repo
 >>> create_repo("lysandre/test-model")
-'https://huggingface.co/lysandre/test-model'
+RepoUrl('https://huggingface.co/lysandre/test-model', endpoint='https://huggingface.co', repo_type='model', repo_id='lysandre/test-model')
 ```
 
 Or via CLI:
@@ -81,7 +81,7 @@ By default, [`create_repo`] creates a model repository. But you can use the `rep
 ```py
 >>> from huggingface_hub import create_repo
 >>> create_repo("lysandre/test-dataset", repo_type="dataset")
-'https://huggingface.co/datasets/lysandre/test-dataset'
+RepoUrl('https://huggingface.co/datasets/lysandre/test-dataset', endpoint='https://huggingface.co', repo_type='dataset', repo_id='lysandre/test-dataset')
 ```
 
 Or via CLI:
@@ -106,7 +106,7 @@ Or via CLI:
 If you want to change the repository visibility at a later time, you can use the [`update_repo_settings`] function.
 
 > [!TIP]
-> If you are part of an organization with an Enterprise plan, you can create a repo in a specific resource group by passing `resource_group_id` as parameter to [`create_repo`]. Resource groups are a security feature to control which members from your org can access a given resource. You can get the resource group ID by copying it from your org settings page url on the Hub (e.g. `"https://huggingface.co/organizations/huggingface/settings/resource-groups/66670e5163145ca562cb1988"` => `"66670e5163145ca562cb1988"`). For more details about resource group, check out this [guide](https://huggingface.co/docs/hub/en/security-resource-groups).
+> If you are part of an organization with a Team or Enterprise plan, you can create a repo in a specific resource group by passing `resource_group_id` as parameter to [`create_repo`]. Resource groups are a security feature to control which members from your org can access a given resource. You can get the resource group ID by copying it from your org settings page url on the Hub (e.g. `"https://huggingface.co/organizations/huggingface/settings/resource-groups/66670e5163145ca562cb1988"` => `"66670e5163145ca562cb1988"`). For more details about resource group, check out this [guide](https://huggingface.co/docs/hub/en/security-resource-groups).
 
 You can also create a repo in a specific cloud region by passing `region` as parameter:
 
@@ -294,8 +294,30 @@ A repository can be public or private. A private repository is only visible to y
 Or via CLI:
 
 ```bash
->>> hf repos settings lysandre/test-private --private true
+>>> hf repos settings lysandre/test-private --private
 ```
+
+### Change a repository's resource group
+
+> [!WARNING]
+> Resource groups are a paid feature, available to organizations on the Team & Enterprise plans. For more details, check out the [Hub documentation](https://huggingface.co/docs/hub/en/security-resource-groups).
+
+Use [`assign_resource_group_item`] to assign an existing organization-owned repository to a resource group, or to move it to another one, and [`unassign_resource_group_item`] to remove it from its group. The same methods work for collections and blog posts (`item_type="collection"` or `item_type="blog"`).
+
+```py
+>>> from huggingface_hub import assign_resource_group_item, unassign_resource_group_item
+>>> assign_resource_group_item("66980ecfc1e12a49c8f0e42d", "my-org/my-data", item_type="dataset")
+>>> unassign_resource_group_item("my-org/my-data", item_type="dataset")
+```
+
+Or via CLI, one item at a time:
+
+```bash
+>>> hf resource-groups assign 66980ecfc1e12a49c8f0e42d my-org/my-data --type dataset
+>>> hf resource-groups unassign my-org/my-data --type dataset
+```
+
+To manage the groups themselves, use [`list_resource_groups`], [`get_resource_group`], [`create_resource_group`], [`update_resource_group`] and [`delete_resource_group`] (or `hf resource-groups ls|info|create|update|delete`).
 
 ### Setup gated access
 

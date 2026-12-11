@@ -4,7 +4,7 @@ import re
 import sys
 import warnings
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Generator, Optional
@@ -22,13 +22,14 @@ from huggingface_hub._space_api import Volume
 from huggingface_hub.cli import _skills, extensions, system
 from huggingface_hub.cli._cli_utils import RepoType, _get_huggingface_hub_update_command, parse_volumes
 from huggingface_hub.cli._output import OutputFormat, out
-from huggingface_hub.cli._uv_script_header import UvScriptHeader, parse_uv_script_header
+from huggingface_hub.cli._uv_script_header import UvScriptHeader, load_uv_script, parse_uv_script_header
 from huggingface_hub.cli.cache import CacheDeletionCounts
 from huggingface_hub.cli.download import download
 from huggingface_hub.cli.hf import app
 from huggingface_hub.cli.hf import main as hf_main
 from huggingface_hub.cli.inference_endpoints import _build_custom_image
 from huggingface_hub.cli.jobs import _get_jobs_stats_rows, _parse_and_sync_job_volumes, _parse_namespace_from_job_id
+from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_users
 from huggingface_hub.cli.skills import build_skill_md
 from huggingface_hub.cli.upload import _resolve_upload_paths, upload
 from huggingface_hub.errors import CLIError, DeviceCodeError, HfUriError, RevisionNotFoundError
@@ -43,7 +44,7 @@ from huggingface_hub.utils import (
 from huggingface_hub.utils._verification import FolderVerification
 
 from .conftest import RepoFactory
-from .testing_constants import DUMMY_MODEL_ID, TOKEN
+from .testing_constants import DUMMY_MODEL_ID, ENTERPRISE_ORG, ENTERPRISE_RESOURCE_GROUP_ID, ENTERPRISE_TOKEN, TOKEN
 from .testing_utils import repo_name
 
 
@@ -63,6 +64,12 @@ def _make_revision(
         refs=frozenset(refs or set()),
         last_modified=0.0,
     )
+
+
+def _mock_strategy() -> Mock:
+    """Mocked `DeleteCacheStrategy` with no target paths (nothing left to check after `execute()`)."""
+    empty = frozenset()
+    return Mock(files=empty, repos=empty, snapshots=empty, refs=empty, blobs=empty)
 
 
 def _make_repo(repo_id: str, *, revisions: list[CachedRevisionInfo]) -> CachedRepoInfo:
@@ -178,7 +185,7 @@ class TestCacheCommand:
         repo_lookup = {"model/user/model": repo}
         revision_lookup = {revision.commit_hash.lower(): (repo, revision)}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -209,7 +216,7 @@ class TestCacheCommand:
         repo_lookup = {"model/openai-community/gpt2": repo}
         revision_lookup = {}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -240,7 +247,7 @@ class TestCacheCommand:
         revision = _make_revision(commit_hash, files=frozenset({file}))
         repo = _make_repo("user/model", revisions=[revision])
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -293,7 +300,7 @@ class TestCacheCommand:
         repo_lookup = {"model/user/model": repo}
         revision_lookup = {revision.commit_hash.lower(): (repo, revision)}
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size_str = "0B"
 
         hf_cache_info = Mock()
@@ -316,6 +323,35 @@ class TestCacheCommand:
         hf_cache_info.delete_revisions.assert_called_once_with(revision.commit_hash)
         strategy.execute.assert_not_called()
 
+    @pytest.mark.skipif(os.name == "nt", reason="Permissions are handled differently on Windows.")
+    def test_rm_permission_error_fails_nonzero(self, runner: CliRunner, tmp_path: Path) -> None:
+        repo_dir = tmp_path / "models--user--readonly-model"
+        blobs_dir = repo_dir / "blobs"
+        refs_dir = repo_dir / "refs"
+        snapshot_dir = repo_dir / "snapshots" / ("a" * 40)
+        blobs_dir.mkdir(parents=True)
+        refs_dir.mkdir(parents=True)
+        snapshot_dir.mkdir(parents=True)
+        blob = blobs_dir / "deadbeef"
+        blob.write_bytes(b"hello")
+        (refs_dir / "main").write_text("a" * 40)
+        (snapshot_dir / "config.json").symlink_to(blob)
+
+        # Make repo_dir and blobs_dir read-only so deletion fails with PermissionError
+        blobs_dir.chmod(0o555)
+        repo_dir.chmod(0o555)
+        try:
+            result = runner.invoke(
+                app,
+                ["cache", "rm", "model/user/readonly-model", "--cache-dir", str(tmp_path), "--yes"],
+            )
+            assert result.exit_code != 0
+            assert "Deleted" not in result.output
+            assert repo_dir.exists()
+        finally:
+            repo_dir.chmod(0o755)
+            blobs_dir.chmod(0o755)
+
     def test_prune_dry_run(self, runner: CliRunner) -> None:
         referenced = _make_revision("e" * 40, refs={"main"})
         detached = _make_revision("f" * 40, refs=set())
@@ -324,7 +360,7 @@ class TestCacheCommand:
         hf_cache_info = Mock()
         hf_cache_info.repos = frozenset({repo})
 
-        strategy = Mock()
+        strategy = _mock_strategy()
         strategy.expected_freed_size = 0
         strategy.expected_freed_size_str = "0B"
         hf_cache_info.delete_revisions.return_value = strategy
@@ -799,6 +835,28 @@ class TestUploadCommand:
     def test_upload_hf_uri_conflicting_path_raises(self) -> None:
         with pytest.raises(CLIError, match="Cannot combine a path"):
             upload(repo_id="hf://datasets/foo/bar/data/train.csv", local_path="./train.csv", path_in_repo="other.csv")
+
+    def test_upload_single_file_to_folder_destinations(self) -> None:
+        """Trailing slash on hf:// URI or path_in_repo, or '.', places a single file inside that folder."""
+        with SoftTemporaryDirectory() as tmp_dir:
+            file = Path(tmp_dir) / "model.bin"
+            file.write_text("weights")
+            for args, expected in [
+                ({"repo_id": "hf://user/repo/weights/", "local_path": file.as_posix()}, "weights/model.bin"),
+                (
+                    {"repo_id": "user/repo", "local_path": file.as_posix(), "path_in_repo": "weights/"},
+                    "weights/model.bin",
+                ),
+                ({"repo_id": "user/repo", "local_path": file.as_posix(), "path_in_repo": "."}, "model.bin"),
+            ]:
+                with (
+                    patch("huggingface_hub.cli.upload.get_hf_api") as api_cls,
+                    patch("huggingface_hub.cli.upload.out"),
+                ):
+                    api = api_cls.return_value
+                    api.create_repo.return_value = Mock(repo_id="user/repo")
+                    upload(**args)
+                assert api.upload_file.call_args.kwargs["path_in_repo"] == expected
 
 
 class TestResolveUploadPaths:
@@ -1913,6 +1971,54 @@ class TestRepoSettingsCommand:
         assert kwargs["gated"] == "manual"
 
 
+class TestResourceGroupsCommand:
+    def test_assign_unassign(self, runner: CliRunner, repo_factory: RepoFactory) -> None:
+        api = HfApi(token=ENTERPRISE_TOKEN)
+        repo_id = repo_factory("dataset", repo_id=f"{ENTERPRISE_ORG}/{repo_name()}", token=ENTERPRISE_TOKEN).repo_id
+
+        def current_group() -> str | None:
+            info = api.dataset_info(repo_id, expand=["resourceGroup"])
+            return info.resource_group["id"] if info.resource_group else None
+
+        with patch("huggingface_hub.cli.resource_groups.get_hf_api", return_value=api):
+            result = runner.invoke(
+                app,
+                ["resource-groups", "assign", ENTERPRISE_RESOURCE_GROUP_ID, repo_id, "--type", "dataset", "--json"],
+            )
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == {
+                "item": repo_id,
+                "type": "dataset",
+                "resource_group_id": ENTERPRISE_RESOURCE_GROUP_ID,
+            }
+            assert current_group() == ENTERPRISE_RESOURCE_GROUP_ID
+
+            result = runner.invoke(app, ["resource-groups", "unassign", repo_id, "--type", "dataset", "--json"])
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == {"item": repo_id, "type": "dataset", "resource_group_id": None}
+            assert current_group() is None
+
+    def test_parse_users(self) -> None:
+        assert _parse_users(["alice:admin", "bob:write"]) == {"alice": "admin", "bob": "write"}
+        for value in ["alice", "alice:owner"]:
+            with pytest.raises(click.BadParameter, match="Expected `username:role`"):
+                _parse_users([value])
+
+    def test_parse_spend_limits(self) -> None:
+        assert _parse_spend_limits(["total=50000", "jobs=0"], ["endpoints"]) == {
+            "total": 50000,
+            "jobs": 0,
+            "endpoints": None,  # removed limits are sent as null
+        }
+        for values, removed, match in [
+            (["gpu=10"], None, "Expected `key=cents`"),
+            (["jobs=-1"], None, "Expected `key=cents`"),
+            (None, ["gpu"], "Invalid spend limit 'gpu'"),
+        ]:
+            with pytest.raises(click.BadParameter, match=match):
+                _parse_spend_limits(values, removed)
+
+
 class TestRepoListCommand:
     def test_repo_list(self, runner: CliRunner, repo_factory: RepoFactory) -> None:
         """Integration test: create repos, check `hf repos ls` with search + type filter."""
@@ -2003,11 +2109,23 @@ class TestAuthLoginCommand:
         assert "enter the code ABCD-EFGH" in result.stdout
         assert "Login successful: logged in as testuser" in result.stdout
 
-    def test_login_agent_already_logged_in(self, runner: CliRunner) -> None:
-        with patch("huggingface_hub.cli.auth.get_token", return_value="hf_existing"):
+    def test_login_agent_already_logged_in(self, runner: CliRunner, tmp_path: Path) -> None:
+        """Like `gh auth login`, logging in again starts a new login instead of returning early."""
+        (tmp_path / "token").write_text("hf_existing")
+        (tmp_path / "stored_tokens").write_text("[my-token]\nhf_token = hf_existing\n")
+        with (
+            self._patched_device_flow(),
+            patch.multiple(
+                constants,
+                HF_TOKEN_PATH=str(tmp_path / "token"),
+                HF_STORED_TOKENS_PATH=str(tmp_path / "stored_tokens"),
+            ),
+        ):
             result = runner.invoke(app, ["auth", "login", "--format", "agent"])
         assert result.exit_code == 0
-        assert "Already logged in" in result.stdout
+        assert "You are already logged in with token `my-token`" in result.stderr
+        assert "hf auth logout --token-name my-token" in result.stderr
+        assert "Login successful: logged in as testuser" in result.stdout
 
     @pytest.mark.parametrize("fmt", ["json", "quiet"])
     def test_login_rejects_non_interactive_formats(self, runner: CliRunner, fmt: str) -> None:
@@ -2331,6 +2449,32 @@ class TestPapersCommand:
             api = api_cls.return_value
             api.list_daily_papers.return_value = iter([])
             result = runner.invoke(app, ["papers", "ls", "--date", "2025-01-23"])
+
+        assert result.exit_code == 0, result.output
+        _, kwargs = api.list_daily_papers.call_args
+        assert kwargs["date"] == "2025-01-23"
+
+    @pytest.mark.parametrize(
+        "utc_now, local_tz",
+        [
+            # Tokyo, 07:30 on the 24th: still the 23rd in UTC, and the Hub rejects later dates
+            (datetime(2025, 1, 23, 22, 30, tzinfo=timezone.utc), timezone(timedelta(hours=9))),
+            # Los Angeles, 17:00 on the 23rd: already the 24th in UTC, the local date is kept
+            (datetime(2025, 1, 24, 1, 0, tzinfo=timezone.utc), timezone(timedelta(hours=-8))),
+        ],
+        ids=["ahead_of_utc", "behind_utc"],
+    )
+    def test_ls_with_date_today(self, runner: CliRunner, utc_now: datetime, local_tz: timezone) -> None:
+        with (
+            patch("huggingface_hub.cli.papers.get_hf_api") as api_cls,
+            patch("huggingface_hub.cli.papers.datetime") as mock_datetime,
+        ):
+            mock_datetime.timezone = timezone
+            mock_datetime.date.today.return_value = utc_now.astimezone(local_tz).date()
+            mock_datetime.datetime.now.side_effect = lambda tz=None: utc_now.astimezone(tz or local_tz)
+            api = api_cls.return_value
+            api.list_daily_papers.return_value = iter([])
+            result = runner.invoke(app, ["papers", "ls", "--date", "today"])
 
         assert result.exit_code == 0, result.output
         _, kwargs = api.list_daily_papers.call_args
@@ -2670,9 +2814,7 @@ class TestInferenceEndpointsCommands:
                     "--instance-type",
                     "standard",
                     "--region",
-                    "us-east-1",
-                    "--vendor",
-                    "aws",
+                    "eu",
                 ],
             )
         assert result.exit_code == 0
@@ -2684,8 +2826,8 @@ class TestInferenceEndpointsCommands:
             accelerator="cpu",
             instance_size="x4",
             instance_type="standard",
-            region="us-east-1",
-            vendor="aws",
+            region="eu",
+            vendor=None,
             namespace=None,
             token=None,
             task=None,
@@ -2911,6 +3053,7 @@ class TestInferenceEndpointsCommands:
             accelerator="gpu",
             instance_size="x4",
             instance_type=None,
+            region=None,
             min_replica=None,
             max_replica=None,
             scale_to_zero_timeout=None,
@@ -3064,6 +3207,8 @@ class TestInferenceEndpointsCommands:
                         "accelerator": "gpu",
                         "engineType": "llamacpp",
                         "ggufFile": "QwQ-32B-Preview-Q8_0.gguf",
+                        "customLabel": "Low latency",
+                        "defaultInstance": "nvidia-l4-x1",
                     }
                 ],
             }
@@ -3081,6 +3226,9 @@ class TestInferenceEndpointsCommands:
         assert "bartowski/QwQ-32B-Preview-GGUF" in result.stdout
         assert "baked-orange-m863gx7d" in result.stdout
         assert "QwQ-32B-Preview-Q8_0.gguf" in result.stdout
+        # Label and default instance tell recipes of the same model apart.
+        assert "Low latency" in result.stdout
+        assert "nvidia-l4-x1" in result.stdout
 
 
 IMAGE_URL = "vllm/vllm-openai:v0.23.0"
@@ -3152,37 +3300,41 @@ def test_build_custom_image_rejects(custom_image: str | None, extra: dict, match
 
 
 def _hardware(instance_type: str, **kwargs) -> InferenceEndpointHardware:
-    """Build a hardware entry, overriding only the fields a test cares about. The id is derived like the server does."""
+    """Build a hardware entry, overriding only the fields a test cares about. The id is derived like the client does."""
     fields = {
-        "vendor": "aws",
-        "region": "us-east-1",
         "accelerator": "gpu",
         "instance_type": instance_type,
         "instance_size": "x1",
         "architecture": instance_type.title(),
         "num_accelerators": 1,
-        "num_cpus": 7,
-        "memory_gb": 30.0,
+        "num_cpus": None,
+        "memory_gb": None,
         "gpu_memory_gb": 24,
         "price_per_hour": 0.8,
-        "status": "available",
+        "regions": {"us": "available"},
+        "deprecated": False,
+        "reserved": False,
         "max_accelerators": 16,
         "used_accelerators": 1,
         **kwargs,
     }
-    id = "-".join(fields[key] for key in ("vendor", "region", "instance_type", "instance_size"))
-    return InferenceEndpointHardware(id=id, **fields)
+    return InferenceEndpointHardware(id=f"{fields['instance_type']}-{fields['instance_size']}", **fields)
 
 
 class TestInferenceEndpointsHardwareCommand:
     """Tests for `hf endpoints hardware`."""
 
     HARDWARE = [
-        _hardware("nvidia-h200", region="us-west-2", price_per_hour=5.0, status="deprecated"),
+        _hardware("nvidia-h200", price_per_hour=5.0, deprecated=True),
         _hardware("nvidia-h100", price_per_hour=10.0, max_accelerators=0, used_accelerators=0),
-        _hardware("intel-spr", accelerator="cpu", price_per_hour=0.033, gpu_memory_gb=None, num_cpus=None),
+        _hardware("intel-spr", accelerator="cpu", price_per_hour=0.033, num_cpus=1, memory_gb=2.0, gpu_memory_gb=None),
         _hardware("nvidia-l4"),
-        _hardware("nvidia-a100", vendor="gcp", region="us-east4", price_per_hour=3.6),
+        _hardware(
+            "nvidia-a100",
+            price_per_hour=3.6,
+            gpu_memory_gb=80,
+            regions={"eu": "available", "us": "low_availability"},
+        ),
     ]
 
     @pytest.fixture
@@ -3197,28 +3349,29 @@ class TestInferenceEndpointsHardwareCommand:
         assert result.exit_code == 0
         api.list_inference_endpoints_hardware.assert_called_once_with(namespace=None, token=None)
         listed = json.loads(result.stdout)
-        assert [hw["id"] for hw in listed] == [
-            "aws-us-east-1-intel-spr-x1",
-            "aws-us-east-1-nvidia-l4-x1",
-            "gcp-us-east4-nvidia-a100-x1",
-        ]
+        assert [hw["id"] for hw in listed] == ["intel-spr-x1", "nvidia-a100-x1", "nvidia-l4-x1"]
         assert listed[0]["price_per_hour"] == 0.033  # a number, not "$0.033"
+        assert listed[1]["regions"] == {"eu": "available", "us": "low_availability"}
+        # JSON keeps the dataclass fields: host RAM on CPU rows only, accelerator memory on GPU rows.
+        assert (listed[0]["memory_gb"], "gpu_memory_gb" in listed[0]) == (2.0, False)
+        assert ("memory_gb" in listed[1], "num_cpus" in listed[1], listed[1]["gpu_memory_gb"]) == (False, False, 80)
 
     def test_all_includes_hardware_that_cannot_be_deployed_on(self, runner: CliRunner, api: Mock) -> None:
         result = runner.invoke(app, ["endpoints", "hardware", "--all", "--format", "json"])
         assert result.exit_code == 0
         listed = {hw["id"] for hw in json.loads(result.stdout)}
-        assert "aws-us-west-2-nvidia-h200-x1" in listed  # deprecated
-        assert "aws-us-east-1-nvidia-h100-x1" in listed  # out of quota
+        assert "nvidia-h200-x1" in listed  # deprecated
+        assert "nvidia-h100-x1" in listed  # out of quota
 
     @pytest.mark.parametrize(
         "overrides, is_listed",
         [
             ({}, True),
-            ({"status": "low_availability"}, True),  # scarce, but still deployable
-            ({"status": "reserved"}, True),  # capacity reserved for the namespace
-            ({"status": "not_available"}, False),
-            ({"status": "deprecated"}, False),
+            ({"regions": {"us": "low_availability"}}, True),  # scarce, but still deployable
+            ({"reserved": True}, True),  # listed only to namespaces with a quota for it
+            ({"regions": {"us": "not_available"}}, False),
+            ({"regions": {"us": "not_available", "eu": "available"}}, True),
+            ({"deprecated": True}, False),
             ({"num_accelerators": 8, "used_accelerators": 0, "max_accelerators": 8}, True),  # exactly enough quota
             ({"max_accelerators": 0, "used_accelerators": 0}, False),  # no quota at all
             ({"num_accelerators": 8, "used_accelerators": 4, "max_accelerators": 8}, False),  # 4 left, x8 needs 8
@@ -3230,15 +3383,15 @@ class TestInferenceEndpointsHardwareCommand:
         api.list_inference_endpoints_hardware.return_value = [_hardware("nvidia-l4", **overrides)]
         result = runner.invoke(app, ["endpoints", "hardware", "--format", "quiet"])
         assert result.exit_code == 0
-        assert result.stdout.split() == (["aws-us-east-1-nvidia-l4-x1"] if is_listed else [])
+        assert result.stdout.split() == (["nvidia-l4-x1"] if is_listed else [])
 
     @pytest.mark.parametrize(
         "flags, expected_ids",
         [
-            (["--vendor", "gcp"], ["gcp-us-east4-nvidia-a100-x1"]),
-            (["--vendor", "AWS", "--accelerator", "GPU"], ["aws-us-east-1-nvidia-l4-x1"]),
-            (["--region", "us-east-1", "--instance-type", "intel-spr"], ["aws-us-east-1-intel-spr-x1"]),
-            (["--vendor", "gcp", "--accelerator", "cpu"], []),
+            (["--region", "eu"], ["nvidia-a100-x1"]),
+            (["--region", "US", "--accelerator", "GPU"], ["nvidia-a100-x1", "nvidia-l4-x1"]),
+            (["--instance-type", "intel-spr"], ["intel-spr-x1"]),
+            (["--region", "eu", "--accelerator", "cpu"], []),
         ],
     )
     def test_filters(self, runner: CliRunner, api: Mock, flags: list[str], expected_ids: list[str]) -> None:
@@ -3246,24 +3399,35 @@ class TestInferenceEndpointsHardwareCommand:
         assert result.exit_code == 0
         assert result.stdout.split() == expected_ids
 
-    def test_human_output_reports_quota_and_a_deploy_command(self, runner: CliRunner, api: Mock) -> None:
-        result = runner.invoke(app, ["endpoints", "hardware", "--vendor", "gcp", "--format", "human"])
+    def test_region_filter_checks_availability_there(self, runner: CliRunner, api: Mock) -> None:
+        api.list_inference_endpoints_hardware.return_value = [
+            _hardware("nvidia-l4", regions={"us": "not_available", "eu": "available"})
+        ]
+        eu = runner.invoke(app, ["endpoints", "hardware", "--region", "eu", "--format", "quiet"])
+        us = runner.invoke(app, ["endpoints", "hardware", "--region", "us", "--format", "quiet"])
+        assert eu.stdout.split() == ["nvidia-l4-x1"]
+        assert us.stdout.split() == []
+
+    def test_human_output_reports_quota_availability_and_a_deploy_command(self, runner: CliRunner, api: Mock) -> None:
+        result = runner.invoke(app, ["endpoints", "hardware", "--region", "eu", "--format", "human"])
         assert result.exit_code == 0
-        # both, since 'gpu_memory_gb' is null on CPU hardware
-        assert {"MEMORY_GB", "GPU_MEMORY_GB"} <= set(result.stdout.splitlines()[0].split())
+        headers = result.stdout.splitlines()[0].split()
+        assert {"MEMORY_GB", "AVAILABILITY"} <= set(headers)
+        assert "GPU_MEMORY_GB" not in headers
+        row = result.stdout.splitlines()[2].split()
+        assert row[headers.index("MEMORY_GB")] == "80"  # accelerator memory on a GPU row
         assert "3.6" in result.stdout  # price, as a bare number
         assert "1/16" in result.stdout  # quota, as used/max
-        assert (
-            "--vendor gcp --region us-east4 --accelerator gpu --instance-type nvidia-a100 --instance-size x1"
-            in result.stderr
-        )
+        assert "eu, us (low)" in result.stdout
+        assert "--accelerator gpu --instance-type nvidia-a100 --instance-size x1 --region eu" in result.stderr
+        assert "--vendor" not in result.stderr
 
     def test_all_does_not_suggest_deploying_on_undeployable_hardware(self, runner: CliRunner, api: Mock) -> None:
         result = runner.invoke(
             app, ["endpoints", "hardware", "--all", "--instance-type", "nvidia-h200", "--format", "json"]
         )
         assert result.exit_code == 0
-        assert [hw["id"] for hw in json.loads(result.stdout)] == ["aws-us-west-2-nvidia-h200-x1"]  # listed, as asked
+        assert [hw["id"] for hw in json.loads(result.stdout)] == ["nvidia-h200-x1"]  # listed, as asked
         assert "hf endpoints deploy" not in result.stderr  # but not offered as an example
         assert "None of these can be deployed on right now" in result.stderr
 
@@ -3276,9 +3440,9 @@ class TestInferenceEndpointsHardwareCommand:
     @pytest.mark.parametrize(
         "flags, expected_hint",
         [
-            (["--vendor", "asw"], "No such hardware: --vendor 'asw' (valid: aws, gcp)."),
-            # 'gcp' and 'cpu' both exist, just never on the same hardware.
-            (["--vendor", "gcp", "--accelerator", "cpu"], "No hardware matches all of these filters at once."),
+            (["--region", "asia"], "No such hardware: --region 'asia' (valid: eu, us)."),
+            # 'eu' and 'cpu' both exist, just never on the same hardware.
+            (["--region", "eu", "--accelerator", "cpu"], "No hardware matches all of these filters at once."),
         ],
     )
     def test_hints_at_valid_values_when_no_hardware_matches_at_all(
@@ -3438,6 +3602,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3470,6 +3635,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3506,6 +3672,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3535,6 +3702,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3570,6 +3738,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -3636,6 +3805,7 @@ class TestJobsCommand:
             volumes=None,
             flavor=None,
             timeout=None,
+            scheduling_timeout=None,
             attempts=None,
             expose=None,
             expose_public=None,
@@ -4065,6 +4235,33 @@ class TestJobsCommand:
         assert [row[headers.index("GPU UTIL %")] for row in rows] == [f"{10 * (i + 1)}%" for i in range(num_gpus)]
 
 
+class TestBillingCreditsPurchaseLinkWait:
+    def _run(self, runner: CliRunner, balances: list[float]) -> tuple[Result, Mock]:
+        with (
+            patch("huggingface_hub.cli.billing.get_hf_api") as api_cls,
+            patch("huggingface_hub.cli.billing.time.sleep"),
+        ):
+            api = api_cls.return_value
+            api.get_credits.side_effect = [Mock(balance_usd=b) for b in balances]
+            api.create_credits_purchase_link.return_value = Mock(url="https://huggingface.co/purchase")
+            result = runner.invoke(app, ["billing", "credits", "purchase-link", "50", "--wait"])
+        return result, api
+
+    def test_wait_returns_once_balance_increases(self, runner: CliRunner) -> None:
+        # Balance read before the link, then decreases (usage) before increasing (purchase).
+        result, api = self._run(runner, [10.0, 9.5, 59.5])
+        assert result.exit_code == 0
+        assert "https://huggingface.co/purchase" in result.output
+        assert "balance_usd: 59.5" in result.output
+        assert api.get_credits.call_count == 3
+
+    def test_wait_timeout(self, runner: CliRunner) -> None:
+        with patch("huggingface_hub.cli.billing._WAIT_TIMEOUT", 0):
+            result, _ = self._run(runner, [10.0])
+        assert result.exit_code == 1
+        assert isinstance(result.exception, CLIError)
+
+
 class TestJobsWaitCommand:
     def _job(self, job_id: str, stage: str) -> Mock:
         job = Mock(id=job_id)
@@ -4194,6 +4391,12 @@ print("hello")
     def test_invalid_table(self, table: str, expected_error: str) -> None:
         with pytest.raises(CLIError, match=re.escape(expected_error)):
             parse_uv_script_header(f"# /// script\n# [tool.hf-jobs]\n# {table}\n# ///")
+
+    def test_long_command_is_not_a_file(self) -> None:
+        """An argument too long to be a path is a command, not a crash (`Path.is_file` raises on Python < 3.14)."""
+        with load_uv_script("x" * 5000) as uv_script:
+            assert uv_script.script == "x" * 5000
+            assert uv_script.header is None
 
     def _write_script(self, tmp_path: Path, table: str) -> str:
         script_path = tmp_path / "script.py"
@@ -4866,6 +5069,18 @@ class TestJobSpecTimeout:
         with pytest.raises(ValueError, match=r"Could not parse timeout '1h30m'.*'90m'"):
             _create_job_spec(image="img", command=["x"], env=None, secrets=None, flavor=None, timeout="1h30m")
 
+    def test_invalid_scheduling_timeout(self) -> None:
+        with pytest.raises(ValueError, match=r"Could not parse scheduling_timeout '10min'"):
+            _create_job_spec(
+                image="img",
+                command=["x"],
+                env=None,
+                secrets=None,
+                flavor=None,
+                timeout=None,
+                scheduling_timeout="10min",
+            )
+
 
 class TestWebhooksCommand:
     def _make_webhook(self, **kwargs):
@@ -5193,6 +5408,22 @@ class TestWebhooksCommand:
         api_cls.return_value.delete_webhook.assert_not_called()
 
 
+class TestSandboxCreateNetwork:
+    def test_network_none_is_case_insensitive_and_shown(self, runner: CliRunner) -> None:
+        result, sandbox_cls = TestSecretHygiene._create_sandbox(runner, "--network", "None", "--format", "human")
+        assert result.exit_code == 0, result.output
+        assert sandbox_cls.create.call_args.kwargs["network"] == "none"
+        assert "network: none" in result.stdout
+
+    def test_allowlist_is_shown(self, runner: CliRunner) -> None:
+        result, sandbox_cls = TestSecretHygiene._create_sandbox(
+            runner, "--network", "10.0.0.0/8, huggingface.co:443", "--format", "human"
+        )
+        assert result.exit_code == 0, result.output
+        assert sandbox_cls.create.call_args.kwargs["network"] == {"allow": ["10.0.0.0/8", "huggingface.co:443"]}
+        assert "network: 10.0.0.0/8,huggingface.co:443" in result.stdout
+
+
 class TestSecretHygiene:
     """Test the warnings that steer secret material out of argv (shared options in `_cli_utils.py`)."""
 
@@ -5486,42 +5717,22 @@ class TestSkillGeneration:
         md = build_skill_md()
         assert md.startswith("---\nname: hf-cli")
         assert "## Commands" in md
-        assert "## Common options" in md
-        assert "## Tips" in md
-        assert "Use `hf <command> --help` for full options, descriptions, usage, and real-world examples" in md
+        assert "## Golden paths" in md
+        assert "Share an agent session trace" in md
+        assert "Run `hf <command> --help` before using a command for the first time" in md
 
-    def test_build_skill_md_expands_nested_groups(self) -> None:
-        """Nested groups like `hf repos tag` should be expanded to leaf commands."""
+    def test_build_skill_md_lists_subcommands_per_group(self) -> None:
+        """Nested groups like `hf repos tag` should be expanded to leaf commands, with aliases."""
         md = build_skill_md()
-        assert "hf repos tag create" in md
-        assert "hf repos tag delete" in md
-        assert "hf repos branch create" in md
+        repos_line = [line for line in md.splitlines() if line.startswith("- `hf repos`")][0]
+        assert "`tag create`" in repos_line
+        assert "`branch create`" in repos_line
+        assert "`list (ls)`" in repos_line
 
-    def test_build_skill_md_shows_inline_flags(self) -> None:
+    def test_build_skill_md_shows_top_level_signatures(self) -> None:
         md = build_skill_md()
-        download_line = [line for line in md.splitlines() if "hf download" in line][0]
-        # Command-specific flags appear inline
-        assert "--include TEXT" in download_line
-        assert "--local-dir TEXT" in download_line
-        # Common flags appear inline, except --token (kept in common-options glossary)
-        assert "--token" not in download_line
-        # Enum options render their choices inline rather than a generic CHOICE/VALUE hint
-        assert "--type [model|dataset|space|kernel]" in download_line
-        assert "--format" not in download_line
-
-    def test_format_params_distinguishes_options_from_arguments(self) -> None:
-        """Required options must render with --prefix, positional args as UPPER_CASE."""
-        md = build_skill_md()
-        webhooks_create_line = [line for line in md.splitlines() if "hf webhooks create" in line][0]
-        assert "--watch TEXT" in webhooks_create_line, "Required option --watch should have -- prefix"
-        assert "` watch`" not in webhooks_create_line, "Should not render as bare 'watch'"
-
-    def test_common_options_glossary(self) -> None:
-        md = build_skill_md()
-        assert "`--token`" in md
-        assert "Prefer setting `HF_TOKEN` env var instead of passing `--token`." in md
-        assert "`--format`" in md
-        assert "`--revision`" in md
+        assert "- `hf upload REPO_ID [LOCAL_PATH] [PATH_IN_REPO]`" in md
+        assert "--include" not in md.split("## Golden paths")[0]
 
     def test_collect_leaf_commands_finds_deeply_nested(self) -> None:
         from click import Context, Group
@@ -5534,7 +5745,7 @@ class TestSkillGeneration:
         jobs_group = click_app.get_command(ctx, "jobs")
         assert isinstance(jobs_group, Group)
         leaves = _collect_leaf_commands(jobs_group, ctx, ["jobs"])
-        leaf_paths = [" ".join(path) for path, _ in leaves]
+        leaf_paths = [" ".join(path) for path, _, _ in leaves]
         assert any("jobs scheduled run" in p for p in leaf_paths)
         assert any("jobs uv run" in p for p in leaf_paths)
 

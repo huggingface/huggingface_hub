@@ -24,6 +24,7 @@ import stat
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,12 +38,11 @@ from .utils import (
     StatusLine,
     XetFileData,
     disable_progress_bars,
-    enable_progress_bars,
     parse_datetime,
     parse_hf_uri,
 )
 from .utils._hf_uris import _looks_like_hf_url
-from .utils._paths import _normalize_separators
+from .utils._paths import _add_wildcard_to_directories, _normalize_separators
 
 
 if TYPE_CHECKING:
@@ -77,6 +77,8 @@ class BucketInfo:
             Size of the bucket in bytes.
         total_files (`int`):
             Total number of files in the bucket.
+        description (`str`, *optional*):
+            Free-text description of the bucket, if any.
     """
 
     id: str
@@ -84,6 +86,7 @@ class BucketInfo:
     created_at: datetime
     size: int
     total_files: int
+    description: str | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -91,6 +94,7 @@ class BucketInfo:
         self.created_at = parse_datetime(kwargs.pop("createdAt"))
         self.size = kwargs.pop("size")
         self.total_files = kwargs.pop("totalFiles")
+        self.description = kwargs.pop("description", None)
         self.__dict__.update(**kwargs)
 
 
@@ -101,6 +105,7 @@ class _BucketAddFile:
 
     xet_hash: str | None = field(default=None)
     size: int | None = field(default=None)
+    mode: int | None = field(default=None)  # POSIX st_mode, e.g. 0o100755
     mtime: int = field(init=False)
     content_type: str | None = field(init=False)
 
@@ -111,9 +116,15 @@ class _BucketAddFile:
         if self.content_type is None:  # or default to destination path content type
             self.content_type = mimetypes.guess_type(self.destination)[0]
 
-        self.mtime = int(
-            os.path.getmtime(self.source) * 1000 if not isinstance(self.source, bytes) else time.time() * 1000
-        )
+        if isinstance(self.source, bytes):
+            self.mtime = int(time.time() * 1000)
+        else:
+            st = os.stat(self.source)
+            self.mtime = int(st.st_mtime * 1000)
+            # Like mtime, take the mode from the local file. Symlinks are followed (the uploaded content is the
+            # target's) so the file is always stored as a regular file. Windows has no meaningful permission bits.
+            if self.mode is None and os.name != "nt":
+                self.mode = stat.S_IFREG | stat.S_IMODE(st.st_mode)
 
 
 @dataclass
@@ -147,10 +158,14 @@ class BucketFileMetadata:
             Size of the file in bytes.
         xet_file_data (`XetFileData`):
             Xet information for the file (hash and refresh route).
+        mode (`int`, *optional*):
+            POSIX file mode (`st_mode`) as set by the uploader, e.g. `0o100755`. `None` if the uploader didn't set it.
+            See [`BucketFile`] for details.
     """
 
     size: int
     xet_file_data: XetFileData
+    mode: int | None = None
 
 
 @dataclass
@@ -199,6 +214,24 @@ class BucketFile:
     Contains information about a file in a bucket on the Hub. This object is returned by [`list_bucket_tree`].
 
     Similar to [`RepoFile`] but for files in buckets.
+
+    Attributes:
+        type (`Literal["file"]`):
+            Always `"file"`.
+        path (`str`):
+            Path of the file in the bucket.
+        size (`int`):
+            Size of the file in bytes.
+        xet_hash (`str`):
+            Xet hash of the file content.
+        mtime (`datetime`, *optional*):
+            Modification time of the file, as set by the uploader.
+        uploaded_at (`datetime`, *optional*):
+            Date the file was uploaded to the bucket.
+        mode (`int`, *optional*):
+            POSIX file mode (`st_mode`) as set by the uploader, e.g. `0o100755`. Contains the permission bits and
+            optionally the file type bits (`stat.S_IFREG` for a regular file, `stat.S_IFLNK` for a symlink whose
+            content is the link target). `None` if the uploader didn't set it.
     """
 
     type: Literal["file"]
@@ -207,6 +240,7 @@ class BucketFile:
     xet_hash: str
     mtime: datetime | None
     uploaded_at: datetime | None
+    mode: int | None
 
     def __init__(self, **kwargs):
         self.type = kwargs.pop("type")
@@ -217,6 +251,7 @@ class BucketFile:
         self.mtime = parse_datetime(mtime) if mtime else None
         uploaded_at = kwargs.pop("uploadedAt", None)
         self.uploaded_at = parse_datetime(uploaded_at) if uploaded_at else None
+        self.mode = kwargs.pop("mode", None)
 
 
 @dataclass
@@ -327,11 +362,16 @@ class SyncPlan:
 # =============================================================================
 
 
+def _normalize_pattern(pattern: str) -> str:
+    return _add_wildcard_to_directories(_normalize_separators(pattern))
+
+
 class FilterMatcher:
     """Matches file paths against include/exclude patterns.
 
     Matching is case-sensitive on every platform, like bucket paths. Backslashes in patterns are treated as path
-    separators, since bucket paths and local relative paths always use `/`.
+    separators, since bucket paths and local relative paths always use `/`. A pattern ending with `/` matches
+    everything under that folder (`logs/` is the same as `logs/*`).
     """
 
     def __init__(
@@ -347,9 +387,9 @@ class FilterMatcher:
             exclude_patterns: Patterns to exclude (from --exclude)
             filter_rules: Rules from filter file as list of ("+"/"-", pattern) tuples
         """
-        self.include_patterns = [_normalize_separators(p) for p in include_patterns or []]
-        self.exclude_patterns = [_normalize_separators(p) for p in exclude_patterns or []]
-        self.filter_rules = [(sign, _normalize_separators(p)) for sign, p in filter_rules or []]
+        self.include_patterns = [_normalize_pattern(p) for p in include_patterns or []]
+        self.exclude_patterns = [_normalize_pattern(p) for p in exclude_patterns or []]
+        self.filter_rules = [(sign, _normalize_pattern(p)) for sign, p in filter_rules or []]
 
     def matches(self, path: str) -> bool:
         """Check if a path should be included based on the filter rules.
@@ -949,6 +989,7 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
 
         # Collect download operations
         download_files: list[tuple[str | BucketFile, str | Path]] = []
+        download_mtimes: list[tuple[str, str]] = []  # (local file, remote mtime in ISO format)
         delete_files: list[str] = []
 
         for op in plan.operations:
@@ -964,6 +1005,8 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
                 else:
                     remote_path = f"{prefix}/{op.path}" if prefix else op.path
                     download_files.append((remote_path, local_file))
+                if op.remote_mtime is not None:
+                    download_mtimes.append((local_file, op.remote_mtime))
             elif op.action == "delete":
                 local_file = os.path.join(local_path, op.path)
                 if verbose:
@@ -977,6 +1020,13 @@ def _execute_plan(plan: SyncPlan, api: "HfApi", verbose: bool = False, status: A
             if status:
                 status.done(f"Downloading {len(download_files)} files")
             api.download_bucket_files(bucket_id, download_files)
+
+            # Keep the remote mtime (like `rsync -a`). Otherwise the next sync back to the bucket sees every
+            # downloaded file as "local newer" and uploads it again.
+            for local_file, remote_mtime in download_mtimes:
+                if os.path.exists(local_file):
+                    mtime = datetime.fromisoformat(remote_mtime).timestamp()
+                    os.utime(local_file, (mtime, mtime))
 
         # Execute deletes
         if status and delete_files:
@@ -1150,13 +1200,8 @@ def sync_bucket_internal(
             _print_plan_summary(sync_plan)
             print("Executing plan...")
 
-        if quiet:
-            disable_progress_bars()
-        try:
+        with disable_progress_bars() if quiet else nullcontext():
             _execute_plan(sync_plan, api, verbose=verbose, status=status)
-        finally:
-            if quiet:
-                enable_progress_bars()
 
         if not quiet:
             print("Sync completed.")
@@ -1243,13 +1288,8 @@ def sync_bucket_internal(
     if not quiet:
         print("Syncing...")
 
-    if quiet:
-        disable_progress_bars()
-    try:
+    with disable_progress_bars() if quiet else nullcontext():
         _execute_plan(sync_plan, api, verbose=verbose, status=status)
-    finally:
-        if quiet:
-            enable_progress_bars()
 
     if not quiet:
         print("Sync completed.")

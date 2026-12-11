@@ -25,87 +25,107 @@ from huggingface_hub.errors import CLIError
 
 from ..utils import disable_progress_bars
 from . import _skills
-from ._cli_utils import TokenOpt, _has_local_formatting_option, get_hf_api, typer_factory
+from ._cli_utils import TokenOpt, get_hf_api, typer_factory
 from ._framework import Argument, Option
 from ._output import out
 from ._skills import DEFAULT_SKILL_ID
 
 
 _SKILL_DESCRIPTION = (
-    "Hugging Face Hub CLI (`hf`) for downloading, uploading, and managing"
-    " models, datasets, spaces, buckets, repos, papers, jobs, and more on the Hugging Face Hub."
-    " Use when: handling authentication;"
-    " managing local cache;"
-    " managing Hugging Face Buckets;"
-    " running or scheduling jobs on Hugging Face infrastructure;"
-    " managing Hugging Face repos;"
-    " discussions and pull requests;"
-    " browsing models, datasets and spaces;"
-    " reading, searching, or browsing academic papers;"
-    " managing collections;"
-    " querying datasets;"
-    " configuring spaces;"
-    " setting up webhooks;"
-    " or deploying and managing HF Inference Endpoints."
-    " Make sure to use this skill whenever the user mentions"
-    " 'hf', 'huggingface', 'Hugging Face', 'huggingface-cli', or 'hugging face cli',"
-    " or wants to do anything related to the Hugging Face ecosystem and to AI and ML in general."
-    " Also use for cloud storage needs like training checkpoints, data pipelines, or agent traces."
-    " Use even if the user doesn't explicitly ask for a CLI command."
-    " Replaces the deprecated `huggingface-cli`."
+    "Requires a terminal. Hugging Face Hub CLI (`hf`): download, upload and manage models, datasets, Spaces,"
+    " buckets, repos, Jobs, papers, collections, discussions, webhooks and Inference Endpoints."
+    " Use whenever the user mentions hf, Hugging Face or huggingface-cli, or needs Hub storage or compute"
+    " for checkpoints, data, agent traces, training or inference."
+    " Do not use without a terminal, or for Python code that only uses Hugging Face libraries without a Hub action."
 )
 
 _SKILL_YAML_PREFIX = f"""\
 ---
 name: hf-cli
 description: "{_SKILL_DESCRIPTION}"
+compatibility: Requires a terminal where the `hf` CLI can be installed and run.
 ---
-
-Install: `curl -LsSf https://hf.co/cli/install.sh | bash -s`.
-
-The Hugging Face Hub CLI tool `hf` is available. IMPORTANT: The `hf` command replaces the deprecated `huggingface-cli` command.
-
-Use `hf --help` to view available functions. Note that auth commands are now all under `hf auth` e.g. `hf auth whoami`.
 """
 
-_SKILL_TIPS = """
-## Mounting repos as local filesystems
+_SKILL_INTRO = """\
+`hf` replaces the deprecated `huggingface-cli`. Install: `curl -LsSf https://hf.co/cli/install.sh | bash -s`.
 
-To mount Hub repositories or buckets as local filesystems — no download, no copy, no waiting — use `hf-mount`. Files are fetched on demand. GitHub: https://github.com/huggingface/hf-mount
+## Commands
 
-Install: `brew install hf-mount`, or download a binary from https://github.com/huggingface/hf-mount/releases
-
-Some command examples:
-- `hf-mount start repo openai-community/gpt2 /tmp/gpt2` — mount a repo (read-only)
-- `hf-mount start --hf-token $HF_TOKEN bucket myuser/my-bucket /tmp/data` — mount a bucket (read-write)
-- `hf-mount status` / `hf-mount stop /tmp/data` — list or unmount
-
-## Tips
-
-- Use `hf <command> --help` for full options, descriptions, usage, and real-world examples
-- Authenticate with `HF_TOKEN` env var (recommended) or with `--token`
-- Update the CLI with `hf update` (uses the correct command for the detected install method)
+Only command names are listed here. Run `hf <command> --help` before using a command for the first time: it prints its arguments, flags and examples. Do not guess flags.
 """
 
-# Flags worth explaining in the common-options glossary. Self-explanatory flags
-# (--namespace, --yes, --private, …) are omitted even if they appear frequently.
-_COMMON_FLAG_ALLOWLIST = {"--token", "--quiet", "--type", "--format", "--revision"}
-# Keep token out of inline command signatures to encourage env based auth.
-_INLINE_FLAG_EXCLUDE = {"--token"}
+_SKILL_TIPS = """\
+## Golden paths
 
-_COMMON_FLAG_HELP_OVERRIDES: dict[str, str] = {
-    "--format": (
-        "Output format: `auto` (default), `human`, `agent`, `json` or `quiet`; `--json` and `-q` are shortcuts. "
-        "Accepted by every command except `hf sandbox exec`, `hf sandbox spawn` and `hf extensions exec`."
-    ),
-    "--token": "Use a User Access Token. Prefer setting `HF_TOKEN` env var instead of passing `--token`.",
-}
+Check the login first:
+```bash
+hf auth whoami
+```
+If logged out, ask the user to run `hf auth login` or set `HF_TOKEN`. If they need to create a scoped token for you, send a prefilled link instead of steps, e.g. `https://huggingface.co/settings/tokens/new?displayName=my-sync&repos=bucket:user/my-bucket&repoPermissions=repo.write` (all params: https://huggingface.co/docs/hub/security-tokens#prefill-the-new-token-form-with-a-link).
 
-# Consumed globally by `_consume_format_flags_for_leaf`, so documented once in the common-options glossary.
-_GLOBAL_COMMON_FLAGS: dict[str, tuple[str, str]] = {
-    "--format": ("--format", "Output format."),
-    "--quiet": ("-q / --quiet", "Quiet output (one ID per line)."),
-}
+Deploy a static Space and check it:
+```bash
+hf repos create myuser/my-space --type space --sdk static
+hf upload myuser/my-space ./site --type space
+hf spaces wait myuser/my-space || hf spaces logs myuser/my-space --build
+```
+
+Run a GPU Job and check it (`--secrets HF_TOKEN` passes your local token):
+```bash
+hf jobs hardware   # pick an `available` flavor
+hf jobs uv run --flavor a10g-small --timeout 2h --scheduling-timeout 10m --secrets HF_TOKEN -d --label project=my-exp train.py
+hf jobs wait JOB_ID || hf jobs logs JOB_ID
+```
+
+Push a container image to the Hub registry (`cr.hf.co`) and use it in a Job (needs the `hf-containers` extension):
+```bash
+hf extensions install hf-containers
+hf containers create myuser/my-app --private
+hf containers build -t cr.hf.co/myuser/my-app:v1 .   # or copy an existing image: hf containers copy python:3.12 cr.hf.co/myuser/my-app:v1
+hf jobs run cr.hf.co/myuser/my-app:v1 python train.py
+```
+
+Share an agent session trace (the Hub's trace viewer renders raw `.jsonl` / `.json`, no conversion needed):
+```bash
+hf upload myuser/agent-sessions ./session.jsonl --type dataset --private
+hf datasets ls myuser/agent-sessions
+```
+
+Or keep a sessions folder synced to a bucket as you work:
+```bash
+hf buckets create myuser/agent-sessions --private
+hf sync ./sessions hf://buckets/myuser/agent-sessions
+```
+
+Always default to `--private` unless asked otherwise: session traces can contain secrets, tokens, local paths, or private code, so review or redact before making them public.
+
+## Choosing the right resource
+
+- Dataset repo vs bucket: use a repo for data to publish, share or version (git-based, keeps history); use a bucket (`hf buckets`, `hf sync`) for mutable S3-like storage without history, e.g. checkpoints, logs and intermediate artifacts. For session traces, a bucket suits quick sharing or syncing as you work, a dataset suits publishing many traces (e.g. for fine-tuning, RL post-training or analysis).
+- Job vs sandbox: use `hf jobs` to run one command to completion (training, batch inference, evals, scheduled tasks); use `hf sandbox` for a machine to iterate on with repeated `exec` and `cp` calls, and kill it when done.
+- `hf jobs uv run script.py` installs the script's dependencies (inline metadata or `--with`); `hf jobs run IMAGE COMMAND...` runs any Docker image.
+- Group related Jobs (a sweep, retries, runs of one experiment or app) under a shared label with a unique `--name` each, e.g. `--label project=my-exp-123` or `--label app=my-app`: they are grouped in the UI and `hf jobs ls --label project=my-exp-123` lists them. Tag an existing Job with `hf jobs labels JOB_ID --name NAME --label project=my-exp-123` (`--label` replaces all its labels).
+
+## Finding and moving files
+
+- Search with `hf models ls` / `hf datasets ls` (`--search`, `--filter`, `--author`, `--sort`, `--limit`), `hf spaces search QUERY` and `hf papers search QUERY`; `hf datasets sql "SELECT ..."` queries a dataset's parquet files with DuckDB without downloading it.
+- Remote files are addressed as `hf://[datasets/|spaces/|buckets/]namespace/name[@revision]/path` (no prefix means a model repo; buckets have no revision).
+- `hf models ls REPO_ID` (same for datasets, Spaces and `hf buckets ls`) lists remote files and `hf models card REPO_ID` prints the README, without downloading anything.
+- `hf download` stores files in the local cache and prints their path: pass filenames or `--include` / `--exclude` globs to fetch only what is needed, `--dry-run` to check sizes first, and `--local-dir` to get plain files in a folder.
+- `hf upload` creates the repo if needed and resumes an interrupted upload when re-run. `hf cp` copies single files between local paths, repos and buckets (`-` for stdin/stdout); `hf sync` syncs folders with buckets.
+- To read a repo or bucket as a local folder without downloading it, mount it with `hf-mount` (https://github.com/huggingface/hf-mount).
+
+## Output and scripting
+
+- Output is compact when an AI agent is detected; force a format with `--format [agent|auto|human|json|quiet]`, and pass `--no-truncate` for full values in human tables.
+- Use `--json` and pipe into `jq` to extract only the fields you need (e.g. `hf models info openai-community/gpt2 --json | jq -r '.siblings[].rfilename'`); use `-q` to print one ID per line (e.g. `hf jobs ls -q | xargs hf jobs wait`).
+- Lines starting with `Hint:` go to stderr, so stdout stays parseable; read them, they often name the next command to run.
+
+## Staying up to date
+
+`hf update` updates the CLI and this skill, and `hf extensions update` updates all installed extensions; `hf --skills` prints the skill.
+"""
 
 skills_cli = typer_factory(help="Manage skills for AI assistants.")
 
@@ -122,12 +142,14 @@ def _type_hint(param) -> str:
 
 
 def _format_params(cmd: Command) -> str:
-    """Format required params: positional as UPPER_CASE, options as ``--name TYPE``."""
+    """Format positional params as UPPER_CASE (``[UPPER_CASE]`` if optional) and required options as ``--name TYPE``."""
     parts = []
     for p in cmd.params:
-        if not p.required or p.human_readable_name == "--help":
+        if p.human_readable_name == "--help" or (p.name and p.name.startswith("_")):
             continue
-        if p.name and p.name.startswith("_"):
+        if not p.required:
+            if p.param_type_name == "argument":
+                parts.append(f"[{p.human_readable_name}]")
             continue
         long_name = next((o for o in getattr(p, "opts", []) if o.startswith("--")), None)
         if long_name is not None:
@@ -138,9 +160,17 @@ def _format_params(cmd: Command) -> str:
     return " ".join(parts)
 
 
-def _collect_leaf_commands(group: Group, ctx: Context, path_parts: list[str]) -> list[tuple[list[str], Command]]:
-    """Recursively walk a Click Group, returning (full_path_parts, cmd) for every leaf command."""
-    leaves: list[tuple[list[str], Command]] = []
+def _alias_map(group: Group) -> dict[str, list[str]]:
+    """Map each command name of a group to its aliases (e.g. ``{"list": ["ls"]}``)."""
+    return getattr(group, "_alias_map", dict)()
+
+
+def _collect_leaf_commands(
+    group: Group, ctx: Context, path_parts: list[str]
+) -> list[tuple[list[str], Command, list[str]]]:
+    """Recursively walk a Click Group, returning (full_path_parts, cmd, aliases) for every leaf command."""
+    leaves: list[tuple[list[str], Command, list[str]]] = []
+    aliases = _alias_map(group)
     sub_ctx = Context(group, parent=ctx, info_name=path_parts[-1])
     for name in group.list_commands(sub_ctx):
         cmd = group.get_command(sub_ctx, name)
@@ -153,87 +183,12 @@ def _collect_leaf_commands(group: Group, ctx: Context, path_parts: list[str]) ->
         if isinstance(cmd, Group):
             leaves.extend(_collect_leaf_commands(cmd, sub_ctx, child_path))
         else:
-            leaves.append((child_path, cmd))
+            leaves.append((child_path, cmd, aliases.get(name, [])))
     return leaves
 
 
-def _iter_optional_params(cmd: Command):
-    """Yield (param, long_name, short_name) for each optional, non-internal param."""
-    for p in cmd.params:
-        if p.required or p.human_readable_name == "--help":
-            continue
-        if p.name and p.name.startswith("_"):
-            continue
-        long_name = None
-        short_name = None
-        for opt in getattr(p, "opts", []):
-            if opt.startswith("--"):
-                long_name = long_name or opt
-            elif opt.startswith("-"):
-                short_name = opt
-        if long_name:
-            yield p, long_name, short_name
-
-
-def _accepts_global_format_flags(cmd: Command) -> bool:
-    """Return True if the leaf command accepts the global '--format' / '--json' / '-q' flags."""
-    if cmd.context_settings.get("ignore_unknown_options"):
-        return False
-    return not _has_local_formatting_option(cmd)
-
-
-def _get_flag_names(cmd: Command, *, exclude: set[str] | None = None) -> list[str]:
-    """Return long-form flag names (--foo) for optional, non-internal params.
-
-    Boolean flags are bare ('--dry-run').  Value-taking options include a type hint ('--include TEXT', '--max-workers INTEGER').
-    """
-    flags: list[str] = []
-    for p, long_name, _short in _iter_optional_params(cmd):
-        if exclude and long_name in exclude:
-            continue
-        if getattr(p, "is_flag", False):
-            flags.append(long_name)
-        else:
-            type_name = _type_hint(p)
-            flags.append(f"{long_name} {type_name}")
-    return flags
-
-
-def _compute_common_flags(
-    leaf_commands: list[tuple[list[str], Command]],
-) -> dict[str, tuple[str, str]]:
-    """Collect display info for flags in the allowlist."""
-    flag_info: dict[str, tuple[str, str]] = {}
-
-    for _path, cmd in leaf_commands:
-        for p, long_name, short_name in _iter_optional_params(cmd):
-            if long_name not in _COMMON_FLAG_ALLOWLIST:
-                continue
-            # Prefer the version with a short form (e.g. "-q / --quiet" over just "--quiet")
-            if long_name not in flag_info or (short_name and " / " not in flag_info[long_name][0]):
-                display = f"{short_name} / {long_name}" if short_name else long_name
-                help_text = (getattr(p, "help", None) or "").split("\n")[0].strip()
-                flag_info[long_name] = (display, help_text)
-
-    # Inject the global formatting flags as common flags whenever any leaf
-    # command accepts them (the vast majority do).
-    if any(_accepts_global_format_flags(cmd) for _path, cmd in leaf_commands):
-        for long_name, entry in _GLOBAL_COMMON_FLAGS.items():
-            flag_info.setdefault(long_name, entry)
-
-    return flag_info
-
-
-def _render_leaf(path_parts: list[str], cmd: Command) -> str:
-    """Render a single leaf command as a markdown list entry."""
-    help_text = (cmd.help or "").split("\n")[0].strip()
-    params = _format_params(cmd)
-    parts = ["hf", *path_parts] + ([params] if params else [])
-    entry = f"- `{' '.join(parts)}` — {help_text}"
-    flags = _get_flag_names(cmd, exclude=_INLINE_FLAG_EXCLUDE)
-    if flags:
-        entry += f" `[{' '.join(flags)}]`"
-    return entry
+def _with_aliases(name: str, aliases: list[str]) -> str:
+    return f"{name} ({', '.join(aliases)})" if aliases else name
 
 
 def build_skill_md() -> str:
@@ -241,67 +196,37 @@ def build_skill_md() -> str:
     from huggingface_hub import __version__
     from huggingface_hub.cli.hf import app
 
-    click_app = app  # the app is already a click.Group
-    ctx = Context(click_app, info_name="hf")
-
-    top_level: list[tuple[list[str], Command]] = []
-    groups: list[tuple[str, Group]] = []
-    for name in sorted(click_app.list_commands(ctx)):  # type: ignore[attr-defined]
-        cmd = click_app.get_command(ctx, name)  # type: ignore[attr-defined]
+    ctx = Context(app, info_name="hf")
+    top_level_aliases = _alias_map(app)
+    entries: list[str] = []
+    for name in sorted(app.list_commands(ctx)):  # type: ignore[attr-defined]
+        cmd = app.get_command(ctx, name)  # type: ignore[attr-defined]
         if cmd is None or cmd.hidden:
             continue
         if materialize := getattr(cmd, "materialize", None):
             cmd = materialize()
         assert cmd is not None
+        help_text = (cmd.help or "").split("\n")[0].strip().rstrip(".")
+        label = "hf " + _with_aliases(name, top_level_aliases.get(name, []))
         if isinstance(cmd, Group):
-            groups.append((name, cmd))
+            subcommands = ", ".join(
+                f"`{_with_aliases(' '.join(path[1:]), aliases)}`"
+                for path, _, aliases in _collect_leaf_commands(cmd, ctx, [name])
+            )
+            entries.append(f"- `{label}` — {help_text}: {subcommands}")
         else:
-            top_level.append(([name], cmd))
+            params = _format_params(cmd)
+            entries.append(f"- `{label}{' ' + params if params else ''}` — {help_text}")
 
-    group_leaves: list[tuple[str, list[tuple[list[str], Command]]]] = []
-    all_leaf_commands: list[tuple[list[str], Command]] = list(top_level)
-    for name, group in groups:
-        leaves = _collect_leaf_commands(group, ctx, [name])
-        group_leaves.append((name, leaves))
-        all_leaf_commands.extend(leaves)
-
-    common_flags = _compute_common_flags(all_leaf_commands)
-
-    # wrap in list to widen list[LiteralString] -> list[str] for `ty`
-    lines: list[str] = list(_SKILL_YAML_PREFIX.splitlines())
-    lines.append("")
-    lines.append(f"Generated with `huggingface_hub v{__version__}`. Run `hf skills add --force` to regenerate.")
-    lines.append("")
-    lines.append("## Commands")
-    lines.append("")
-
-    for path_parts, cmd in top_level:
-        lines.append(_render_leaf(path_parts, cmd))
-
-    groups_dict = dict(groups)
-    for name, leaves in group_leaves:
-        group_cmd = groups_dict[name]
-        help_text = (group_cmd.help or "").split("\n")[0].strip()
-        lines.append("")
-        lines.append(f"### `hf {name}` — {help_text}")
-        lines.append("")
-        for path_parts, cmd in leaves:
-            lines.append(_render_leaf(path_parts, cmd))
-
-    if common_flags:
-        lines.append("")
-        lines.append("## Common options")
-        lines.append("")
-        for long_name, (display, help_text) in sorted(common_flags.items()):
-            help_text = _COMMON_FLAG_HELP_OVERRIDES.get(long_name, help_text)
-            if help_text:
-                lines.append(f"- `{display}` — {help_text}")
-            else:
-                lines.append(f"- `{display}`")
-
-    lines.extend(_SKILL_TIPS.splitlines())
-
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            _SKILL_YAML_PREFIX,
+            f"Generated with `huggingface_hub v{__version__}`. {_SKILL_INTRO}",
+            *entries,
+            "",
+            _SKILL_TIPS,
+        ]
+    ).rstrip("\n")
 
 
 def _remove_existing(path: Path, force: bool) -> None:

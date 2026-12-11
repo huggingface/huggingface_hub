@@ -493,7 +493,7 @@ def spaces_restart(
     ],
 )
 def spaces_hardware(token: TokenOpt = None) -> None:
-    """List available hardware options for Spaces."""
+    """List hardware flavors for Spaces with specs and pricing."""
     api = get_hf_api(token=token)
     hardware_list = api.list_spaces_hardware()
     items = []
@@ -567,7 +567,7 @@ def spaces_settings(
         str | None,
         Option(
             "--hardware",
-            help="Space hardware flavor (e.g. 'cpu-basic', 't4-medium', 'l4x4'). Run 'hf spaces hardware' to list available options.",
+            help="Space hardware flavor (e.g. 'cpu-basic', 't4-medium', 'l4x4'). Run 'hf spaces hardware' to check specs and pricing.",
             click_type=SoftChoice(SpaceHardware),
         ),
     ] = None,
@@ -686,7 +686,7 @@ def spaces_hot_reload(
     token: TokenOpt = None,
 ) -> None:
     """
-    Hot-reload any Python file of a Space without a full rebuild + restart.
+    Hot-reload a Python file in a Gradio 6.1+ Space (creates a commit; pass `--local-file` for non-interactive use).
 
     ⚠ This feature is experimental ⚠
 

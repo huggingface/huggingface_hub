@@ -114,6 +114,7 @@ def _cache_info_from_path_info(
             "xet_hash": path_info.xet_hash,
             "mtime": path_info.mtime,
             "uploaded_at": path_info.uploaded_at,
+            "mode": path_info.mode,
         }
     if isinstance(path_info, RepoFolder):
         return {
@@ -1289,6 +1290,15 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             self.ls(parent_path, refresh=refresh)
             out1 = [o for o in self.dircache[parent_path] if o["name"] == path]
             if not out1:
+                # A parent listing can miss a file that exists: writes from other threads, processes or machines
+                # cannot invalidate the listings cached by this instance, and a fresh listing can briefly lag
+                # behind a write. Look the path up directly before raising a false `FileNotFoundError`.
+                file_infos = list(self._api.get_bucket_paths_info(resolved_path.bucket_id, [resolved_path.path]))
+                if file_infos:
+                    out1 = [_cache_info_from_path_info(file_infos[0], path)]
+                    # The cached listing missed a file that does exist => drop it so the next `ls()` rebuilds it
+                    self._drop_outdated_parent_listing(path)
+            if not out1:
                 _raise_file_not_found(path, None)
             out = out1[0]
         else:
@@ -1652,6 +1662,9 @@ class HfFileSystemFile(fsspec.spec.AbstractBufferedFile):
 class HfFileSystemStreamFile(fsspec.spec.AbstractBufferedFile):
     """Read-only binary stream. For text reads, use ``fs.open(path, mode="r", block_size=0)``."""
 
+    # Size of the file, resolved lazily by the `size` property (None while it is still unknown).
+    _size: int | None = None
+
     def __init__(
         self,
         fs: HfFileSystem,
@@ -1671,17 +1684,45 @@ class HfFileSystemStreamFile(fsspec.spec.AbstractBufferedFile):
         # Let a missing repo/revision/file surface as FileNotFoundError (as the buffered
         # `HfFileSystemFile` does) instead of an AttributeError on `self.resolved_path` below.
         self.resolved_path = fs.resolve_path(path, revision=revision)
-        # avoid an unnecessary .info() call to instantiate .details
-        self.details = {"name": self.resolved_path.unresolve(), "size": None}
+        # A `size` passed by the caller is kept as is. Otherwise `size=0` is only a placeholder:
+        # it keeps `AbstractBufferedFile.__init__` from reading `.details`, which would mean an
+        # unnecessary .info() call on every opened stream file. `_size` is set back to None right
+        # after in that case, so that the size is resolved on first access instead - see the
+        # `size` property.
+        size = kwargs.pop("size", None)
         super().__init__(
-            fs, self.resolved_path.unresolve(), mode=mode, block_size=block_size, cache_type=cache_type, **kwargs
+            fs,
+            self.resolved_path.unresolve(),
+            mode=mode,
+            block_size=block_size,
+            cache_type=cache_type,
+            size=0 if size is None else size,
+            **kwargs,
         )
+        self._size = size
         self.response: httpx2.Response | None = None
         self.fs: HfFileSystem
         self._exit_stack = ExitStack()
         # streaming state
         self._stream_iterator: Iterator[bytes] | None = None
         self._stream_buffer = bytearray()
+
+    @property
+    def size(self) -> int:
+        """Size of the file in bytes.
+
+        Contrary to `HfFileSystemFile`, a stream file does not fetch the file metadata when it is
+        opened. The size is therefore resolved lazily, on first access only, with a single `.info()`
+        call (served by the listings cache in the common cases, e.g. after a `ls`/`glob`/`find` on the
+        parent directory).
+        """
+        if self._size is None:
+            self._size = self.details["size"]
+        return self._size
+
+    @size.setter
+    def size(self, size: int | None) -> None:
+        self._size = size
 
     def seek(self, loc: int, whence: int = 0):
         if loc == 0 and whence == 1:
