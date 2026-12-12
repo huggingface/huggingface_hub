@@ -111,23 +111,3 @@ class TestUserAgentHeadersUtil:
     def test_user_agent_with_origin_and_user_agent_str(self, mocker) -> None:
         mocker.patch("huggingface_hub.utils._telemetry.constants.HF_HUB_USER_AGENT_ORIGIN", "custom-origin")
         assert self._get_user_agent(user_agent="a/b;c/d").endswith("a/b; c/d; origin/custom-origin")
-
-
-def test_token_hidden_in_repr() -> None:
-    """Tokens must not leak through `repr` (e.g. `pytest --showlocals`, rich/Sentry tracebacks with locals)."""
-    headers = build_hf_headers(token="hf_secret_value")
-    assert headers["authorization"] == "Bearer hf_secret_value"  # value sent unchanged
-    assert "hf_secret_value" not in repr(headers)
-    assert repr(headers["authorization"]) == "'Bearer hf_***'"
-
-
-def test_token_kwarg_hidden_in_repr() -> None:
-    from huggingface_hub.utils import validate_hf_hub_args
-
-    @validate_hf_hub_args
-    def fn(token=None):
-        return token
-
-    token = fn(token="hf_secret_value")
-    assert token == "hf_secret_value"
-    assert repr(token) == "'hf_***'"

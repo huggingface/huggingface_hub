@@ -85,11 +85,6 @@ def validate_hf_hub_args(fn: CallableT) -> CallableT:
                 validate_repo_id(arg_value)
 
         kwargs = smoothly_deprecate_legacy_arguments(fn_name=fn.__name__, kwargs=kwargs)
-        if isinstance(kwargs.get("token"), str):
-            from ._headers import _secret
-
-            kwargs["token"] = _secret(kwargs["token"])
-        arg_value = None  # don't keep a raw token in this frame's locals
 
         return fn(*args, **kwargs)
 

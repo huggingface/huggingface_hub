@@ -114,6 +114,7 @@ setup(
             "tiny-agents=huggingface_hub.inference._mcp.cli:app",
         ],
         "fsspec.specs": "hf=huggingface_hub.HfFileSystem",
+        "pytest11": ["huggingface_hub=huggingface_hub._pytest_plugin"],
     },
     python_requires=">=3.10.0",
     install_requires=install_requires,
