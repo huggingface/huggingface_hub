@@ -27,6 +27,22 @@ from ._runtime import (
 from ._validators import validate_hf_hub_args
 
 
+class _SecretStr(str):
+    """A `str` whose repr hides its value, so tokens don't leak in tracebacks with locals (`pytest --showlocals`, rich, Sentry)."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "'Bearer hf_***'" if self.startswith("Bearer ") else "'hf_***'"
+
+    def __reduce__(self):
+        return (str, (str(self),))
+
+
+def _secret(value):
+    return value if value is None or isinstance(value, _SecretStr) or not isinstance(value, str) else _SecretStr(value)
+
+
 @validate_hf_hub_args
 def build_hf_headers(
     *,
@@ -116,7 +132,7 @@ def build_hf_headers(
         )
     }
     if token_to_send is not None:
-        hf_headers["authorization"] = f"Bearer {token_to_send}"
+        hf_headers["authorization"] = _SecretStr(f"Bearer {token_to_send}")
     if headers is not None:
         hf_headers.update(headers)
     return hf_headers
