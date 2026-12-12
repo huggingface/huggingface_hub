@@ -18,6 +18,7 @@ import re
 import subprocess
 import time
 import types
+import unicodedata
 import uuid
 from collections.abc import Iterable
 from concurrent.futures import Future
@@ -2883,6 +2884,27 @@ class TestUploadFolderMocked:
         # since "sub/file.txt" should be deleted and is not overwritten (ignore_patterns), we delete it explicitly
         assert added_files == {"sub/lfs_in_sub.bin"}  # no "sub/file.txt"
         assert deleted_files == {"sub/file1.txt", "sub/file.txt"}
+
+    def test_macos_decomposed_file_names_are_precomposed(self, tmp_path, mocker):
+        # macOS can return Korean file names decomposed (NFD). They must be uploaded in NFC, like git does with
+        # `core.precomposeunicode`, so that the file can be downloaded by the name users type.
+        nfc_name = "\uc74c\uc2dd\uc810.csv"  # "음식점.csv"
+        nfd_name = unicodedata.normalize("NFD", nfc_name)
+        (tmp_path / "sub" / nfd_name).write_text("content")
+        mocker.patch("huggingface_hub.hf_api.sys.platform", "darwin")
+
+        operations = self._upload_folder_alias(tmp_path, allow_patterns=f"sub/{nfc_name}")
+
+        assert [op.path_in_repo for op in operations] == [f"sub/{nfc_name}"]
+
+    def test_decomposed_file_names_kept_outside_macos(self, tmp_path, mocker):
+        nfd_name = unicodedata.normalize("NFD", "\uc74c\uc2dd\uc810.csv")
+        (tmp_path / "sub" / nfd_name).write_text("content")
+        mocker.patch("huggingface_hub.hf_api.sys.platform", "linux")
+
+        operations = self._upload_folder_alias(tmp_path, allow_patterns=f"sub/{nfd_name}")
+
+        assert [op.path_in_repo for op in operations] == [f"sub/{nfd_name}"]
 
     def test_delete_if_path_in_repo(self, tmp_path):
         # Regression test for https://github.com/huggingface/huggingface_hub/pull/2129
