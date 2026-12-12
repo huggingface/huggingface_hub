@@ -36,6 +36,7 @@ from huggingface_hub.errors import (
 from huggingface_hub.file_download import (
     _CACHED_NO_EXIST,
     HfFileMetadata,
+    _cache_commit_hash_for_specific_revision,
     _check_disk_space,
     _create_symlink,
     _get_pointer_path,
@@ -1619,6 +1620,19 @@ class TestCreateSymlink:
         if os.name != "nt":
             assert dst.resolve() == src.resolve()
         shutil.rmtree(test_dir)
+
+
+class TestCacheCommitHashForSpecificRevision:
+    def test_ref_in_use_by_another_process(self, tmp_path: Path) -> None:
+        """On Windows, replacing a ref fails while a concurrent download has it open: don't fail the download."""
+        ref_path = tmp_path / "refs" / "main"
+        _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "a" * 40)
+
+        with patch("huggingface_hub.file_download.os.replace", side_effect=PermissionError("Access is denied")):
+            _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "b" * 40)
+
+        assert ref_path.read_text() == "a" * 40
+        assert sorted(p.name for p in ref_path.parent.iterdir()) == ["main"]  # no leftover temporary file
 
 
 class TestNormalizeEtag:
