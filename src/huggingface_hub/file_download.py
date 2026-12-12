@@ -753,7 +753,15 @@ def _cache_commit_hash_for_specific_revision(storage_folder: str, revision: str,
             # a partially written ref.
             tmp_path = ref_path.with_name(f"{ref_path.name}.{uuid.uuid4().hex[:8]}.tmp")
             tmp_path.write_text(commit_hash)
-            os.replace(tmp_path, ref_path)
+            try:
+                os.replace(tmp_path, ref_path)
+            except PermissionError:
+                # On Windows, a file can't be replaced while another process has it open, e.g. a concurrent
+                # download of the same repo reading this ref. Keep the current ref instead of failing the download.
+                pass
+            finally:
+                # Never leave the temporary file behind: it would be listed as a ref of its own.
+                tmp_path.unlink(missing_ok=True)
 
 
 @validate_hf_hub_args
