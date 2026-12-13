@@ -586,3 +586,79 @@ async def test_async_stream_closes_on_done():
 
     assert output == []
     response.aclose.assert_awaited()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["chat_completion", "text_generation"])
+async def test_async_stream_public_api_close(method):
+    read_started = asyncio.Event()
+    connection_closed = asyncio.Event()
+
+    async def mock_lines():
+        read_started.set()
+        await connection_closed.wait()
+
+        raise httpx2.ReadError("Connection closed")
+        yield ""
+
+    response = MagicMock()
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock(
+        side_effect=connection_closed.set
+    )
+
+    client = AsyncInferenceClient(
+        model="http://localhost:8000",
+        token="test-token",
+    )
+
+    raw_stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            client, response
+        )
+    )
+
+    with patch.object(
+        client,
+        "_inner_post",
+        AsyncMock(return_value=raw_stream),
+    ):
+        if method == "chat_completion":
+            stream = await client.chat_completion(
+                messages=[
+                    {"role": "user", "content": "Hello"}
+                ],
+                stream=True,
+            )
+        else:
+            stream = await client.text_generation(
+                "Hello", stream=True
+            )
+
+        async def consume():
+            return [chunk async for chunk in stream]
+
+        consumer = asyncio.create_task(consume())
+
+        try:
+            await asyncio.wait_for(
+                read_started.wait(), timeout=5
+            )
+
+            await stream.close()
+
+            result = await asyncio.wait_for(
+                consumer, timeout=5
+            )
+
+            assert result == []
+            response.aclose.assert_awaited()
+
+        finally:
+            if not consumer.done():
+                consumer.cancel()
+                await asyncio.gather(
+                    consumer, return_exceptions=True
+                )
+
+            await raw_stream.close()
+            await client.close()
