@@ -23,12 +23,12 @@ For completeness we also run a test on a simple task (`test_async_sentence_simil
 work as well.
 """
 
+import asyncio
 import inspect
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import httpx2
 import numpy as np
-import asyncio
 import pytest
 
 import huggingface_hub.inference._common
@@ -281,7 +281,8 @@ def test_sync_vs_async_signatures() -> None:
 
     # Post: this is not automatically tested. No need to test its signature separately.
 
-    # text-generation/chat-completion: return type changes from Iterable[...] to AsyncIterable[...] but input parameters are the same
+    # text-generation/chat-completion: return types change from Iterable to AsyncStream.
+    # Input parameters remain the same.
     for name in ["text_generation", "chat_completion"]:
         sync_method = getattr(client, name)
         assert not inspect.iscoroutinefunction(sync_method)
@@ -439,6 +440,7 @@ async def test_use_async_with_inference_client():
             pass
     mock_close.assert_called_once()
 
+
 @pytest.mark.asyncio
 async def test_async_stream_transport_close():
     read_started = asyncio.Event()
@@ -450,19 +452,13 @@ async def test_async_stream_transport_close():
         yield "data: [DONE]"
 
     response = MagicMock()
+    response.is_closed = False
     response.aiter_lines.side_effect = mock_lines
     response.aclose = AsyncMock()
 
-    raw_stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    raw_stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
-    stream = (
-        huggingface_hub.inference._common
-        ._async_stream_chat_completion_response(raw_stream)
-    )
+    stream = huggingface_hub.inference._common._async_stream_chat_completion_response(raw_stream)
 
     async def consume():
         async for chunk in stream:
@@ -471,9 +467,7 @@ async def test_async_stream_transport_close():
     consumer = asyncio.create_task(consume())
 
     try:
-        await asyncio.wait_for(
-            read_started.wait(), timeout=5
-        )
+        await asyncio.wait_for(read_started.wait(), timeout=5)
 
         await stream.close()
         response.aclose.assert_awaited()
@@ -482,6 +476,7 @@ async def test_async_stream_transport_close():
         release_read.set()
         await asyncio.wait_for(consumer, timeout=5)
         await raw_stream.close()
+
 
 @pytest.mark.asyncio
 async def test_async_stream_close_interrupts_read():
@@ -497,21 +492,13 @@ async def test_async_stream_close_interrupts_read():
         yield ""
 
     response = MagicMock()
+    response.is_closed = False
     response.aiter_lines.side_effect = mock_lines
-    response.aclose = AsyncMock(
-        side_effect=connection_closed.set
-    )
+    response.aclose = AsyncMock(side_effect=connection_closed.set)
 
-    raw_stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    raw_stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
-    stream = (
-        huggingface_hub.inference._common
-        ._async_stream_chat_completion_response(raw_stream)
-    )
+    stream = huggingface_hub.inference._common._async_stream_chat_completion_response(raw_stream)
 
     async def consume():
         async for chunk in stream:
@@ -520,9 +507,7 @@ async def test_async_stream_close_interrupts_read():
     consumer = asyncio.create_task(consume())
 
     try:
-        await asyncio.wait_for(
-            read_started.wait(), timeout=5
-        )
+        await asyncio.wait_for(read_started.wait(), timeout=5)
 
         await stream.close()
 
@@ -533,11 +518,10 @@ async def test_async_stream_close_interrupts_read():
     finally:
         if not consumer.done():
             consumer.cancel()
-            await asyncio.gather(
-                consumer, return_exceptions=True
-            )
+            await asyncio.gather(consumer, return_exceptions=True)
 
         await raw_stream.close()
+
 
 @pytest.mark.asyncio
 async def test_async_stream_unexpected_read_error():
@@ -547,14 +531,11 @@ async def test_async_stream_unexpected_read_error():
         yield ""
 
     response = MagicMock()
+    response.is_closed = False
     response.aiter_lines.side_effect = mock_lines
     response.aclose = AsyncMock()
 
-    stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
     with pytest.raises(httpx2.ReadError, match="Network failure"):
         async for _ in stream:
@@ -562,30 +543,26 @@ async def test_async_stream_unexpected_read_error():
 
     response.aclose.assert_awaited()
 
+
 @pytest.mark.asyncio
 async def test_async_stream_closes_on_done():
     async def mock_lines():
         yield "data: [DONE]"
 
     response = MagicMock()
+    response.is_closed = False
     response.aiter_lines.side_effect = mock_lines
     response.aclose = AsyncMock()
 
-    raw_stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    raw_stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
-    stream = (
-        huggingface_hub.inference._common
-        ._async_stream_chat_completion_response(raw_stream)
-    )
+    stream = huggingface_hub.inference._common._async_stream_chat_completion_response(raw_stream)
 
     output = [chunk async for chunk in stream]
 
     assert output == []
     response.aclose.assert_awaited()
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["chat_completion", "text_generation"])
@@ -601,21 +578,16 @@ async def test_async_stream_public_api_close(method):
         yield ""
 
     response = MagicMock()
+    response.is_closed = False
     response.aiter_lines.side_effect = mock_lines
-    response.aclose = AsyncMock(
-        side_effect=connection_closed.set
-    )
+    response.aclose = AsyncMock(side_effect=connection_closed.set)
 
     client = AsyncInferenceClient(
         model="http://localhost:8000",
         token="test-token",
     )
 
-    raw_stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            client, response
-        )
-    )
+    raw_stream = huggingface_hub.inference._common._async_yield_from(client, response)
 
     with patch.object(
         client,
@@ -624,15 +596,11 @@ async def test_async_stream_public_api_close(method):
     ):
         if method == "chat_completion":
             stream = await client.chat_completion(
-                messages=[
-                    {"role": "user", "content": "Hello"}
-                ],
+                messages=[{"role": "user", "content": "Hello"}],
                 stream=True,
             )
         else:
-            stream = await client.text_generation(
-                "Hello", stream=True
-            )
+            stream = await client.text_generation("Hello", stream=True)
 
         async def consume():
             return [chunk async for chunk in stream]
@@ -640,15 +608,11 @@ async def test_async_stream_public_api_close(method):
         consumer = asyncio.create_task(consume())
 
         try:
-            await asyncio.wait_for(
-                read_started.wait(), timeout=5
-            )
+            await asyncio.wait_for(read_started.wait(), timeout=5)
 
             await stream.close()
 
-            result = await asyncio.wait_for(
-                consumer, timeout=5
-            )
+            result = await asyncio.wait_for(consumer, timeout=5)
 
             assert result == []
             response.aclose.assert_awaited()
@@ -656,23 +620,19 @@ async def test_async_stream_public_api_close(method):
         finally:
             if not consumer.done():
                 consumer.cancel()
-                await asyncio.gather(
-                    consumer, return_exceptions=True
-                )
+                await asyncio.gather(consumer, return_exceptions=True)
 
             await raw_stream.close()
             await client.close()
 
+
 @pytest.mark.asyncio
 async def test_async_stream_close_before_iteration():
     response = MagicMock()
+    response.is_closed = False
     response.aclose = AsyncMock()
 
-    stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
     await stream.close()
 
@@ -681,22 +641,21 @@ async def test_async_stream_close_before_iteration():
     assert [line async for line in stream] == []
     response.aiter_lines.assert_not_called()
 
+
 @pytest.mark.asyncio
 async def test_async_stream_repeated_close():
     response = MagicMock()
+    response.is_closed = False
     response.aclose = AsyncMock()
 
-    stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
     await stream.close()
     await stream.close()
     await stream.close()
 
     response.aclose.assert_awaited_once()
+
 
 @pytest.mark.asyncio
 async def test_async_stream_aclose_compatibility():
@@ -705,14 +664,11 @@ async def test_async_stream_aclose_compatibility():
         yield "second"
 
     response = MagicMock()
+    response.is_closed = False
     response.aiter_lines.side_effect = mock_lines
     response.aclose = AsyncMock()
 
-    stream = (
-        huggingface_hub.inference._common._async_yield_from(
-            MagicMock(), response
-        )
-    )
+    stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
     assert await anext(stream) == "first"
 
