@@ -273,18 +273,22 @@ def _stream_text_generation_response(
             yield output
 
 
-async def _async_stream_text_generation_response(
-    output_lines: AsyncIterable[str], details: bool
-) -> AsyncIterable[str] | AsyncIterable[TextGenerationStreamOutput]:
-    """Used in `AsyncInferenceClient.text_generation`."""
-    # Parse ServerSentEvents
-    async for line in output_lines:
-        try:
-            output = _format_text_generation_stream_output(line, details)
-        except StopIteration:
-            break
-        if output is not None:
-            yield output
+def _async_stream_text_generation_response(
+    output_lines, details: bool
+):
+    async def iterate():
+        async for line in output_lines:
+            try:
+                output = _format_text_generation_stream_output(
+                    line, details
+                )
+            except StopIteration:
+                break
+
+            if output is not None:
+                yield output
+
+    return AsyncStream(iterate(), output_lines.close)
 
 
 def _format_text_generation_stream_output(line: str, details: bool) -> str | TextGenerationStreamOutput | None:
@@ -320,17 +324,18 @@ def _stream_chat_completion_response(
             yield output
 
 
-async def _async_stream_chat_completion_response(
-    lines: AsyncIterable[str],
-) -> AsyncIterable[ChatCompletionStreamOutput]:
-    """Used in `AsyncInferenceClient.chat_completion`."""
-    async for line in lines:
-        try:
-            output = _format_chat_completion_stream_output(line)
-        except StopIteration:
-            break
-        if output is not None:
-            yield output
+def _async_stream_chat_completion_response(lines):
+    async def iterate():
+        async for line in lines:
+            try:
+                output = _format_chat_completion_stream_output(line)
+            except StopIteration:
+                break
+
+            if output is not None:
+                yield output
+
+    return AsyncStream(iterate(), lines.close)
 
 
 def _format_chat_completion_stream_output(
@@ -358,13 +363,56 @@ def _format_chat_completion_stream_output(
 def _yield_from(client: "InferenceClient", response: httpx2.Response) -> Iterable[str]:
     yield from response.iter_lines()
 
+class AsyncStream:
+    def __init__(self, iterator, close_callback):
+        self._iterator = iterator
+        self._close_callback = close_callback
+        self._close_requested = False
 
-async def _async_yield_from(client: "AsyncInferenceClient", response: httpx2.Response) -> AsyncIterable[str]:
-    try:
-        async for line in response.aiter_lines():
-            yield line.strip()
-    finally:
-        await response.aclose()
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self._close_requested:
+            raise StopAsyncIteration
+
+        try:
+            item = await self._iterator.__anext__()
+        except httpx2.ReadError:
+            if self._close_requested:
+                raise StopAsyncIteration from None
+            raise
+
+        if self._close_requested:
+            raise StopAsyncIteration
+
+        return item
+
+    async def close(self):
+       if self._close_requested:
+            return
+       self._close_requested = True
+       try:
+           await self._close_callback()
+       except BaseException:
+           self._close_requested = False
+           raise
+
+    async def aclose(self):
+        await self._iterator.aclose()
+
+def _async_yield_from(
+    client: "AsyncInferenceClient",
+    response: httpx2.Response
+):
+    async def iterate():
+        try:
+            async for line in response.aiter_lines():
+                yield line.strip()
+        finally:
+            await response.aclose()
+
+    return AsyncStream(iterate(), response.aclose)
 
 
 # "TGI servers" are servers running with the `text-generation-inference` backend.
