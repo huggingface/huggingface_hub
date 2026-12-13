@@ -466,7 +466,7 @@ def http_get(
                     new_resume_size += len(chunk)
                     # Some data has been downloaded from the server so we reset the number of retries.
                     _nb_retries = 5
-        except (httpx2.ConnectError, httpx2.TimeoutException, httpx2.RemoteProtocolError) as e:
+        except (httpx2.ConnectError, httpx2.TimeoutException, httpx2.RemoteProtocolError, httpx2.ReadError) as e:
             # Retry transient failures both when opening the stream and while reading its body.
             if _nb_retries <= 0:
                 logger.warning("Error while downloading from %s: %s\nMax retries exceeded.", url, str(e))
@@ -1862,7 +1862,12 @@ def _get_metadata_or_catch_error(
         except httpx2.ProxyError:
             # Actually raise on proxy error
             raise
-        except (httpx2.ConnectError, httpx2.TimeoutException, OfflineModeIsEnabled) as error:
+        except (
+            httpx2.NetworkError,
+            httpx2.TimeoutException,
+            httpx2.RemoteProtocolError,
+            OfflineModeIsEnabled,
+        ) as error:
             # Otherwise, our Internet connection is down.
             # etag is None
             head_error_call = error
