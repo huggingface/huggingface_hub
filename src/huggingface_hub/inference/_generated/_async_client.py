@@ -24,7 +24,7 @@ import os
 import re
 import warnings
 from contextlib import AsyncExitStack
-from typing import TYPE_CHECKING, Any, AsyncIterable, Literal, Optional, Union, overload
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union, overload
 
 import httpx2
 
@@ -96,7 +96,7 @@ from huggingface_hub.utils import (
     validate_hf_hub_args,
 )
 
-from .._common import _async_yield_from
+from .._common import AsyncStream, _async_yield_from
 
 
 if TYPE_CHECKING:
@@ -249,16 +249,16 @@ class AsyncInferenceClient:
     @overload
     async def _inner_post(  # type: ignore[misc]
         self, request_parameters: RequestParameters, *, stream: Literal[True] = ...
-    ) -> AsyncIterable[str]: ...
+    ) -> AsyncStream[str]: ...
 
     @overload
     async def _inner_post(
         self, request_parameters: RequestParameters, *, stream: bool = False
-    ) -> bytes | AsyncIterable[str]: ...
+    ) -> bytes | AsyncStream[str]: ...
 
     async def _inner_post(
         self, request_parameters: RequestParameters, *, stream: bool = False
-    ) -> bytes | AsyncIterable[str]:
+    ) -> bytes | AsyncStream[str]:
         """Make a request to the inference server."""
 
         # TODO: this should be handled in provider helpers directly
@@ -522,7 +522,7 @@ class AsyncInferenceClient:
         top_logprobs: int | None = None,
         top_p: float | None = None,
         extra_body: dict | None = None,
-    ) -> AsyncIterable[ChatCompletionStreamOutput]: ...
+    ) -> AsyncStream[ChatCompletionStreamOutput]: ...
 
     @overload
     async def chat_completion(
@@ -548,7 +548,7 @@ class AsyncInferenceClient:
         top_logprobs: int | None = None,
         top_p: float | None = None,
         extra_body: dict | None = None,
-    ) -> ChatCompletionOutput | AsyncIterable[ChatCompletionStreamOutput]: ...
+    ) -> ChatCompletionOutput | AsyncStream[ChatCompletionStreamOutput]: ...
 
     async def chat_completion(
         self,
@@ -574,7 +574,7 @@ class AsyncInferenceClient:
         top_logprobs: int | None = None,
         top_p: float | None = None,
         extra_body: dict | None = None,
-    ) -> ChatCompletionOutput | AsyncIterable[ChatCompletionStreamOutput]:
+    ) -> ChatCompletionOutput | AsyncStream[ChatCompletionStreamOutput]:
         """
         A method for completing conversations using a specified language model.
 
@@ -2000,7 +2000,7 @@ class AsyncInferenceClient:
         truncate: int | None = None,
         typical_p: float | None = None,
         watermark: bool | None = None,
-    ) -> AsyncIterable[TextGenerationStreamOutput]: ...
+    ) -> AsyncStream[TextGenerationStreamOutput]: ...
 
     @overload
     async def text_generation(
@@ -2058,7 +2058,7 @@ class AsyncInferenceClient:
         truncate: int | None = None,
         typical_p: float | None = None,
         watermark: bool | None = None,
-    ) -> AsyncIterable[str]: ...
+    ) -> AsyncStream[str]: ...
 
     @overload
     async def text_generation(
@@ -2116,7 +2116,7 @@ class AsyncInferenceClient:
         truncate: int | None = None,
         typical_p: float | None = None,
         watermark: bool | None = None,
-    ) -> str | TextGenerationOutput | AsyncIterable[str] | AsyncIterable[TextGenerationStreamOutput]: ...
+    ) -> str | TextGenerationOutput | AsyncStream[str] | AsyncStream[TextGenerationStreamOutput]: ...
 
     async def text_generation(
         self,
@@ -2144,7 +2144,7 @@ class AsyncInferenceClient:
         truncate: int | None = None,
         typical_p: float | None = None,
         watermark: bool | None = None,
-    ) -> str | TextGenerationOutput | AsyncIterable[str] | AsyncIterable[TextGenerationStreamOutput]:
+    ) -> str | TextGenerationOutput | AsyncStream[str] | AsyncStream[TextGenerationStreamOutput]:
         """
         Given a prompt, generate the following text.
 
@@ -2210,10 +2210,10 @@ class AsyncInferenceClient:
                 Watermarking with [A Watermark for Large Language Models](https://arxiv.org/abs/2301.10226)
 
         Returns:
-            `Union[str, TextGenerationOutput, AsyncIterable[str], AsyncIterable[TextGenerationStreamOutput]]`:
+            `Union[str, TextGenerationOutput, AsyncStream[str], AsyncStream[TextGenerationStreamOutput]]`:
             Generated text returned from the server:
             - if `stream=False` and `details=False`, the generated text is returned as a `str` (default)
-            - if `stream=True` and `details=False`, the generated text is returned token by token as a `AsyncIterable[str]`
+            - if `stream=True` and `details=False`, the generated text is returned token by token as a `AsyncStream[str]`
             - if `stream=False` and `details=True`, the generated text is returned with more details as a [`~huggingface_hub.TextGenerationOutput`]
             - if `details=True` and `stream=True`, the generated text is returned token by token as a iterable of [`~huggingface_hub.TextGenerationStreamOutput`]
 

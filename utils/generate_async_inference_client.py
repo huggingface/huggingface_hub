@@ -139,7 +139,7 @@ def _add_imports(code: str) -> str:
         repl=(
             r"\1"
             + "import asyncio\n"
-            + "from .._common import _async_yield_from\n"
+            + "from .._common import AsyncStream, _async_yield_from\n"
             + "from huggingface_hub.utils import get_async_session\n"
             + "from typing import AsyncIterable\n"
             + "from contextlib import AsyncExitStack\n"
@@ -313,6 +313,17 @@ def _adapt_text_generation_to_async(code: str) -> str:
         "Iterable[",
         "AsyncIterable[",
     )
+
+    # Expose transport-level closure on inference streams.
+    for stream_type in (
+        "str",
+        "ChatCompletionStreamOutput",
+        "TextGenerationStreamOutput",
+    ):
+        code = code.replace(
+            f"AsyncIterable[{stream_type}]",
+            f"AsyncStream[{stream_type}]",
+        )
 
     return code
 
