@@ -28,6 +28,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import httpx2
 import numpy as np
+import asyncio
 import pytest
 
 import huggingface_hub.inference._common
@@ -437,3 +438,126 @@ async def test_use_async_with_inference_client():
         async with AsyncInferenceClient():
             pass
     mock_close.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_async_stream_transport_close():
+    read_started = asyncio.Event()
+    release_read = asyncio.Event()
+
+    async def mock_lines():
+        read_started.set()
+        await release_read.wait()
+        yield "data: [DONE]"
+
+    response = MagicMock()
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock()
+
+    raw_stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    stream = (
+        huggingface_hub.inference._common
+        ._async_stream_chat_completion_response(raw_stream)
+    )
+
+    async def consume():
+        async for chunk in stream:
+            pass
+
+    consumer = asyncio.create_task(consume())
+
+    try:
+        await asyncio.wait_for(
+            read_started.wait(), timeout=5
+        )
+
+        await stream.close()
+        response.aclose.assert_awaited()
+
+    finally:
+        release_read.set()
+        await asyncio.wait_for(consumer, timeout=5)
+        await raw_stream.close()
+
+@pytest.mark.asyncio
+async def test_async_stream_close_interrupts_read():
+    read_started = asyncio.Event()
+    connection_closed = asyncio.Event()
+
+    async def mock_lines():
+        read_started.set()
+        await connection_closed.wait()
+        raise httpx2.ReadError("Connection closed")
+
+        # Makes this function an async generator.
+        yield ""
+
+    response = MagicMock()
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock(
+        side_effect=connection_closed.set
+    )
+
+    raw_stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    stream = (
+        huggingface_hub.inference._common
+        ._async_stream_chat_completion_response(raw_stream)
+    )
+
+    async def consume():
+        async for chunk in stream:
+            pass
+
+    consumer = asyncio.create_task(consume())
+
+    try:
+        await asyncio.wait_for(
+            read_started.wait(), timeout=5
+        )
+
+        await stream.close()
+
+        await asyncio.wait_for(consumer, timeout=5)
+
+        assert connection_closed.is_set()
+
+    finally:
+        if not consumer.done():
+            consumer.cancel()
+            await asyncio.gather(
+                consumer, return_exceptions=True
+            )
+
+        await raw_stream.close()
+
+@pytest.mark.asyncio
+async def test_async_stream_unexpected_read_error():
+    async def mock_lines():
+        if True:
+            raise httpx2.ReadError("Network failure")
+        yield ""
+
+    response = MagicMock()
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock()
+
+    stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    with pytest.raises(httpx2.ReadError, match="Network failure"):
+        async for _ in stream:
+            pass
+
+    response.aclose.assert_awaited()
