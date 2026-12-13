@@ -37,6 +37,7 @@ from huggingface_hub.errors import (
 
 from ..utils import get_session, is_numpy_available, is_pillow_available
 from ._generated.types import ChatCompletionStreamOutput, TextGenerationStreamOutput
+from typing import AsyncGenerator, Awaitable, Callable, Generic, TypeVar
 
 
 if TYPE_CHECKING:
@@ -274,8 +275,10 @@ def _stream_text_generation_response(
 
 
 def _async_stream_text_generation_response(
-    output_lines, details: bool
-):
+    output_lines: "AsyncStream[str]",
+    details: bool,
+) -> "AsyncStream[str | TextGenerationStreamOutput]":
+    """Used in `AsyncInferenceClient.text_generation`."""
     async def iterate():
         async for line in output_lines:
             try:
@@ -324,7 +327,10 @@ def _stream_chat_completion_response(
             yield output
 
 
-def _async_stream_chat_completion_response(lines):
+def _async_stream_chat_completion_response(
+    lines: "AsyncStream[str]",
+) -> "AsyncStream[ChatCompletionStreamOutput]":
+    """Used in `AsyncInferenceClient.chat_completion`."""
     async def iterate():
         async for line in lines:
             try:
@@ -363,16 +369,24 @@ def _format_chat_completion_stream_output(
 def _yield_from(client: "InferenceClient", response: httpx2.Response) -> Iterable[str]:
     yield from response.iter_lines()
 
-class AsyncStream:
-    def __init__(self, iterator, close_callback):
+T = TypeVar("T")
+
+class AsyncStream(Generic[T]):
+    """An asynchronous stream with transport-level closure support."""
+
+    def __init__(
+        self,
+        iterator: AsyncGenerator[T, None],
+        close_callback: Callable[[], Awaitable[None]],
+    ) -> None:
         self._iterator = iterator
         self._close_callback = close_callback
         self._close_requested = False
 
-    def __aiter__(self):
+    def __aiter__(self) -> "AsyncStream[T]":
         return self
 
-    async def __anext__(self):
+    async def __anext__(self) -> T:
         if self._close_requested:
             raise StopAsyncIteration
 
@@ -388,23 +402,26 @@ class AsyncStream:
 
         return item
 
-    async def close(self):
-       if self._close_requested:
+    async def close(self) -> None:
+        """Request closure of the underlying HTTP response."""
+        if self._close_requested:
             return
-       self._close_requested = True
-       try:
-           await self._close_callback()
-       except BaseException:
-           self._close_requested = False
-           raise
 
-    async def aclose(self):
+        self._close_requested = True
+
+        try:
+            await self._close_callback()
+        except BaseException:
+            self._close_requested = False
+            raise
+
+    async def aclose(self) -> None:
         await self._iterator.aclose()
 
 def _async_yield_from(
     client: "AsyncInferenceClient",
-    response: httpx2.Response
-):
+    response: httpx2.Response,
+) -> AsyncStream[str]:
     async def iterate():
         try:
             async for line in response.aiter_lines():
