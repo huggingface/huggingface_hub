@@ -745,7 +745,15 @@ def _cache_commit_hash_for_specific_revision(storage_folder: str, revision: str,
     if revision != commit_hash:
         ref_path = Path(storage_folder) / "refs" / revision
         ref_path.parent.mkdir(parents=True, exist_ok=True)
-        if not ref_path.exists() or commit_hash != ref_path.read_text():
+
+        def _already_cached() -> bool:
+            try:
+                return ref_path.read_text() == commit_hash
+            except (FileNotFoundError, PermissionError):
+                # Missing, or (on Windows) being replaced by a concurrent download right now.
+                return False
+
+        if not _already_cached():
             # Update ref only if has been updated. Could cause useless error in case
             # repo is already cached and user doesn't have write access to cache folder.
             # See https://github.com/huggingface/huggingface_hub/issues/1216.
@@ -754,11 +762,19 @@ def _cache_commit_hash_for_specific_revision(storage_folder: str, revision: str,
             tmp_path = ref_path.with_name(f"{ref_path.name}.{uuid.uuid4().hex[:8]}.tmp")
             tmp_path.write_text(commit_hash)
             try:
-                os.replace(tmp_path, ref_path)
-            except PermissionError:
-                # On Windows, a file can't be replaced while another process has it open, e.g. a concurrent
-                # download of the same repo reading this ref. Keep the current ref instead of failing the download.
-                pass
+                for attempt in range(5):
+                    try:
+                        os.replace(tmp_path, ref_path)
+                        break
+                    except PermissionError:
+                        # On Windows, a file can't be replaced while another process has it open, e.g. a concurrent
+                        # download of the same repo. Nothing to do if that one already wrote this commit hash,
+                        # otherwise retry: the file is only held briefly. A ref that can't be written still raises.
+                        if _already_cached():
+                            break
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.05 * (attempt + 1))
             finally:
                 # Never leave the temporary file behind: it would be listed as a ref of its own.
                 tmp_path.unlink(missing_ok=True)

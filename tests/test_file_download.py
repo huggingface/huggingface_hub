@@ -1623,13 +1623,32 @@ class TestCreateSymlink:
 
 
 class TestCacheCommitHashForSpecificRevision:
-    def test_ref_in_use_by_another_process(self, tmp_path: Path) -> None:
-        """On Windows, replacing a ref fails while a concurrent download has it open: don't fail the download."""
+    def test_ref_briefly_in_use_by_another_process(self, tmp_path: Path) -> None:
+        """On Windows, replacing a ref fails while a concurrent download has it open: retry."""
+        ref_path = tmp_path / "refs" / "main"
+        _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "a" * 40)
+
+        real_replace, calls = os.replace, []
+
+        def replace_fails_once(src, dst):
+            calls.append(src)
+            if len(calls) == 1:
+                raise PermissionError("Access is denied")
+            real_replace(src, dst)
+
+        with patch("huggingface_hub.file_download.os.replace", side_effect=replace_fails_once):
+            _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "b" * 40)
+
+        assert ref_path.read_text() == "b" * 40
+        assert sorted(p.name for p in ref_path.parent.iterdir()) == ["main"]
+
+    def test_ref_that_cannot_be_replaced_raises(self, tmp_path: Path) -> None:
         ref_path = tmp_path / "refs" / "main"
         _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "a" * 40)
 
         with patch("huggingface_hub.file_download.os.replace", side_effect=PermissionError("Access is denied")):
-            _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "b" * 40)
+            with pytest.raises(PermissionError):
+                _cache_commit_hash_for_specific_revision(str(tmp_path), "main", "b" * 40)
 
         assert ref_path.read_text() == "a" * 40
         assert sorted(p.name for p in ref_path.parent.iterdir()) == ["main"]  # no leftover temporary file
