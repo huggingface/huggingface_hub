@@ -785,6 +785,12 @@ def test_execute_plan_download_keeps_remote_mtime(tmp_path):
         ({"include_patterns": ["logs/"]}, "train.py", False),
         ({"filter_rules": [("-", "logs/")]}, "logs/a.txt", False),
         ({"exclude_patterns": ["logs\\"]}, "logs/a.txt", False),
+        # A leading "./" is stripped: a pattern copied from a shell path matches the bucket paths underneath
+        ({"include_patterns": ["./logs/a.txt"]}, "logs/a.txt", True),
+        ({"exclude_patterns": ["./logs/"]}, "logs/a.txt", False),
+        ({"filter_rules": [("-", "./data/*.bin")]}, "data/x.bin", False),
+        ({"include_patterns": [".\\data\\*"]}, "data/x.bin", True),
+        ({"include_patterns": ["./*.txt"]}, "a.txt", True),
     ],
 )
 def test_filter_matcher(kwargs, path, expected):

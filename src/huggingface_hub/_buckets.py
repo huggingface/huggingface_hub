@@ -363,7 +363,11 @@ class SyncPlan:
 
 
 def _normalize_pattern(pattern: str) -> str:
-    return _add_wildcard_to_directories(_normalize_separators(pattern))
+    pattern = _normalize_separators(pattern)
+    # A pattern written like a shell path (`./data/*.txt`) never matches a bucket path, which has no `./` prefix.
+    while pattern.startswith("./"):
+        pattern = pattern[2:]
+    return _add_wildcard_to_directories(pattern)
 
 
 class FilterMatcher:
