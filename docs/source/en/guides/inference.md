@@ -485,3 +485,41 @@ being sent to the API.
 >>> client.image_classification("https://upload.wikimedia.org/wikipedia/commons/thumb/4/43/Cute_dog.jpg/320px-Cute_dog.jpg")
 [{'score': 0.9779096841812134, 'label': 'Blenheim spaniel'}, ...]
 ```
+
+### Closing an asynchronous stream
+
+When using `stream=True` with `AsyncInferenceClient.chat_completion` or
+`AsyncInferenceClient.text_generation`, you can close the stream from
+another asynchronous task using `await stream.close()`.
+
+```python
+import asyncio
+
+from huggingface_hub import AsyncInferenceClient
+
+
+async def main():
+    async with AsyncInferenceClient() as client:
+        stream = await client.chat_completion(
+            model="your-model",
+            messages=[{"role": "user", "content": "Tell me a story"}],
+            stream=True,
+        )
+
+        async def consume():
+            async for chunk in stream:
+                print(chunk.choices[0].delta.content or "", end="")
+
+        consumer = asyncio.create_task(consume())
+
+        await asyncio.sleep(2)
+        await stream.close()
+        await consumer
+
+
+asyncio.run(main())
+```
+
+Closing a stream closes its underlying HTTP response without requiring
+the entire inference client to be closed. This does not guarantee that
+generation stops on the inference provider's server.
