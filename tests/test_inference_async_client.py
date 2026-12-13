@@ -679,6 +679,7 @@ async def test_async_stream_aclose_compatibility():
     with pytest.raises(StopAsyncIteration):
         await anext(stream)
 
+
 @pytest.mark.asyncio
 async def test_async_stream_concurrent_close():
     close_started = asyncio.Event()
@@ -692,9 +693,7 @@ async def test_async_stream_concurrent_close():
     response.is_closed = False
     response.aclose = AsyncMock(side_effect=close_response)
 
-    stream = huggingface_hub.inference._common._async_yield_from(
-        MagicMock(), response
-    )
+    stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
 
     first = asyncio.create_task(stream.close())
     await asyncio.wait_for(close_started.wait(), timeout=5)
@@ -706,8 +705,55 @@ async def test_async_stream_concurrent_close():
         assert not second.done()
     finally:
         release_close.set()
-        await asyncio.wait_for(
-            asyncio.gather(first, second), timeout=5
-        )
+        await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
 
     response.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_async_stream_finalizes_generator():
+    finalized = asyncio.Event()
+
+    async def iterate():
+        try:
+            yield "first"
+            yield "second"
+        finally:
+            finalized.set()
+
+    close_callback = AsyncMock()
+
+    stream = huggingface_hub.inference._common.AsyncStream(iterate(), close_callback)
+
+    assert await anext(stream) == "first"
+
+    await stream.close()
+
+    assert finalized.is_set()
+    close_callback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_async_stream_closes_response_once():
+    response = MagicMock()
+    response.is_closed = False
+
+    async def close_response():
+        response.is_closed = True
+
+    async def mock_lines():
+        yield "first"
+        yield "second"
+
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock(side_effect=close_response)
+
+    stream = huggingface_hub.inference._common._async_yield_from(MagicMock(), response)
+
+    assert await anext(stream) == "first"
+
+    await stream.close()
+    await stream.close()
+
+    response.aclose.assert_awaited_once()
+    assert response.is_closed

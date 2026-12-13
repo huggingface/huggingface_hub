@@ -436,9 +436,14 @@ class AsyncStream(Generic[T]):
 
             try:
                 await self._close_callback()
+
+                if not self._iterator.ag_running:
+                    await self._iterator.aclose()
+
             except BaseException:
                 self._close_requested = False
                 raise
+
     async def aclose(self) -> None:
         await self._iterator.aclose()
 
