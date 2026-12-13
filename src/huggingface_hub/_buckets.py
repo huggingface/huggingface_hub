@@ -364,9 +364,12 @@ class SyncPlan:
 
 def _normalize_pattern(pattern: str) -> str:
     pattern = _normalize_separators(pattern)
-    # A pattern written like a shell path (`./data/*.txt`) never matches a bucket path, which has no `./` prefix.
-    while pattern.startswith("./"):
-        pattern = pattern[2:]
+    if pattern.startswith("./"):
+        # A pattern written like a shell path (`./data/*.txt`) never matches a bucket path, which has no `./` prefix.
+        # `./` on its own means the current directory, so it selects everything.
+        while pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern or "*"
     return _add_wildcard_to_directories(pattern)
 
 
