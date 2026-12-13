@@ -1699,8 +1699,11 @@ def get_hf_file_metadata(
     )
     hf_headers["Accept-Encoding"] = "identity"  # prevent any compression => we want to know the real size of the file
     # For Xet files, ask the Hub for file info (200) instead of a 302 to the CDN: browsers (Pyodide) never expose
-    # the headers of an intermediate redirect, so X-Repo-Commit would be lost. Ignored for non-Xet files.
-    hf_headers.setdefault("Accept", "application/vnd.xet-fileinfo+json")
+    # the headers of an intermediate redirect, so X-Repo-Commit would be lost. Include a `*/*` fallback so mirrors
+    # and proxies (e.g. Artifactory) that do not support Xet do not respond with 406 Not Acceptable, and skip
+    # requesting Xet file info altogether when Xet is disabled via HF_HUB_DISABLE_XET.
+    if not constants.HF_HUB_DISABLE_XET and not any(k.lower() == "accept" for k in hf_headers):
+        hf_headers["Accept"] = "application/vnd.xet-fileinfo+json, */*;q=0.8"
 
     # Retrieve metadata
     response = _httpx2_follow_hub_redirects_with_backoff(
