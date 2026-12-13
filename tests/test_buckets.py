@@ -655,6 +655,51 @@ def test_download_bucket_files_applies_remote_mode(tmp_path, size):
     assert stat.S_IMODE(os.stat(plain).st_mode) != 0o751
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes are not applied on Windows")
+def test_download_bucket_files_mode_keeps_owner_read_write(tmp_path):
+    # A remote mode of 0o444 / 0o000 must not leave the downloaded file unreadable or impossible to overwrite.
+    def fake_download(xet_info, dest):
+        with open(dest, "wb") as f:
+            f.write(b"data")
+
+    group = MagicMock()
+    group.__enter__.return_value.start_download_file.side_effect = fake_download
+    session = MagicMock()
+    session.new_file_download_group.return_value = group
+    ro = BucketFile(type="file", path="ro.txt", size=4, xetHash="abc", mode=0o100444)
+    none = BucketFile(type="file", path="none.txt", size=4, xetHash="abc", mode=0o100000)
+    api = HfApi(endpoint="https://hub.example", token="hf_fake")
+
+    with (
+        patch("huggingface_hub.utils._xet.get_xet_session", return_value=session),
+        patch.object(HfApi, "get_bucket_file_metadata"),
+    ):
+        api.download_bucket_files("user/bucket", [(ro, tmp_path / "ro.txt"), (none, tmp_path / "none.txt")])
+
+    assert stat.S_IMODE(os.stat(tmp_path / "ro.txt").st_mode) == 0o644
+    assert stat.S_IMODE(os.stat(tmp_path / "none.txt").st_mode) == 0o600
+    assert (tmp_path / "none.txt").read_bytes() == b"data"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes are not applied on Windows")
+def test_download_bucket_files_chmod_failure_is_not_fatal(tmp_path):
+    group = MagicMock()
+    group.__enter__.return_value.start_download_file.side_effect = lambda xet_info, dest: open(dest, "wb").close()
+    session = MagicMock()
+    session.new_file_download_group.return_value = group
+    remote = BucketFile(type="file", path="run.sh", size=0, xetHash="abc", mode=0o100755)
+    api = HfApi(endpoint="https://hub.example", token="hf_fake")
+
+    with (
+        patch("huggingface_hub.utils._xet.get_xet_session", return_value=session),
+        patch.object(HfApi, "get_bucket_file_metadata"),
+        patch("huggingface_hub.hf_api.os.chmod", side_effect=PermissionError("not owner")),
+    ):
+        api.download_bucket_files("user/bucket", [(remote, tmp_path / "run.sh")])
+
+    assert (tmp_path / "run.sh").exists()
+
+
 def test_bucket_file_mode():
     entry = {"type": "file", "path": "run.sh", "size": 1, "xetHash": "abc"}
     assert BucketFile(**entry, mode=0o100755).mode == 0o100755

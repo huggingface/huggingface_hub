@@ -15867,10 +15867,14 @@ class HfApi:
         def _apply_local_modes() -> None:
             # Keep the mode the uploader set (e.g. the executable bit). Only the rwx bits are applied, never
             # setuid/setgid/sticky from a remote object. Windows has no POSIX modes.
+            # The owner always keeps read/write so the file can be read right away and overwritten by a later download.
             if os.name == "nt":
                 return
             for path, mode in local_modes:
-                os.chmod(path, stat.S_IMODE(mode) & 0o777)
+                try:
+                    os.chmod(path, (stat.S_IMODE(mode) & 0o777) | 0o600)
+                except OSError as e:  # e.g. an existing file owned by another user
+                    logger.warning(f"Could not apply mode {oct(mode & 0o777)} to {path}: {e}")
 
         if len(non_zero_download_items) == 0 or first_valid_bucket_file is None:
             _apply_local_modes()
