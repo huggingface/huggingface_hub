@@ -279,17 +279,22 @@ def _async_stream_text_generation_response(
     details: bool,
 ) -> "AsyncStream[str | TextGenerationStreamOutput]":
     """Used in `AsyncInferenceClient.text_generation`."""
-    async def iterate():
-        async for line in output_lines:
-            try:
-                output = _format_text_generation_stream_output(
-                    line, details
-                )
-            except StopIteration:
-                break
+    async def iterate() -> AsyncGenerator[
+        str | TextGenerationStreamOutput, None
+    ]:
+        try:
+            async for line in output_lines:
+                try:
+                    output = _format_text_generation_stream_output(
+                        line, details
+                    )
+                except StopIteration:
+                    break
 
-            if output is not None:
-                yield output
+                if output is not None:
+                    yield output
+        finally:
+            await output_lines.close()
 
     return AsyncStream(iterate(), output_lines.close)
 
@@ -331,16 +336,21 @@ def _async_stream_chat_completion_response(
     lines: "AsyncStream[str]",
 ) -> "AsyncStream[ChatCompletionStreamOutput]":
     """Used in `AsyncInferenceClient.chat_completion`."""
-    async def iterate():
-        async for line in lines:
-            try:
-                output = _format_chat_completion_stream_output(line)
-            except StopIteration:
-                break
+    async def iterate() -> AsyncGenerator[
+        ChatCompletionStreamOutput, None
+    ]:
+        try:
+            async for line in lines:
+                try:
+                    output = _format_chat_completion_stream_output(line)
+                except StopIteration:
+                    break
 
-            if output is not None:
-                yield output
-
+                if output is not None:
+                    yield output
+        finally:
+            await lines.close()
+            
     return AsyncStream(iterate(), lines.close)
 
 
@@ -378,11 +388,13 @@ class AsyncStream(Generic[T]):
         self,
         iterator: AsyncGenerator[T, None],
         close_callback: Callable[[], Awaitable[None]],
+        owner: object | None = None,
     ) -> None:
         self._iterator = iterator
         self._close_callback = close_callback
         self._close_requested = False
-
+        self._owner = owner
+        
     def __aiter__(self) -> "AsyncStream[T]":
         return self
 
@@ -429,7 +441,9 @@ def _async_yield_from(
         finally:
             await response.aclose()
 
-    return AsyncStream(iterate(), response.aclose)
+    return AsyncStream(
+        iterate(), response.aclose, owner=client
+    )
 
 
 # "TGI servers" are servers running with the `text-generation-inference` backend.

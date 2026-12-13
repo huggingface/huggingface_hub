@@ -561,3 +561,28 @@ async def test_async_stream_unexpected_read_error():
             pass
 
     response.aclose.assert_awaited()
+
+@pytest.mark.asyncio
+async def test_async_stream_closes_on_done():
+    async def mock_lines():
+        yield "data: [DONE]"
+
+    response = MagicMock()
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock()
+
+    raw_stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    stream = (
+        huggingface_hub.inference._common
+        ._async_stream_chat_completion_response(raw_stream)
+    )
+
+    output = [chunk async for chunk in stream]
+
+    assert output == []
+    response.aclose.assert_awaited()
