@@ -662,3 +662,63 @@ async def test_async_stream_public_api_close(method):
 
             await raw_stream.close()
             await client.close()
+
+@pytest.mark.asyncio
+async def test_async_stream_close_before_iteration():
+    response = MagicMock()
+    response.aclose = AsyncMock()
+
+    stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    await stream.close()
+
+    response.aclose.assert_awaited_once()
+
+    assert [line async for line in stream] == []
+    response.aiter_lines.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_async_stream_repeated_close():
+    response = MagicMock()
+    response.aclose = AsyncMock()
+
+    stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    await stream.close()
+    await stream.close()
+    await stream.close()
+
+    response.aclose.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_async_stream_aclose_compatibility():
+    async def mock_lines():
+        yield "first"
+        yield "second"
+
+    response = MagicMock()
+    response.aiter_lines.side_effect = mock_lines
+    response.aclose = AsyncMock()
+
+    stream = (
+        huggingface_hub.inference._common._async_yield_from(
+            MagicMock(), response
+        )
+    )
+
+    assert await anext(stream) == "first"
+
+    await stream.aclose()
+
+    response.aclose.assert_awaited_once()
+
+    with pytest.raises(StopAsyncIteration):
+        await anext(stream)
