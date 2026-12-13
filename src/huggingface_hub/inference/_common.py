@@ -13,6 +13,7 @@
 # limitations under the License.
 """Contains utilities used by both the sync and async inference clients."""
 
+import asyncio
 import base64
 import io
 import json
@@ -403,6 +404,7 @@ class AsyncStream(Generic[T]):
         self._iterator = iterator
         self._close_callback = close_callback
         self._close_requested = False
+        self._close_lock = asyncio.Lock()
         self._owner = owner
 
     def __aiter__(self) -> "AsyncStream[T]":
@@ -426,17 +428,17 @@ class AsyncStream(Generic[T]):
 
     async def close(self) -> None:
         """Request closure of the underlying HTTP response."""
-        if self._close_requested:
-            return
+        async with self._close_lock:
+            if self._close_requested:
+                return
 
-        self._close_requested = True
+            self._close_requested = True
 
-        try:
-            await self._close_callback()
-        except BaseException:
-            self._close_requested = False
-            raise
-
+            try:
+                await self._close_callback()
+            except BaseException:
+                self._close_requested = False
+                raise
     async def aclose(self) -> None:
         await self._iterator.aclose()
 

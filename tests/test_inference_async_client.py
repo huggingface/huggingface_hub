@@ -678,3 +678,36 @@ async def test_async_stream_aclose_compatibility():
 
     with pytest.raises(StopAsyncIteration):
         await anext(stream)
+
+@pytest.mark.asyncio
+async def test_async_stream_concurrent_close():
+    close_started = asyncio.Event()
+    release_close = asyncio.Event()
+
+    async def close_response():
+        close_started.set()
+        await release_close.wait()
+
+    response = MagicMock()
+    response.is_closed = False
+    response.aclose = AsyncMock(side_effect=close_response)
+
+    stream = huggingface_hub.inference._common._async_yield_from(
+        MagicMock(), response
+    )
+
+    first = asyncio.create_task(stream.close())
+    await asyncio.wait_for(close_started.wait(), timeout=5)
+
+    second = asyncio.create_task(stream.close())
+
+    try:
+        await asyncio.sleep(0)
+        assert not second.done()
+    finally:
+        release_close.set()
+        await asyncio.wait_for(
+            asyncio.gather(first, second), timeout=5
+        )
+
+    response.aclose.assert_awaited_once()
