@@ -502,6 +502,12 @@ Use [`download_bucket_files`] to download files from a bucket:
 ... )
 ```
 
+Downloaded files keep the remote modification time and POSIX permission bits (e.g. the executable bit), like `rsync -a`. This also applies to `hf buckets cp` and `hf buckets sync`. Some limits:
+- The mode is only restored on POSIX systems (not on Windows) and only for files uploaded with a mode (uploads from a local path, not from bytes or from Windows). The setuid, setgid and sticky bits are dropped.
+- The umask is not applied: the permission bits are set exactly as stored in the bucket, even if they are broader than your local defaults.
+- An existing local file is overwritten even if it is read-only.
+- Downloads through [`HfFileSystem`] don't restore the mtime or mode.
+
 For better performance, you can pass [`BucketFile`] objects obtained from [`list_bucket_tree`] instead of string paths. This skips the metadata fetching step:
 
 ```py
