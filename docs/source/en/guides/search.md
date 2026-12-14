@@ -31,10 +31,10 @@ The list helpers have several attributes like:
 - `num_parameters`
 - ...
 
-Let's see an example to get all models on the Hub that does image classification, have been trained on the imagenet dataset and that runs with PyTorch.
+To find PyTorch image classification models that list ImageNet as a training dataset, combine `filter` with `trained_dataset`. The latter adds the `dataset:` prefix, so the search matches `dataset:imagenet` instead of the general `imagenet` tag.
 
 ```py
-models = api.list_models(filter=["image-classification", "pytorch", "imagenet"])
+models = api.list_models(filter=["image-classification", "pytorch"], trained_dataset="imagenet")
 ```
 
 You can also filter models by parameter count using the same range syntax as the Hub UI:
