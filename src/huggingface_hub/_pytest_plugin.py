@@ -25,7 +25,8 @@ _REDACTED = "hf_***"
 
 
 def _redact_str(value: str) -> str:
-    value = _TOKEN_PATTERN.sub(_REDACTED, value)
+    if "hf_" in value or "api_org_" in value:  # fast path: substring checks are much cheaper than the regex
+        value = _TOKEN_PATTERN.sub(_REDACTED, value)
     # Also redact the configured token as-is, in case it doesn't match the usual format.
     env_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     if env_token and len(env_token) >= 8 and env_token in value:
