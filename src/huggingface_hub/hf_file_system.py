@@ -1541,7 +1541,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             # Close file only if we opened it ourselves
             if close_file:
                 outfile.close()
-        if close_file:
+        if close_file and lpath is not None:  # we wrote to `lpath` ourselves
             _apply_executable_bit(Path(lpath), info.get("mode"))
 
     def __reduce__(self):
