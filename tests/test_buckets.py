@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, HfFileSystem
 from huggingface_hub._buckets import BucketFile, BucketInfo, FilterMatcher, SyncOperation, SyncPlan, _execute_plan
 from huggingface_hub._jobs_api import _derive_job_volume_name
 from huggingface_hub.errors import BucketBatchError, BucketNotFoundError, EntryNotFoundError, HfHubHTTPError
@@ -680,6 +680,11 @@ def test_download_keeps_executable_bit(api: HfApi, bucket_write: str, tmp_path):
     downloaded = tmp_path / "downloaded.sh"
     api.download_bucket_files(bucket_write, files=[("hello.sh", downloaded)])
     assert os.access(downloaded, os.X_OK)
+
+    fs_downloaded = tmp_path / "fs_downloaded.sh"
+    fs = HfFileSystem(endpoint=ENDPOINT_STAGING, token=TOKEN, skip_instance_cache=True)
+    fs.get_file(f"buckets/{bucket_write}/hello.sh", str(fs_downloaded))
+    assert os.access(fs_downloaded, os.X_OK)
 
 
 # -- sync_job_volume --
