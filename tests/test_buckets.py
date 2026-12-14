@@ -686,6 +686,16 @@ def test_download_keeps_executable_bit(api: HfApi, bucket_write: str, tmp_path):
     fs.get_file(f"buckets/{bucket_write}/hello.sh", str(fs_downloaded))
     assert os.access(fs_downloaded, os.X_OK)
 
+    # A non-executable remote file removes the executable bit from the local file it overwrites
+    data = tmp_path / "data.txt"
+    data.write_text("data")
+    data.chmod(0o644)
+    api.batch_bucket_files(bucket_write, add=[(data, "data.txt")])
+    api.download_bucket_files(bucket_write, files=[("data.txt", downloaded)])
+    assert not os.access(downloaded, os.X_OK)
+    fs.get_file(f"buckets/{bucket_write}/data.txt", str(fs_downloaded))
+    assert not os.access(fs_downloaded, os.X_OK)
+
 
 # -- sync_job_volume --
 

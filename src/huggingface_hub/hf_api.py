@@ -15774,8 +15774,8 @@ class HfApi:
         When passing a [`BucketFile`] object (obtained from [`list_bucket_tree`]), the method will skip the metadata
         fetching step and directly download the files.
 
-        If a remote file is executable, the downloaded file is made executable too (not on Windows). Other permission
-        bits are not restored.
+        If a remote file is executable, the downloaded file is made executable too. If it is not, the executable bit is
+        removed from the local file. This is not done on Windows. Other permission bits are not restored.
 
         Args:
             bucket_id (`str`):

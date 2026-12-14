@@ -524,13 +524,18 @@ def _list_remote_files(api: "HfApi", bucket_id: str, prefix: str) -> Iterator[tu
 
 
 def _apply_executable_bit(path: Path, remote_mode: int | None) -> None:
-    """Set the executable bits where the file is readable if the remote file is executable, like git (not on Windows).
+    """Make the local file executable or not, like the remote file, the same way git does (not on Windows).
 
-    Only the executable bit is restored: the other permission bits are left to the local umask.
+    If the remote file is executable, set the executable bits where the file is readable. Otherwise, clear them. Only
+    the executable bit is restored: the other permission bits are left to the local umask. Nothing is done if the
+    remote mode is unknown.
     """
-    if remote_mode is not None and remote_mode & 0o111 and os.name != "nt":
-        mode = path.stat().st_mode
-        path.chmod(mode | (mode & 0o444) >> 2)
+    if remote_mode is None or os.name == "nt":
+        return
+    mode = path.stat().st_mode
+    new_mode = mode | (mode & 0o444) >> 2 if remote_mode & 0o111 else mode & ~0o111
+    if new_mode != mode:
+        path.chmod(new_mode)
 
 
 def _mtime_to_iso(mtime_ms: float) -> str:

@@ -502,7 +502,7 @@ Use [`download_bucket_files`] to download files from a bucket:
 ... )
 ```
 
-If a remote file is executable, the downloaded file is made executable too (also with `hf buckets cp`, `hf buckets sync` and [`HfFileSystem`]). Like git, only the executable bit is restored: the other permission bits follow your local umask, so a file can't end up with broader permissions than your defaults (e.g. world-writable). The executable bit is not applied on Windows, nor for files uploaded without a mode (e.g. uploaded from bytes or from Windows).
+If a remote file is executable, the downloaded file is made executable too (also with `hf buckets cp`, `hf buckets sync` and [`HfFileSystem`]). If it is not, the executable bit is removed from the local file, for example when a download overwrites an executable local file. Like git, only the executable bit is restored: the other permission bits follow your local umask, so a file can't end up with broader permissions than your defaults (e.g. world-writable). The executable bit is not applied on Windows, nor for files uploaded without a mode (e.g. uploaded from bytes or from Windows).
 
 For better performance, you can pass [`BucketFile`] objects obtained from [`list_bucket_tree`] instead of string paths. This skips the metadata fetching step:
 
