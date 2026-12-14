@@ -1,12 +1,18 @@
 import multiprocessing
 import os
 import sys
+import threading
+import time
 from unittest.mock import MagicMock, patch
 
+import httpx2
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 
+from huggingface_hub import constants
+from huggingface_hub.utils import _xet
 from huggingface_hub.utils._xet import (
+    XetConnectionInfo,
     XetSessionHolder,
     XetTokenType,
     is_valid_xet_hash,
@@ -242,3 +248,76 @@ def test_xet_connection_info_refresh_url(kwargs, expected_suffix):
     endpoint = "https://huggingface.co"
     url = xet_connection_info_refresh_url(**kwargs, endpoint=endpoint)
     assert url == endpoint + expected_suffix
+
+
+_TOKEN_URL = "https://huggingface.co/api/models/user/repo/xet-read-token/main"
+
+
+@pytest.fixture
+def token_cache(monkeypatch: MonkeyPatch):
+    """Isolated xet connection info cache + fake token endpoint returning a fresh 15-min token on each call."""
+    monkeypatch.setattr(_xet, "XET_CONNECTION_INFO_CACHE", {})
+    monkeypatch.setattr(_xet, "_XET_CONNECTION_INFO_KEY_LOCKS", {})
+    calls = []
+
+    def fake_http_backoff(method, url, **kwargs):
+        calls.append(kwargs)
+        return httpx2.Response(
+            200,
+            headers={
+                constants.HUGGINGFACE_HEADER_X_XET_ENDPOINT: "https://cas.example",
+                constants.HUGGINGFACE_HEADER_X_XET_ACCESS_TOKEN: f"token-{len(calls)}",
+                constants.HUGGINGFACE_HEADER_X_XET_EXPIRATION: str(int(time.time()) + 15 * 60),
+            },
+            request=httpx2.Request(method, url),
+        )
+
+    monkeypatch.setattr(_xet, "http_backoff", fake_http_backoff)
+    return calls
+
+
+def _seed_cache(expires_in: int) -> XetConnectionInfo:
+    info = XetConnectionInfo(
+        access_token="cached", expiration_unix_epoch=int(time.time()) + expires_in, endpoint="https://cas.example"
+    )
+    _xet.XET_CONNECTION_INFO_CACHE[_xet._cache_key(_TOKEN_URL, {})] = info
+    return info
+
+
+def test_xet_connection_info_refreshed_ahead_of_expiration(token_cache) -> None:
+    _seed_cache(expires_in=3 * 60)  # still valid, but within the refresh period
+    info = _xet._fetch_xet_connection_info_with_url(_TOKEN_URL, {})
+    assert info.access_token == "token-1"
+    assert len(token_cache) == 1
+
+
+def test_xet_connection_info_refresh_does_not_block_other_workers(token_cache) -> None:
+    cached = _seed_cache(expires_in=3 * 60)
+    # Another worker is already refreshing the token: don't wait for it, use the still-valid cached token.
+    lock = _xet._key_lock(_xet._cache_key(_TOKEN_URL, {}))
+    with lock:
+        result = []
+        thread = threading.Thread(
+            target=lambda: result.append(_xet._fetch_xet_connection_info_with_url(_TOKEN_URL, {}))
+        )
+        thread.start()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    assert result == [cached]
+    assert token_cache == []
+
+
+def test_xet_connection_info_refresh_failure_keeps_cached_token(token_cache, monkeypatch: MonkeyPatch) -> None:
+    cached = _seed_cache(expires_in=3 * 60)
+
+    def failing_http_backoff(*args, **kwargs):
+        raise httpx2.ReadTimeout("timed out")
+
+    monkeypatch.setattr(_xet, "http_backoff", failing_http_backoff)
+    assert _xet._fetch_xet_connection_info_with_url(_TOKEN_URL, {}) is cached
+
+
+def test_xet_connection_info_expired_is_refetched(token_cache) -> None:
+    _seed_cache(expires_in=30)  # within the safety period: unusable
+    info = _xet._fetch_xet_connection_info_with_url(_TOKEN_URL, {})
+    assert info.access_token == "token-1"
