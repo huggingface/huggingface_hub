@@ -1,19 +1,15 @@
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 from .. import constants
-from ..file_download import repo_folder_name
+from ..file_download import REGEX_COMMIT_HASH, repo_folder_name
 from ._paths import DEFAULT_IGNORE_PATTERNS, filter_repo_objects
 from .sha import git_hash, sha_fileobj
 
 
 if TYPE_CHECKING:
     from ..hf_api import RepoFile
-
-# using fullmatch for clarity and strictness
-_REGEX_COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 
 
 # Typed structure describing a checksum mismatch
@@ -24,7 +20,7 @@ class Mismatch(TypedDict):
     algorithm: str
 
 
-HashAlgo = Literal["sha256", "git-sha1"]
+HashAlgo = Literal["sha256", "git-sha1", "git-sha256"]
 
 
 @dataclass(frozen=True)
@@ -52,7 +48,7 @@ def _resolve_commit_hash_from_cache(storage_folder: Path, revision: str | None) 
     """
     Resolve a commit hash from a cache repo folder and an optional revision.
     """
-    if revision and _REGEX_COMMIT_HASH.fullmatch(revision):
+    if revision and REGEX_COMMIT_HASH.fullmatch(revision):
         return revision
 
     refs_dir = storage_folder / "refs"
@@ -72,7 +68,7 @@ def _resolve_commit_hash_from_cache(storage_folder: Path, revision: str | None) 
     if not snapshots_dir.is_dir():
         raise ValueError(f"Cache repo is missing snapshots directory: {snapshots_dir}. Provide --revision explicitly.")
 
-    candidates = [p.name for p in snapshots_dir.iterdir() if p.is_dir() and _REGEX_COMMIT_HASH.fullmatch(p.name)]
+    candidates = [p.name for p in snapshots_dir.iterdir() if p.is_dir() and REGEX_COMMIT_HASH.fullmatch(p.name)]
     if len(candidates) == 1:
         return candidates[0]
 
@@ -91,6 +87,8 @@ def compute_file_hash(path: Path, algorithm: HashAlgo) -> str:
             return sha_fileobj(stream).hex()
         if algorithm == "git-sha1":
             return git_hash(stream.read())
+        if algorithm == "git-sha256":
+            return git_hash(stream.read(), "sha256")
         raise ValueError(f"Unsupported hash algorithm: {algorithm}")
 
 
@@ -124,8 +122,8 @@ def verify_maps(
             expected = str(lfs_sha).lower()
         else:
             blob_id = remote_entry.blob_id  # type: ignore
-            algorithm = "git-sha1"
             expected = str(blob_id).lower()
+            algorithm = "git-sha256" if len(expected) == 64 else "git-sha1"
 
         actual = compute_file_hash(local_path, algorithm)
 
