@@ -669,19 +669,17 @@ def test_download_file_should_truncate_existing_one(api: HfApi, bucket_write: st
     assert file_path.read_text() == "1234567890"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not applied on Windows")
-def test_download_restores_mtime_and_mode(api: HfApi, bucket_write: str, tmp_path):
+@pytest.mark.skipif(os.name == "nt", reason="The executable bit is not applied on Windows")
+def test_download_keeps_executable_bit(api: HfApi, bucket_write: str, tmp_path):
     """Regression test for https://github.com/huggingface/huggingface_hub/issues/5593."""
     script = tmp_path / "hello.sh"
     script.write_text("#!/bin/sh\necho hello\n")
     script.chmod(0o751)
-    os.utime(script, (1577934245, 1577934245))
     api.batch_bucket_files(bucket_write, add=[(script, "hello.sh")])
 
     downloaded = tmp_path / "downloaded.sh"
     api.download_bucket_files(bucket_write, files=[("hello.sh", downloaded)])
-    assert downloaded.stat().st_mode & 0o777 == 0o751
-    assert downloaded.stat().st_mtime == 1577934245
+    assert os.access(downloaded, os.X_OK)
 
 
 # -- sync_job_volume --
@@ -743,6 +741,41 @@ def test_execute_plan_rejects_path_traversal(tmp_path):
     with pytest.raises(ValueError, match="Invalid filename"):
         _execute_plan(plan, api)
     assert outside.exists()  # not deleted
+
+
+def test_execute_plan_download_keeps_remote_mtime(tmp_path):
+    # Downloaded files must carry the remote mtime, otherwise a sync back to the bucket re-uploads them all.
+    dest = tmp_path / "dest"
+    remote_mtime = datetime(2026, 11, 23, 22, 11, 41, tzinfo=timezone.utc)
+
+    def fake_download(bucket_id, files):
+        for _, local_file in files:
+            with open(local_file, "w") as f:
+                f.write("content")
+
+    api = MagicMock()
+    api.download_bucket_files.side_effect = fake_download
+    plan = SyncPlan(
+        source="hf://buckets/user/bucket",
+        dest=str(dest),
+        timestamp="2026-01-01T00:00:00+00:00",
+        operations=[
+            SyncOperation(
+                action="download",
+                path="sub/file.txt",
+                size=7,
+                reason="new file",
+                remote_mtime=remote_mtime.isoformat(),
+            ),
+            SyncOperation(action="download", path="no_mtime.txt", size=7, reason="new file"),
+        ],
+    )
+
+    _execute_plan(plan, api)
+
+    assert os.path.getmtime(dest / "sub" / "file.txt") == remote_mtime.timestamp()
+    # Without a remote mtime the file keeps the download time
+    assert os.path.getmtime(dest / "no_mtime.txt") > remote_mtime.timestamp()
 
 
 @pytest.mark.parametrize(

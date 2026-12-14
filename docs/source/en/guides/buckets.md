@@ -502,11 +502,7 @@ Use [`download_bucket_files`] to download files from a bucket:
 ... )
 ```
 
-Downloaded files keep the remote modification time and POSIX permission bits (e.g. the executable bit), like `rsync -a`. This also applies to `hf buckets cp` and `hf buckets sync`. Some limits:
-- The mode is only restored on POSIX systems (not on Windows) and only for files uploaded with a mode (uploads from a local path, not from bytes or from Windows). The setuid, setgid and sticky bits are dropped.
-- The umask is not applied: the permission bits are set exactly as stored in the bucket, even if they are broader than your local defaults.
-- An existing local file is overwritten even if it is read-only.
-- Downloads through [`HfFileSystem`] don't restore the mtime or mode.
+If a remote file is executable, the downloaded file is made executable too (also with `hf buckets cp` and `hf buckets sync`). Like git, only the executable bit is restored: the other permission bits follow your local umask, so a file can't end up with broader permissions than your defaults (e.g. world-writable). The executable bit is not applied on Windows, nor for files uploaded without a mode (e.g. uploaded from bytes or from Windows).
 
 For better performance, you can pass [`BucketFile`] objects obtained from [`list_bucket_tree`] instead of string paths. This skips the metadata fetching step:
 

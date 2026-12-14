@@ -18,7 +18,6 @@ import itertools
 import json
 import os
 import re
-import stat
 import struct
 import time
 import warnings
@@ -15775,8 +15774,8 @@ class HfApi:
         When passing a [`BucketFile`] object (obtained from [`list_bucket_tree`]), the method will skip the metadata
         fetching step and directly download the files.
 
-        Downloaded files keep the remote modification time and, on POSIX systems, the remote permission bits (setuid,
-        setgid and sticky bits are dropped, the umask is not applied). An existing read-only local file is overwritten.
+        If a remote file is executable, the downloaded file is made executable too (not on Windows). Other permission
+        bits are not restored.
 
         Args:
             bucket_id (`str`):
@@ -15817,7 +15816,7 @@ class HfApi:
         """
         from hf_xet import XetFileInfo  # type: ignore[no-redef]
 
-        from ._buckets import BucketFile
+        from ._buckets import BucketFile, _apply_executable_bit
         from .utils._xet import abort_xet_session, get_xet_session, xet_headers_without_auth
 
         headers = self._build_hf_headers(token=token)
@@ -15844,16 +15843,16 @@ class HfApi:
                     warnings.warn(f"File '{path}' not found in bucket '{bucket_id}'. Skipping.")
 
         non_zero_download_items: list[tuple[XetFileInfo, str]] = []
-        resolved_files: list[tuple[BucketFile, Path]] = []
+        downloaded_files: list[tuple[Path, int | None]] = []  # (local path, remote mode)
+        first_valid_bucket_file: BucketFile | None = None
         for remote_file, local_path in files:
             if not isinstance(remote_file, BucketFile):
                 if remote_file not in bucket_files_by_path:
                     continue  # skip missing files (already warned above)
                 remote_file = bucket_files_by_path[remote_file]
+            if first_valid_bucket_file is None:
+                first_valid_bucket_file = remote_file
             dest_path = Path(local_path).absolute()
-            resolved_files.append((remote_file, dest_path))
-            if dest_path.is_file() and not os.access(dest_path, os.W_OK):
-                dest_path.chmod(dest_path.stat().st_mode | stat.S_IWUSR)  # e.g. read-only mode restored previously
             if remote_file.size == 0:
                 # Create empty file without downloading
                 if dest_path.exists():
@@ -15864,47 +15863,47 @@ class HfApi:
                 else:
                     dest_path.parent.mkdir(parents=True, exist_ok=True)
                     dest_path.touch()
+                _apply_executable_bit(dest_path, remote_file.mode)
             else:
                 non_zero_download_items.append((XetFileInfo(remote_file.xet_hash, remote_file.size), str(dest_path)))
+                downloaded_files.append((dest_path, remote_file.mode))
 
-        if len(non_zero_download_items) > 0:
-            # Fetch refresh route (same for all files in this bucket)
-            remote_path = resolved_files[0][0].path
-            metadata = self.get_bucket_file_metadata(bucket_id, remote_path, token=token)
+        if len(non_zero_download_items) == 0 or first_valid_bucket_file is None:
+            return
 
-            xet_headers = xet_headers_without_auth(headers)
+        # Fetch refresh route (same for all files in this bucket)
+        remote_path = first_valid_bucket_file.path
+        metadata = self.get_bucket_file_metadata(bucket_id, remote_path, token=token)
 
-            # Download files
-            from .utils._xet_progress_reporting import XetDownloadProgressReporter
+        xet_headers = xet_headers_without_auth(headers)
 
-            session = get_xet_session()
+        # Download files
+        from .utils._xet_progress_reporting import XetDownloadProgressReporter
 
-            with XetDownloadProgressReporter(
-                reconstruction_desc="Downloading bucket files",
-                transfer_desc="Downloading bytes",
-                total=sum(xet_info.file_size for xet_info, _ in non_zero_download_items),
-                log_level=logger.getEffectiveLevel(),
-                name="huggingface_hub.download_bucket_files",
-            ) as progress:
-                try:
-                    with session.new_file_download_group(
-                        token_refresh_url=metadata.xet_file_data.refresh_route,
-                        token_refresh_headers=headers,
-                        custom_headers=xet_headers,
-                        progress_callback=progress.update_progress,
-                    ) as group:
-                        for xet_info, dest in non_zero_download_items:
-                            group.start_download_file(xet_info, dest)
-                except KeyboardInterrupt:
-                    abort_xet_session()
-                    raise
+        session = get_xet_session()
 
-        # Restore the remote mtime and permission bits, like `rsync -a` (special bits and Windows mode are ignored)
-        for remote_file, dest_path in resolved_files:
-            if remote_file.mtime is not None:
-                os.utime(dest_path, (remote_file.mtime.timestamp(), remote_file.mtime.timestamp()))
-            if remote_file.mode is not None and os.name != "nt" and stat.S_IFMT(remote_file.mode) in (0, stat.S_IFREG):
-                os.chmod(dest_path, remote_file.mode & 0o777)
+        with XetDownloadProgressReporter(
+            reconstruction_desc="Downloading bucket files",
+            transfer_desc="Downloading bytes",
+            total=sum(xet_info.file_size for xet_info, _ in non_zero_download_items),
+            log_level=logger.getEffectiveLevel(),
+            name="huggingface_hub.download_bucket_files",
+        ) as progress:
+            try:
+                with session.new_file_download_group(
+                    token_refresh_url=metadata.xet_file_data.refresh_route,
+                    token_refresh_headers=headers,
+                    custom_headers=xet_headers,
+                    progress_callback=progress.update_progress,
+                ) as group:
+                    for xet_info, dest in non_zero_download_items:
+                        group.start_download_file(xet_info, dest)
+            except KeyboardInterrupt:
+                abort_xet_session()
+                raise
+
+        for dest_path, remote_mode in downloaded_files:
+            _apply_executable_bit(dest_path, remote_mode)
 
     @validate_hf_hub_args
     def sync_bucket(
