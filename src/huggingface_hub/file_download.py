@@ -1702,8 +1702,8 @@ def get_hf_file_metadata(
     # the headers of an intermediate redirect, so X-Repo-Commit would be lost. Include a `*/*` fallback so mirrors
     # and proxies (e.g. Artifactory) that do not support Xet do not respond with 406 Not Acceptable, and skip
     # requesting Xet file info altogether when Xet is disabled via HF_HUB_DISABLE_XET.
-    if not constants.HF_HUB_DISABLE_XET and not any(k.lower() == "accept" for k in hf_headers):
-        hf_headers["Accept"] = "application/vnd.xet-fileinfo+json, */*;q=0.8"
+    if not constants.HF_HUB_DISABLE_XET:
+        hf_headers.setdefault("Accept", "application/vnd.xet-fileinfo+json, */*;q=0.8")
 
     # Retrieve metadata
     response = _httpx2_follow_hub_redirects_with_backoff(

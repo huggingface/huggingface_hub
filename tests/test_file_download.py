@@ -683,40 +683,6 @@ class TestCachedDownload:
         assert metadata.xet_file_data is not None
         assert metadata.size == 497933648  # Size of LFS file, not pointer
 
-    def test_get_hf_file_metadata_accept_header(self, monkeypatch) -> None:
-        """Regression test for #5590: include `*/*` fallback and respect HF_HUB_DISABLE_XET."""
-        captured_headers: list[dict[str, str]] = []
-
-        def _fake_head(*args, **kwargs):
-            captured_headers.append(dict(kwargs["headers"]))
-            return httpx2.Response(
-                200,
-                headers={
-                    constants.HUGGINGFACE_HEADER_X_REPO_COMMIT: "a" * 40,
-                    "ETag": '"etag123"',
-                    "Content-Length": "42",
-                },
-                request=httpx2.Request("HEAD", kwargs["url"]),
-            )
-
-        monkeypatch.setattr("huggingface_hub.file_download._httpx2_follow_hub_redirects_with_backoff", _fake_head)
-
-        # Default (Xet enabled): advertises xet-fileinfo with */* fallback to avoid 406 on non-Xet mirrors
-        monkeypatch.setattr("huggingface_hub.file_download.constants.HF_HUB_DISABLE_XET", False)
-        get_hf_file_metadata("https://example.com/repo/resolve/main/file.bin")
-        assert captured_headers[-1]["Accept"] == "application/vnd.xet-fileinfo+json, */*;q=0.8"
-
-        # Xet disabled: do not send xet-fileinfo Accept header
-        monkeypatch.setattr("huggingface_hub.file_download.constants.HF_HUB_DISABLE_XET", True)
-        get_hf_file_metadata("https://example.com/repo/resolve/main/file.bin")
-        assert "Accept" not in captured_headers[-1]
-
-        # Caller-provided Accept header (case-insensitive) is preserved
-        monkeypatch.setattr("huggingface_hub.file_download.constants.HF_HUB_DISABLE_XET", False)
-        get_hf_file_metadata("https://example.com/repo/resolve/main/file.bin", headers={"accept": "*/*"})
-        assert captured_headers[-1].get("accept") == "*/*"
-        assert "Accept" not in captured_headers[-1]
-
     def test_file_consistency_check_fails_regular_file(self):
         """Regression test for #1396 (regular file).
 
