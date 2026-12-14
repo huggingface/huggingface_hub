@@ -19,8 +19,8 @@ from typing import Any
 import pytest
 
 
-# User access tokens (`hf_` + 34 alphanumeric chars), OAuth tokens and legacy org tokens.
-_TOKEN_PATTERN = re.compile(r"\b(?:hf_(?:oauth_)?|api_org_)[A-Za-z0-9]{30,}")
+# User access tokens (`hf_` + 34 alphanumeric chars), OAuth tokens, OIDC-exchanged JWTs and legacy org tokens.
+_TOKEN_PATTERN = re.compile(r"\b(?:hf_jwt_eyJ[\w.-]+|(?:hf_(?:oauth_)?|api_org_)[A-Za-z0-9]{30,})")
 _REDACTED = "hf_***"
 
 
