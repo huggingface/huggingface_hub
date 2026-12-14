@@ -6116,16 +6116,18 @@ class HfApi:
         Use the `allow_patterns` and `ignore_patterns` arguments to specify which files to upload. These parameters
         accept either a single pattern or a list of patterns. Patterns are Standard Wildcards (globbing patterns) as
         documented [here](https://tldp.org/LDP/GNU-Linux-Tools-Summary/html/x11655.htm). If both `allow_patterns` and
-        `ignore_patterns` are provided, both constraints apply. By default, all files from the folder are uploaded.
+        `ignore_patterns` are provided, both constraints apply.
+
+        The Hub also applies the rules in the repository's root `.gitignore`. If the upload includes a new
+        or updated `.gitignore` at the repository root, its rules apply to this upload. Otherwise, the Hub
+        uses the version already in the repository. Nested `.gitignore` files have no effect.
+        Any `.git/` directory is always excluded from the upload.
 
         Use the `delete_patterns` argument to specify remote files you want to delete. Input type is the same as for
         `allow_patterns` (see above). If `path_in_repo` is also provided, the patterns are matched against paths
         relative to this folder. For example, `upload_folder(..., path_in_repo="experiment", delete_patterns="logs/*")`
         will delete any remote file under `./experiment/logs/`. Note that the `.gitattributes` file will not be deleted
         even if it matches the patterns.
-
-        Any `.git/` folder present in any subdirectory will be ignored. However, please be aware that the `.gitignore`
-        file is not taken into account.
 
         When `hf_xet` is installed (the default), files are uploaded through a streamed pipeline: uploads start while
         the folder is still being checked against the Hub, files are hashed while being chunked for upload (single
