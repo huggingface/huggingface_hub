@@ -28,23 +28,25 @@ pytestmark = pytest.mark.xet
 
 
 class TestXetSeed:
-    def _xet_get_with_signature(self, tmp_path, signature, seed_path):
+    def _xet_get_with_seed_support(self, tmp_path, supported, seed_path):
         group = MagicMock()
-        group.__enter__.return_value.start_download_file.__text_signature__ = signature
         session = MagicMock()
         session.new_file_download_group.return_value = group
         connection_info = XetConnectionInfo(
             access_token="mock_token", expiration_unix_epoch=9999999999, endpoint="https://cas.example"
         )
-        with patch("huggingface_hub.utils._xet.get_xet_session", return_value=session):
-            with patch("huggingface_hub.utils._xet.refresh_xet_connection_info", return_value=connection_info):
-                xet_get(
-                    incomplete_path=tmp_path / "out.incomplete",
-                    xet_file_data=XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
-                    headers={},
-                    expected_size=10,
-                    seed_path=seed_path,
-                )
+        with (
+            patch("huggingface_hub.file_download._xet_supports_seed", return_value=supported),
+            patch("huggingface_hub.utils._xet.get_xet_session", return_value=session),
+            patch("huggingface_hub.utils._xet.refresh_xet_connection_info", return_value=connection_info),
+        ):
+            xet_get(
+                incomplete_path=tmp_path / "out.incomplete",
+                xet_file_data=XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
+                headers={},
+                expected_size=10,
+                seed_path=seed_path,
+            )
         _, kwargs = group.__enter__.return_value.start_download_file.call_args
         return kwargs
 
@@ -74,16 +76,10 @@ class TestXetSeed:
 
     def test_xet_get_passes_seed_when_supported(self, tmp_path):
         seed = tmp_path / "seed"
-        kwargs = self._xet_get_with_signature(
-            tmp_path, "($self, file_info, dest_path, resume=False, seed_path=None)", seed
-        )
-        assert kwargs["seed_path"] == str(seed)
+        assert self._xet_get_with_seed_support(tmp_path, True, seed)["seed_path"] == str(seed)
 
     def test_xet_get_ignores_seed_when_unsupported(self, tmp_path):
-        kwargs = self._xet_get_with_signature(
-            tmp_path, "($self, file_info, dest_path, resume=False)", tmp_path / "seed"
-        )
-        assert "seed_path" not in kwargs
+        assert "seed_path" not in self._xet_get_with_seed_support(tmp_path, False, tmp_path / "seed")
 
 
 @pytest.mark.production

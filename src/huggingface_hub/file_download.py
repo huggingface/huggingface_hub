@@ -1,5 +1,6 @@
 import copy
 import errno
+import functools
 import os
 import re
 import shutil
@@ -605,7 +606,7 @@ def xet_get(
                 progress_callback=progress.update_progress,
             ) as group:
                 file_info = XetFileInfo(xet_file_data.file_hash, expected_size)
-                if seed_path is not None and _xet_supports_seed(group):
+                if seed_path is not None and _xet_supports_seed():
                     logger.debug(f"Using '{seed_path}' as a seed for the Xet download.")
                     group.start_download_file(file_info, str(incomplete_path.absolute()), seed_path=str(seed_path))
                 else:
@@ -615,9 +616,14 @@ def xet_get(
             raise
 
 
-def _xet_supports_seed(group: Any) -> bool:
+@functools.cache
+def _xet_supports_seed() -> bool:
     """Whether the installed `hf_xet` accepts `seed_path` in `start_download_file`."""
-    signature = getattr(group.start_download_file, "__text_signature__", None) or ""
+    if not is_xet_available():
+        return False
+    from hf_xet import XetFileDownloadGroup  # type: ignore[import]
+
+    signature = getattr(XetFileDownloadGroup.start_download_file, "__text_signature__", None) or ""
     return "seed_path" in signature
 
 
@@ -1375,7 +1381,7 @@ def _hf_hub_download_to_cache_dir(
                 xet_file_data=xet_file_data,
                 tqdm_class=tqdm_class,
                 seed_path=_find_seed_in_cache(storage_folder, relative_filename, exclude_blob=blob_path)
-                if xet_file_data is not None and will_download and is_xet_available()
+                if xet_file_data is not None and will_download and _xet_supports_seed()
                 else None,
             )
             if shared_blob_hash is not None and will_download and is_xet_available():
@@ -1611,9 +1617,13 @@ def _hf_hub_download_to_local_dir(
             xet_file_data=xet_file_data,
             tqdm_class=tqdm_class,
             # An outdated revision this library downloaded is a good seed: it is only replaced once the download is
-            # done. A file with no download metadata may not come from the Hub, so its hash is not sent to Xet.
+            # done. Metadata is only returned for a file unchanged since it was downloaded; a file without it may
+            # not come from the Hub, so its hash is not sent to Xet.
             seed_path=paths.file_path
-            if xet_file_data is not None and local_metadata is not None and paths.file_path.is_file()
+            if xet_file_data is not None
+            and local_metadata is not None
+            and paths.file_path.is_file()
+            and _xet_supports_seed()
             else None,
         )
 
