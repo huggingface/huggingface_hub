@@ -32,6 +32,21 @@ def repo_name(id: Optional[str] = None, prefix: str = "repo") -> str:
     return f"{prefix}-{id}-{ts}"
 
 
+def create_xet_v2_repo(api: HfApi, repo_type: str = "model") -> str:
+    """Create a Xet V2 repo on staging (large files stored by Xet hash, without sha256) and return its id.
+
+    `create_repo` has no parameter for it (yet): the storage version is a hidden field of the create endpoint.
+    The caller is responsible for deleting the repo.
+    """
+    response = httpx2.post(
+        f"{api.endpoint}/api/repos/create",
+        json={"name": repo_name(prefix=repo_type), "type": repo_type, "storageVersion": 2},
+        headers=api._build_hf_headers(),
+    )
+    response.raise_for_status()
+    return response.json()["name"]
+
+
 def wait_for_bucket_files(api: HfApi, bucket_id: str, paths: list[str]) -> None:
     """Wait up to ~10s until `paths` are listed in the bucket: listings are read from replicas and can lag behind writes."""
     for _ in range(10):
