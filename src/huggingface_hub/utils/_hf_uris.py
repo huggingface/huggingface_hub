@@ -320,9 +320,7 @@ def parse_hf_uri(uri: str, endpoint: str | None = None) -> HfUri:
         )
 
     type_, location = _split_type(body, raw=raw)
-    owner = location.split("/", 1)[0]
-    if (hint := _UNSUPPORTED_NAMESPACES.get(owner)) is not None:
-        raise HfUriError(uri=raw, msg=f"Unsupported namespace '{owner}/'.{hint}")
+    _check_unsupported_namespace(location.lstrip("/").split("/", 1)[0], raw=raw)
 
     if type_ == "bucket":
         return _parse_bucket_body(location, type_, raw=raw)
@@ -404,6 +402,9 @@ def _url_to_uri_body(url: str, endpoint: str | None = None) -> str:
     if segments[0] in constants.HF_URI_TYPE_PREFIXES:
         type_prefix = segments[0]
         segments = segments[1:]
+
+    if segments:
+        _check_unsupported_namespace(segments[0], raw=raw)
 
     # Everything in the web UI is namespaced ('<namespace>/<name>'); a single segment is a user or
     # organization page (or a listing page), which we cannot map to a repository -> reject.
@@ -536,6 +537,11 @@ def _split_mount(body: str, *, raw: str) -> tuple[str, str | None, bool | None]:
     if not location:
         raise HfUriError(uri=raw, msg="Missing location before mount path.")
     return location, mount_path, read_only
+
+
+def _check_unsupported_namespace(namespace: str, *, raw: str) -> None:
+    if (hint := _UNSUPPORTED_NAMESPACES.get(namespace)) is not None:
+        raise HfUriError(uri=raw, msg=f"Unsupported namespace '{namespace}/'.{hint}")
 
 
 def _split_type(location: str, *, raw: str) -> tuple[constants.HfUriType, str]:

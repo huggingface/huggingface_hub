@@ -245,6 +245,13 @@ URI_FAILURE_CASES: list[tuple[str, str]] = [
     ("hf://models/org/m/sub//dir", "empty segments"),
     ("hf://models/org/m@main//file.txt", "empty segments"),
     ("hf://datasets/foo/bar@refs/pr/10//file.csv", "empty segments"),
+    # Unsupported non-repo Hub namespaces
+    ("hf://papers/2502.16161/paper.md", "hf papers read"),
+    ("hf://papers", "hf papers read"),
+    ("hf://models/papers/2502.16161/paper.md", "hf papers read"),
+    ("hf:///papers/2502.16161/paper.md", "hf papers read"),
+    ("hf://collections/my-org/my-collection-abc123", "hf collections info"),
+    ("hf://docs/huggingface_hub/index", "Unsupported namespace 'docs/'"),
 ]
 
 
@@ -412,8 +419,10 @@ URL_FAILURE_CASES: list[tuple[str, str]] = [
     ("https://huggingface.co/my-org/my-model/settings", "unsupported"),
     # '/media/' is not a route we map to a Hub location.
     ("https://huggingface.co/my-org/my-model/media/main/image.png", "unsupported"),
-    # Collections, blog, docs, ... are not repositories
-    ("https://huggingface.co/collections/my-org/my-collection-abc123", "unsupported"),
+    # Collections, papers, docs are not repositories
+    ("https://huggingface.co/collections/my-org/my-collection-abc123", "hf collections info"),
+    ("https://huggingface.co/papers/2502.16161", "hf papers read"),
+    ("https://huggingface.co/docs/huggingface_hub/index", "Unsupported namespace 'docs/'"),
     # Canonical repo (no namespace): 'squad/blob' is read as the id, so the next segment is
     # an unrecognized route -> rejected (canonical repos are not supported anyway).
     ("https://huggingface.co/datasets/squad/blob/main/file.json", "unsupported"),
