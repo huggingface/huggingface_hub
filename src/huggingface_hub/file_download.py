@@ -508,6 +508,7 @@ def xet_get(
     displayed_filename: str | None = None,
     tqdm_class: type[base_tqdm] | None = None,
     _tqdm_bar: base_tqdm | None = None,
+    seed_path: Path | None = None,
 ) -> None:
     """
     Download a file using Xet storage service.
@@ -525,6 +526,10 @@ def xet_get(
         displayed_filename (`str`, *optional*):
             The filename of the file that is being downloaded. Value is used only to display a nice progress bar. If
             not set, the filename is guessed from the URL or the `Content-Disposition` header.
+        seed_path (`Path`, *optional*):
+            A local file, typically an older revision of the same file. The chunks it shares with the file to download
+            are read from disk and verified instead of downloaded. It is only read, never modified. Ignored if the
+            installed `hf_xet` does not support it.
 
     **How it works:**
         The file download system uses Xet storage, which is a content-addressable storage system that breaks files into chunks
@@ -599,12 +604,46 @@ def xet_get(
                 custom_headers=xet_headers,
                 progress_callback=progress.update_progress,
             ) as group:
-                group.start_download_file(
-                    XetFileInfo(xet_file_data.file_hash, expected_size), str(incomplete_path.absolute())
-                )
+                file_info = XetFileInfo(xet_file_data.file_hash, expected_size)
+                if seed_path is not None and _xet_supports_seed(group):
+                    logger.debug(f"Using '{seed_path}' as a seed for the Xet download.")
+                    group.start_download_file(file_info, str(incomplete_path.absolute()), seed_path=str(seed_path))
+                else:
+                    group.start_download_file(file_info, str(incomplete_path.absolute()))
         except KeyboardInterrupt:
             abort_xet_session()
             raise
+
+
+def _xet_supports_seed(group: Any) -> bool:
+    """Whether the installed `hf_xet` accepts `seed_path` in `start_download_file`."""
+    signature = getattr(group.start_download_file, "__text_signature__", None) or ""
+    return "seed_path" in signature
+
+
+def _find_seed_in_cache(storage_folder: str, relative_filename: str, exclude_blob: str) -> Path | None:
+    """Return the most recent blob of `relative_filename` in another snapshot of the repo cache, if any.
+
+    A previous revision of a file usually shares most of its content with the new one (e.g. a GGUF whose only
+    change is the chat template in its header), so Xet can read the shared chunks from it instead of downloading
+    them. The blob is only read, so returning a blob still used by another snapshot is safe.
+    """
+    snapshots = Path(storage_folder) / "snapshots"
+    if not snapshots.is_dir():
+        return None
+    exclude = os.path.realpath(exclude_blob)
+    candidates = []
+    for snapshot in snapshots.iterdir():
+        pointer = snapshot / relative_filename
+        try:
+            blob = Path(os.path.realpath(pointer))
+            if str(blob) != exclude and blob.is_file():
+                candidates.append((blob.stat().st_mtime, blob))
+        except OSError:
+            continue
+    if not candidates:
+        return None
+    return max(candidates)[1]
 
 
 def _local_file_matches_sha256_etag(path: Path, etag: str) -> bool:
@@ -1332,6 +1371,9 @@ def _hf_hub_download_to_cache_dir(
                 etag=etag,
                 xet_file_data=xet_file_data,
                 tqdm_class=tqdm_class,
+                seed_path=_find_seed_in_cache(storage_folder, relative_filename, exclude_blob=blob_path)
+                if xet_file_data is not None
+                else None,
             )
             if shared_blob_hash is not None and will_download and is_xet_available():
                 # Only Xet-verified downloads are published, never the plain HTTP fallback.
@@ -1565,6 +1607,8 @@ def _hf_hub_download_to_local_dir(
             etag=etag,
             xet_file_data=xet_file_data,
             tqdm_class=tqdm_class,
+            # An outdated revision at the destination is a good seed: it is only replaced once the download is done.
+            seed_path=paths.file_path if xet_file_data is not None and paths.file_path.is_file() else None,
         )
 
         write_download_metadata(local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, lock=False)
@@ -2044,6 +2088,7 @@ def _download_to_tmp_and_move(
     etag: str | None,
     xet_file_data: XetFileData | None,
     tqdm_class: type[base_tqdm] | None = None,
+    seed_path: Path | None = None,
 ) -> None:
     """Download content from a URL to a destination path.
 
@@ -2088,6 +2133,7 @@ def _download_to_tmp_and_move(
                     expected_size=expected_size,
                     displayed_filename=filename,
                     tqdm_class=tqdm_class,
+                    seed_path=seed_path,
                 )
             else:
                 if xet_file_data is not None and not constants.HF_HUB_DISABLE_XET:
