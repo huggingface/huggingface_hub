@@ -51,7 +51,6 @@ FETCH_LFS_BATCH_SIZE = 500
 DUPLICATE_LFS_BATCH_SIZE = 500
 
 UPLOAD_BATCH_MAX_NUM_FILES = 256
-UPLOAD_STREAM_CHUNK_SIZE = 8 * 1024 * 1024
 
 
 @dataclass
@@ -403,6 +402,12 @@ def _upload_files(
     # Large files of Xet V2 repos are always uploaded with Xet (the LFS protocol is not supported)
     xet_additions = [op for op in additions if op._upload_mode == "xet"]
     other_additions = [op for op in additions if op._upload_mode != "xet"]
+    for op in xet_additions:
+        if isinstance(op.path_or_fileobj, io.BufferedIOBase):
+            raise ValueError(
+                f"Cannot upload '{op.path_in_repo}' from a file object: {repo_type}s/{repo_id} is a Xet V2"
+                " repository and file objects are not supported yet. Pass a file path or bytes instead."
+            )
     if xet_additions:
         _upload_xet_files(
             additions=xet_additions,
@@ -686,10 +691,8 @@ def _upload_xet_files(
 
         all_bytes_ops = [op for op in additions if isinstance(op.path_or_fileobj, bytes)]
         all_paths_ops = [op for op in additions if isinstance(op.path_or_fileobj, (str, Path))]
-        all_fileobj_ops = [op for op in additions if isinstance(op.path_or_fileobj, io.BufferedIOBase)]
 
         handles: list[tuple[CommitOperationAdd, Any]] = []
-        results: list[tuple[CommitOperationAdd, Any]] = []
         with session.new_upload_commit(
             token_refresh_url=refresh_url,
             token_refresh_headers=headers,
@@ -700,17 +703,10 @@ def _upload_xet_files(
                 handles.append((op, commit.start_upload_file(str(op.path_or_fileobj), sha256=_sha256_arg(op))))
             for op in all_bytes_ops:
                 handles.append((op, commit.start_upload_bytes(op.path_or_fileobj, sha256=_sha256_arg(op))))
-            for op in all_fileobj_ops:
-                stream = commit.start_upload_stream(name=op.path_in_repo, sha256=_sha256_arg(op))
-                with op.as_file() as fileobj:
-                    while chunk := fileobj.read(UPLOAD_STREAM_CHUNK_SIZE):
-                        stream.write(chunk)
-                results.append((op, stream.finish()))
-
-        results.extend((op, handle.result()) for op, handle in handles)
 
         # Backfill sha256 and Xet hash computed by hf_xet (needed later for the commit payload).
-        for op, result in results:
+        for op, handle in handles:
+            result = handle.result()
             if op._upload_mode == "xet":
                 op._xet_hash = result.xet_info.hash
             elif not op.upload_info.is_hashed:
