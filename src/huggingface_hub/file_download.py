@@ -1375,7 +1375,7 @@ def _hf_hub_download_to_cache_dir(
                 xet_file_data=xet_file_data,
                 tqdm_class=tqdm_class,
                 seed_path=_find_seed_in_cache(storage_folder, relative_filename, exclude_blob=blob_path)
-                if xet_file_data is not None and will_download
+                if xet_file_data is not None and will_download and is_xet_available()
                 else None,
             )
             if shared_blob_hash is not None and will_download and is_xet_available():
