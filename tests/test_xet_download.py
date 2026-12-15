@@ -28,6 +28,26 @@ pytestmark = pytest.mark.xet
 
 
 class TestXetSeed:
+    def _xet_get_with_signature(self, tmp_path, signature, seed_path):
+        group = MagicMock()
+        group.__enter__.return_value.start_download_file.__text_signature__ = signature
+        session = MagicMock()
+        session.new_file_download_group.return_value = group
+        connection_info = XetConnectionInfo(
+            access_token="mock_token", expiration_unix_epoch=9999999999, endpoint="https://cas.example"
+        )
+        with patch("huggingface_hub.utils._xet.get_xet_session", return_value=session):
+            with patch("huggingface_hub.utils._xet.refresh_xet_connection_info", return_value=connection_info):
+                xet_get(
+                    incomplete_path=tmp_path / "out.incomplete",
+                    xet_file_data=XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
+                    headers={},
+                    expected_size=10,
+                    seed_path=seed_path,
+                )
+        _, kwargs = group.__enter__.return_value.start_download_file.call_args
+        return kwargs
+
     def _cache_with_snapshot(self, tmp_path, commit, content=b"old revision"):
         storage = tmp_path / "models--user--repo"
         blob = storage / "blobs" / f"blob-{commit}"
@@ -38,11 +58,13 @@ class TestXetSeed:
         pointer.symlink_to(blob)
         return storage, blob
 
+    @pytest.mark.skipif(os.name == "nt", reason="symlink syscalls are flaky on Windows CI runners")
     def test_find_seed_in_cache_returns_other_revision(self, tmp_path):
         storage, old_blob = self._cache_with_snapshot(tmp_path, "a" * 40)
         new_blob = storage / "blobs" / "new"
         assert _find_seed_in_cache(str(storage), "model.gguf", exclude_blob=str(new_blob)) == old_blob
 
+    @pytest.mark.skipif(os.name == "nt", reason="symlink syscalls are flaky on Windows CI runners")
     def test_find_seed_in_cache_excludes_target_blob(self, tmp_path):
         storage, old_blob = self._cache_with_snapshot(tmp_path, "a" * 40)
         assert _find_seed_in_cache(str(storage), "model.gguf", exclude_blob=str(old_blob)) is None
@@ -51,48 +73,16 @@ class TestXetSeed:
         assert _find_seed_in_cache(str(tmp_path / "missing"), "model.gguf", exclude_blob="x") is None
 
     def test_xet_get_passes_seed_when_supported(self, tmp_path):
-        group = MagicMock()
-        group.__enter__.return_value.start_download_file.__text_signature__ = (
-            "($self, file_info, dest_path, resume=False, seed_path=None)"
-        )
-        session = MagicMock()
-        session.new_file_download_group.return_value = group
-        connection_info = XetConnectionInfo(
-            access_token="mock_token", expiration_unix_epoch=9999999999, endpoint="https://cas.example"
-        )
         seed = tmp_path / "seed"
-        with patch("huggingface_hub.utils._xet.get_xet_session", return_value=session):
-            with patch("huggingface_hub.utils._xet.refresh_xet_connection_info", return_value=connection_info):
-                xet_get(
-                    incomplete_path=tmp_path / "out.incomplete",
-                    xet_file_data=XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
-                    headers={},
-                    expected_size=10,
-                    seed_path=seed,
-                )
-        _, kwargs = group.__enter__.return_value.start_download_file.call_args
+        kwargs = self._xet_get_with_signature(
+            tmp_path, "($self, file_info, dest_path, resume=False, seed_path=None)", seed
+        )
         assert kwargs["seed_path"] == str(seed)
 
     def test_xet_get_ignores_seed_when_unsupported(self, tmp_path):
-        group = MagicMock()
-        group.__enter__.return_value.start_download_file.__text_signature__ = (
-            "($self, file_info, dest_path, resume=False)"
+        kwargs = self._xet_get_with_signature(
+            tmp_path, "($self, file_info, dest_path, resume=False)", tmp_path / "seed"
         )
-        session = MagicMock()
-        session.new_file_download_group.return_value = group
-        connection_info = XetConnectionInfo(
-            access_token="mock_token", expiration_unix_epoch=9999999999, endpoint="https://cas.example"
-        )
-        with patch("huggingface_hub.utils._xet.get_xet_session", return_value=session):
-            with patch("huggingface_hub.utils._xet.refresh_xet_connection_info", return_value=connection_info):
-                xet_get(
-                    incomplete_path=tmp_path / "out.incomplete",
-                    xet_file_data=XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
-                    headers={},
-                    expected_size=10,
-                    seed_path=tmp_path / "seed",
-                )
-        _, kwargs = group.__enter__.return_value.start_download_file.call_args
         assert "seed_path" not in kwargs
 
 

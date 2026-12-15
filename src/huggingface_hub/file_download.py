@@ -633,10 +633,13 @@ def _find_seed_in_cache(storage_folder: str, relative_filename: str, exclude_blo
         return None
     exclude = os.path.realpath(exclude_blob)
     candidates = []
-    for snapshot in snapshots.iterdir():
-        pointer = snapshot / relative_filename
+    try:
+        snapshot_dirs = list(snapshots.iterdir())
+    except OSError:
+        return None
+    for snapshot in snapshot_dirs:
         try:
-            blob = Path(os.path.realpath(pointer))
+            blob = Path(os.path.realpath(snapshot / relative_filename))
             if str(blob) != exclude and blob.is_file():
                 candidates.append((blob.stat().st_mtime, blob))
         except OSError:
@@ -1372,7 +1375,7 @@ def _hf_hub_download_to_cache_dir(
                 xet_file_data=xet_file_data,
                 tqdm_class=tqdm_class,
                 seed_path=_find_seed_in_cache(storage_folder, relative_filename, exclude_blob=blob_path)
-                if xet_file_data is not None
+                if xet_file_data is not None and will_download
                 else None,
             )
             if shared_blob_hash is not None and will_download and is_xet_available():
@@ -1607,8 +1610,11 @@ def _hf_hub_download_to_local_dir(
             etag=etag,
             xet_file_data=xet_file_data,
             tqdm_class=tqdm_class,
-            # An outdated revision at the destination is a good seed: it is only replaced once the download is done.
-            seed_path=paths.file_path if xet_file_data is not None and paths.file_path.is_file() else None,
+            # An outdated revision this library downloaded is a good seed: it is only replaced once the download is
+            # done. A file with no download metadata may not come from the Hub, so its hash is not sent to Xet.
+            seed_path=paths.file_path
+            if xet_file_data is not None and local_metadata is not None and paths.file_path.is_file()
+            else None,
         )
 
         write_download_metadata(local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, lock=False)
