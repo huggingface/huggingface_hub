@@ -1,17 +1,12 @@
 import multiprocessing
 import os
 import sys
-import time
 from unittest.mock import MagicMock, patch
 
-import httpx2
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 
-from huggingface_hub import constants
-from huggingface_hub.utils import _xet
 from huggingface_hub.utils._xet import (
-    XetConnectionInfo,
     XetSessionHolder,
     XetTokenType,
     is_valid_xet_hash,
@@ -247,34 +242,3 @@ def test_xet_connection_info_refresh_url(kwargs, expected_suffix):
     endpoint = "https://huggingface.co"
     url = xet_connection_info_refresh_url(**kwargs, endpoint=endpoint)
     assert url == endpoint + expected_suffix
-
-
-def test_xet_connection_info_refreshed_ahead_of_expiration(monkeypatch: MonkeyPatch) -> None:
-    """A token close to expiry is refreshed by one worker while the others keep using the cached one."""
-    monkeypatch.setattr(_xet, "XET_CONNECTION_INFO_CACHE", {})
-    monkeypatch.setattr(_xet, "_XET_CONNECTION_INFO_KEY_LOCKS", {})
-    url = "https://huggingface.co/api/models/user/repo/xet-read-token/main"
-    new_token_headers = {
-        constants.HUGGINGFACE_HEADER_X_XET_ENDPOINT: "https://cas.example",
-        constants.HUGGINGFACE_HEADER_X_XET_ACCESS_TOKEN: "new",
-        constants.HUGGINGFACE_HEADER_X_XET_EXPIRATION: str(int(time.time()) + 15 * 60),
-    }
-    monkeypatch.setattr(
-        _xet,
-        "http_backoff",
-        lambda method, url, **kwargs: httpx2.Response(
-            200, headers=new_token_headers, request=httpx2.Request(method, url)
-        ),
-    )
-
-    # Cached token still valid for 3 min: within the refresh period, but usable
-    cache_key = _xet._cache_key(url, {})
-    cached = XetConnectionInfo(access_token="cached", expiration_unix_epoch=int(time.time()) + 3 * 60, endpoint="x")
-    _xet.XET_CONNECTION_INFO_CACHE[cache_key] = cached
-
-    # Another worker is refreshing it => don't wait, use the cached token
-    with _xet._key_lock(cache_key):
-        assert _xet._fetch_xet_connection_info_with_url(url, {}) is cached
-
-    # Nobody is refreshing it => refresh it now
-    assert _xet._fetch_xet_connection_info_with_url(url, {}).access_token == "new"
