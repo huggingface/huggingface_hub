@@ -203,6 +203,7 @@ ExpandModelProperty_T = Literal[
     "sha",
     "siblings",
     "spaces",
+    "storageVersion",
     "tags",
     "transformersInfo",
     "trendingScore",
@@ -228,6 +229,7 @@ ExpandDatasetProperty_T = Literal[
     "resourceGroup",
     "sha",
     "siblings",
+    "storageVersion",
     "tags",
     "trendingScore",
     "usedStorage",
@@ -249,6 +251,7 @@ ExpandSpaceProperty_T = Literal[
     "sdk",
     "sha",
     "siblings",
+    "storageVersion",
     "subdomain",
     "tags",
     "trendingScore",
@@ -898,6 +901,9 @@ class ModelInfo:
             Transformers-specific info (auto class, processor, etc.) associated with the model.
         trending_score (`int`, *optional*):
             Trending score of the model.
+        storage_version (`int`, *optional*):
+            Storage version of the repo. `2` for Xet V2 repos, where large files are stored as Xet pointers in git and
+            identified by their Xet hash (no sha256).
         used_storage (`int`, *optional*):
             Size in bytes of the model on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
@@ -937,6 +943,7 @@ class ModelInfo:
     tags: list[str] | None
     transformers_info: TransformersInfo | None
     trending_score: int | None
+    storage_version: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
     widget_data: Any | None
@@ -983,6 +990,7 @@ class ModelInfo:
         self.pipeline_tag = kwargs.pop("pipeline_tag", None)
         self.mask_token = kwargs.pop("mask_token", None)
         self.trending_score = kwargs.pop("trendingScore", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
 
@@ -1094,6 +1102,9 @@ class DatasetInfo:
             List of tags of the dataset.
         trending_score (`int`, *optional*):
             Trending score of the dataset.
+        storage_version (`int`, *optional*):
+            Storage version of the repo. `2` for Xet V2 repos, where large files are stored as Xet pointers in git and
+            identified by their Xet hash (no sha256).
         used_storage (`int`, *optional*):
             Size in bytes of the dataset on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
@@ -1120,6 +1131,7 @@ class DatasetInfo:
     siblings: list[RepoSibling] | None
     tags: list[str] | None
     trending_score: int | None
+    storage_version: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
 
@@ -1141,6 +1153,7 @@ class DatasetInfo:
         self.paperswithcode_id = kwargs.pop("paperswithcode_id", None)
         self.tags = kwargs.pop("tags", None)
         self.trending_score = kwargs.pop("trendingScore", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
 
@@ -1237,6 +1250,9 @@ class SpaceInfo:
             List of tags of the Space.
         trending_score (`int`, *optional*):
             Trending score of the Space.
+        storage_version (`int`, *optional*):
+            Storage version of the repo. `2` for Xet V2 repos, where large files are stored as Xet pointers in git and
+            identified by their Xet hash (no sha256).
         used_storage (`int`, *optional*):
             Size in bytes of the Space on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
@@ -1267,6 +1283,7 @@ class SpaceInfo:
     subdomain: str | None
     tags: list[str] | None
     trending_score: int | None
+    storage_version: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
     visibility: RepoVisibility_T | None
@@ -1289,6 +1306,7 @@ class SpaceInfo:
         self.sdk = kwargs.pop("sdk", None)
         self.tags = kwargs.pop("tags", None)
         self.trending_score = kwargs.pop("trendingScore", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
@@ -2763,7 +2781,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"storageVersion"`, `"usedStorage"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all dataset data, including the `last_modified`,
                 the `card_data` and  the files. Can contain useful information such as the
@@ -3005,7 +3023,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"storageVersion"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all Spaces data, including the `last_modified`, `siblings`
                 and `card_data` fields.
@@ -3369,7 +3387,7 @@ class HfApi:
             expand (`list[ExpandModelProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `securityStatus` or `files_metadata` are passed.
-                Possible values are `"author"`, `"baseModels"`, `"cardData"`, `"childrenModelCount"`, `"config"`, `"createdAt"`, `"disabled"`, `"downloads"`, `"downloadsAllTime"`, `"evalResults"`, `"gated"`, `"gguf"`, `"inference"`, `"inferenceProviderMapping"`, `"lastModified"`, `"library_name"`, `"likes"`, `"mask_token"`, `"model-index"`, `"pipeline_tag"`, `"private"`, `"safetensors"`, `"sha"`, `"siblings"`, `"spaces"`, `"tags"`, `"transformersInfo"`, `"trendingScore"`, `"widgetData"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"baseModels"`, `"cardData"`, `"childrenModelCount"`, `"config"`, `"createdAt"`, `"disabled"`, `"downloads"`, `"downloadsAllTime"`, `"evalResults"`, `"gated"`, `"gguf"`, `"inference"`, `"inferenceProviderMapping"`, `"lastModified"`, `"library_name"`, `"likes"`, `"mask_token"`, `"model-index"`, `"pipeline_tag"`, `"private"`, `"safetensors"`, `"sha"`, `"siblings"`, `"spaces"`, `"tags"`, `"transformersInfo"`, `"trendingScore"`, `"widgetData"`, `"storageVersion"`, `"usedStorage"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3440,7 +3458,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `files_metadata` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"storageVersion"`, `"usedStorage"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3580,7 +3598,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"createdAt"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"createdAt"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"storageVersion"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3668,7 +3686,10 @@ class HfApi:
         repo_type: str | None = None,
         timeout: float | None = None,
         files_metadata: bool = False,
-        expand: ExpandModelProperty_T | ExpandDatasetProperty_T | ExpandSpaceProperty_T | None = None,
+        expand: list[ExpandModelProperty_T]
+        | list[ExpandDatasetProperty_T]
+        | list[ExpandSpaceProperty_T]
+        | None = None,
         token: bool | str | None = None,
     ) -> ModelInfo | DatasetInfo | SpaceInfo | KernelInfo:
         """
@@ -5836,24 +5857,25 @@ class HfApi:
             operations = list(group)
 
             lfs_files: list[dict] = []
-            seen_oids: set[str] = set()
+            seen_xet_hashes: set[str] = set()
 
             for op in operations:
                 key = _CopySource(op.src_repo_id, op.src_repo_type, op.src_path_in_repo, op.src_revision)
                 src_file = files_to_copy.get(key)
                 if src_file is None or isinstance(src_file, bytes):
                     continue
-                if not src_file.lfs:
-                    continue
                 if not src_file.xet_hash:
                     raise ValueError(
                         f"Cannot duplicate LFS file '{src_file.path}' from {src_repo_type}s/{src_repo_id}: file has no xet hash."
                         f" (file: {src_file})"
                     )
-                oid = src_file.lfs.sha256
-                if oid not in seen_oids:
-                    seen_oids.add(oid)
-                    lfs_files.append({"xetHash": src_file.xet_hash, "sha256": oid, "filename": src_file.path})
+                if src_file.xet_hash not in seen_xet_hashes:
+                    seen_xet_hashes.add(src_file.xet_hash)
+                    lfs_file = {"xetHash": src_file.xet_hash, "filename": src_file.path}
+                    # Bucket and Xet V2 files have no sha256 (only accepted by Xet V2 targets)
+                    if (lfs := getattr(src_file, "lfs", None)) is not None:
+                        lfs_file["sha256"] = lfs.sha256
+                    lfs_files.append(lfs_file)
 
             if not lfs_files:
                 continue
@@ -5870,7 +5892,7 @@ class HfApi:
                 data = response.json()
                 failures = data.get("failed", [])
                 if failures:
-                    messages = [f"  - {f['sha256']}: {f['error']}" for f in failures]
+                    messages = [f"  - {f.get('sha256') or f['xetHash']}: {f['error']}" for f in failures]
                     raise FileDuplicationError(
                         f"Failed to duplicate files from {src_repo_type}s/{src_repo_id} "
                         f"to {repo_type}s/{repo_id}:\n" + "\n".join(messages)
@@ -15122,8 +15144,8 @@ class HfApi:
         When copying from a repository to a bucket, `.gitattributes` files are automatically excluded since they
         are git-specific metadata and not relevant in a bucket context.
 
-        Repo-to-repo copies use [`CommitOperationCopy`] under the hood and create a commit on the destination
-        repository. Bucket-to-repo copies are not supported.
+        Copies to a repository use [`CommitOperationCopy`] under the hood and create a commit on the destination
+        repository. Files from a bucket or a Xet V2 repository can only be copied to a Xet V2 repository.
 
         > [!WARNING]
         > Server-side copies only work within the same [storage region](https://huggingface.co/docs/hub/storage-regions).
@@ -15143,7 +15165,8 @@ class HfApi:
 
         Raises:
             [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError):
-                If source/destination URIs are invalid or if copying from a bucket to a repo.
+                If source/destination URIs are invalid or if copying files from a bucket or a Xet V2 repository to a
+                non-V2 repository.
 
         Example:
             ```python
@@ -15169,6 +15192,9 @@ class HfApi:
 
             # Copy a file from one repo to another
             >>> copy_files("hf://username/source-model/config.json", "hf://username/dest-model/config.json")
+
+            # Copy a folder from a bucket to a (Xet V2) repo
+            >>> copy_files("hf://buckets/username/my-bucket/checkpoints/", "hf://username/my-model/")
             ```
         """
         source_uri = parse_hf_uri(source)
@@ -15179,8 +15205,6 @@ class HfApi:
         merge_contents = source.endswith("/")
 
         if destination_uri.is_repo:
-            if source_uri.is_bucket:
-                raise ValueError("Bucket-to-repo copy is not supported.")
             self._copy_to_repo(source_uri, destination_uri, merge_contents, source, destination, token=token)
         else:
             self._copy_to_bucket(source_uri, destination_uri, merge_contents, source, destination, token=token)
@@ -15195,7 +15219,6 @@ class HfApi:
         *,
         token: str | bool | None = None,
     ) -> None:
-        from ._buckets import BucketFile
 
         destination_bucket_id = destination.id
         destination_path = destination.path_in_repo
@@ -15242,21 +15265,15 @@ class HfApi:
                 pending_downloads.append((file.path, target_path))
 
         if source.is_bucket:
-            source_path = source.path_in_repo
-            source_path_info = list(self.get_bucket_paths_info(source.id, [source_path], token=token))
-
-            if source_path_info:
-                source_file = source_path_info[0]
-                target_path = _resolve_target_path(source_file.path, None, is_single_file=True)
-                all_copies.append(("bucket", source.id, source_file.xet_hash, target_path))
-            else:
-                for item in self.list_bucket_tree(source.id, prefix=source_path or None, recursive=True, token=token):
-                    if not isinstance(item, BucketFile):
-                        continue
-                    if source_path and not (item.path == source_path or item.path.startswith(source_path + "/")):
-                        continue
-                    target_path = _resolve_target_path(item.path, source_path or None, is_single_file=False)
-                    all_copies.append(("bucket", source.id, item.xet_hash, target_path))
+            for bucket_file, target_path in self._iter_bucket_files_for_copy(
+                source,
+                destination_path,
+                destination_is_directory,
+                destination_exists_as_directory,
+                merge_contents,
+                token=token,
+            ):
+                all_copies.append(("bucket", source.id, bucket_file.xet_hash, target_path))
         else:
             for file, target_path in self._iter_repo_files_for_copy(
                 source,
@@ -15297,6 +15314,42 @@ class HfApi:
             hf_thread_map(_download_and_collect, pending_downloads, desc="Downloading text files for copy")
 
         self.batch_bucket_files(destination_bucket_id, add=all_adds, copy=all_copies, token=token)
+
+    def _iter_bucket_files_for_copy(
+        self,
+        source: HfUri,
+        destination_path: str,
+        destination_is_directory: bool,
+        destination_exists_as_directory: bool,
+        merge_contents: bool,
+        *,
+        token: str | bool | None = None,
+    ) -> Iterable[tuple["BucketFile", str]]:
+        """Yield (file, target_path) pairs from a bucket source, with target paths resolved."""
+        from ._buckets import BucketFile
+
+        def _resolve(src_file_path: str, src_root_path: str | None, is_single_file: bool) -> str:
+            return _resolve_copy_target_path(
+                src_file_path,
+                src_root_path,
+                is_single_file,
+                destination_path,
+                destination_is_directory,
+                destination_exists_as_directory,
+                merge_contents,
+            )
+
+        source_path = source.path_in_repo
+        source_path_info = list(self.get_bucket_paths_info(source.id, [source_path], token=token))
+        if source_path_info:
+            yield source_path_info[0], _resolve(source_path_info[0].path, None, is_single_file=True)
+        else:
+            for item in self.list_bucket_tree(source.id, prefix=source_path or None, recursive=True, token=token):
+                if not isinstance(item, BucketFile):
+                    continue
+                if source_path and not (item.path == source_path or item.path.startswith(source_path + "/")):
+                    continue
+                yield item, _resolve(item.path, source_path or None, is_single_file=False)
 
     def _iter_repo_files_for_copy(
         self,
@@ -15396,6 +15449,7 @@ class HfApi:
                 destination_is_directory = destination_exists_as_directory or destination_str.endswith("/")
 
         is_same_repo = source.id == destination.id and source.type == destination.type
+        iter_files = self._iter_bucket_files_for_copy if source.is_bucket else self._iter_repo_files_for_copy
 
         commit_ops: list[CommitOperationCopy] = [
             CommitOperationCopy(
@@ -15405,7 +15459,7 @@ class HfApi:
                 src_repo_id=None if is_same_repo else source.id,
                 src_repo_type=None if is_same_repo else source.type,
             )
-            for file, target in self._iter_repo_files_for_copy(
+            for file, target in iter_files(
                 source,
                 destination_path,
                 destination_is_directory,
