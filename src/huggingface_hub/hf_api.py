@@ -189,6 +189,7 @@ ExpandModelProperty_T = Literal[
     "evalResults",
     "gated",
     "gguf",
+    "hashAlgorithm",
     "inference",
     "inferenceProviderMapping",
     "lastModified",
@@ -203,6 +204,7 @@ ExpandModelProperty_T = Literal[
     "sha",
     "siblings",
     "spaces",
+    "storageVersion",
     "tags",
     "transformersInfo",
     "trendingScore",
@@ -220,6 +222,7 @@ ExpandDatasetProperty_T = Literal[
     "downloads",
     "downloadsAllTime",
     "gated",
+    "hashAlgorithm",
     "lastModified",
     "likes",
     "mainSize",
@@ -228,6 +231,7 @@ ExpandDatasetProperty_T = Literal[
     "resourceGroup",
     "sha",
     "siblings",
+    "storageVersion",
     "tags",
     "trendingScore",
     "usedStorage",
@@ -239,6 +243,7 @@ ExpandSpaceProperty_T = Literal[
     "createdAt",
     "datasets",
     "disabled",
+    "hashAlgorithm",
     "lastModified",
     "likes",
     "models",
@@ -249,6 +254,7 @@ ExpandSpaceProperty_T = Literal[
     "sdk",
     "sha",
     "siblings",
+    "storageVersion",
     "subdomain",
     "tags",
     "trendingScore",
@@ -902,6 +908,8 @@ class ModelInfo:
             Size in bytes of the model on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the model's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the model on the Hub (e.g. `2` for Xet V2 repositories).
         widget_data (`Any`, *optional*):
             Widget data associated with the model.
     """
@@ -939,6 +947,7 @@ class ModelInfo:
     trending_score: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
     widget_data: Any | None
 
     def __init__(self, **kwargs):
@@ -985,6 +994,7 @@ class ModelInfo:
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
@@ -1098,6 +1108,8 @@ class DatasetInfo:
             Size in bytes of the dataset on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the dataset's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the dataset on the Hub (e.g. `2` for Xet V2 repositories).
     """
 
     id: str
@@ -1122,6 +1134,7 @@ class DatasetInfo:
     trending_score: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -1143,6 +1156,7 @@ class DatasetInfo:
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
@@ -1241,6 +1255,8 @@ class SpaceInfo:
             Size in bytes of the Space on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the Space's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the Space on the Hub (e.g. `2` for Xet V2 repositories).
         visibility (`Literal["public", "private", "protected"]`, *optional*):
             Visibility of the Space. Unlike `private`, this tells apart private and protected Spaces. Only available for Spaces (not models, datasets or buckets).
     """
@@ -1269,6 +1285,7 @@ class SpaceInfo:
     trending_score: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
     visibility: RepoVisibility_T | None
 
     def __init__(self, **kwargs):
@@ -1291,6 +1308,7 @@ class SpaceInfo:
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
             SpaceCardData(**card_data, ignore_metadata_errors=True) if isinstance(card_data, dict) else card_data
@@ -2763,7 +2781,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all dataset data, including the `last_modified`,
                 the `card_data` and  the files. Can contain useful information such as the
@@ -3005,7 +3023,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all Spaces data, including the `last_modified`, `siblings`
                 and `card_data` fields.
@@ -3369,7 +3387,7 @@ class HfApi:
             expand (`list[ExpandModelProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `securityStatus` or `files_metadata` are passed.
-                Possible values are `"author"`, `"baseModels"`, `"cardData"`, `"childrenModelCount"`, `"config"`, `"createdAt"`, `"disabled"`, `"downloads"`, `"downloadsAllTime"`, `"evalResults"`, `"gated"`, `"gguf"`, `"inference"`, `"inferenceProviderMapping"`, `"lastModified"`, `"library_name"`, `"likes"`, `"mask_token"`, `"model-index"`, `"pipeline_tag"`, `"private"`, `"safetensors"`, `"sha"`, `"siblings"`, `"spaces"`, `"tags"`, `"transformersInfo"`, `"trendingScore"`, `"widgetData"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"baseModels"`, `"cardData"`, `"childrenModelCount"`, `"config"`, `"createdAt"`, `"disabled"`, `"downloads"`, `"downloadsAllTime"`, `"evalResults"`, `"gated"`, `"gguf"`, `"inference"`, `"inferenceProviderMapping"`, `"lastModified"`, `"library_name"`, `"likes"`, `"mask_token"`, `"model-index"`, `"pipeline_tag"`, `"private"`, `"safetensors"`, `"sha"`, `"siblings"`, `"spaces"`, `"tags"`, `"transformersInfo"`, `"trendingScore"`, `"widgetData"`, `"usedStorage"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3440,7 +3458,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `files_metadata` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3580,7 +3598,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"createdAt"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"createdAt"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
