@@ -6,9 +6,11 @@ from unittest.mock import DEFAULT, MagicMock, Mock, patch
 import pytest
 
 from huggingface_hub import snapshot_download
+from huggingface_hub._local_folder import write_download_metadata
 from huggingface_hub.file_download import (
     HfFileMetadata,
     _find_seed_in_cache,
+    _hf_hub_download_to_local_dir,
     get_hf_file_metadata,
     hf_hub_download,
     hf_hub_url,
@@ -80,6 +82,57 @@ class TestXetSeed:
 
     def test_xet_get_ignores_seed_when_unsupported(self, tmp_path):
         assert "seed_path" not in self._xet_get_with_seed_support(tmp_path, False, tmp_path / "seed")
+
+    def _local_dir_seed(self, local_dir, endpoint):
+        metadata = (
+            "https://cas.example/file",
+            "b" * 64,
+            "c" * 40,
+            10,
+            XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
+            None,
+        )
+        with (
+            patch("huggingface_hub.file_download._get_metadata_or_catch_error", return_value=metadata),
+            patch("huggingface_hub.file_download._xet_supports_seed", return_value=True),
+            patch("huggingface_hub.file_download._download_to_tmp_and_move") as download,
+        ):
+            _hf_hub_download_to_local_dir(
+                local_dir=local_dir,
+                repo_id="user/repo",
+                repo_type="model",
+                filename="model.gguf",
+                revision="main",
+                endpoint=endpoint,
+                etag_timeout=10,
+                headers={},
+                token=None,
+                cache_dir=str(local_dir / "hub"),
+                force_download=False,
+                local_files_only=False,
+                tqdm_class=None,
+                dry_run=False,
+            )
+        return download.call_args.kwargs["seed_path"]
+
+    def _downloaded_file(self, tmp_path, source):
+        local_dir = tmp_path / "local"
+        local_dir.mkdir()
+        (local_dir / "model.gguf").write_bytes(b"old revision")
+        write_download_metadata(local_dir, "model.gguf", "a" * 40, etag="a" * 64, source=source)
+        return local_dir
+
+    def test_local_dir_seed_from_same_source(self, tmp_path):
+        local_dir = self._downloaded_file(tmp_path, "https://hub.example model user/repo")
+        assert self._local_dir_seed(local_dir, "https://hub.example") == local_dir / "model.gguf"
+
+    def test_local_dir_seed_ignored_from_other_endpoint(self, tmp_path):
+        local_dir = self._downloaded_file(tmp_path, "https://hub.example model user/repo")
+        assert self._local_dir_seed(local_dir, "https://other.example") is None
+
+    def test_local_dir_seed_ignored_without_source(self, tmp_path):
+        local_dir = self._downloaded_file(tmp_path, None)
+        assert self._local_dir_seed(local_dir, "https://hub.example") is None
 
 
 @pytest.mark.production

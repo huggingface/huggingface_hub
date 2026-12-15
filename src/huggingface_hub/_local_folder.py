@@ -136,12 +136,15 @@ class LocalDownloadFileMetadata:
             For LFS files, this is the sha256 of the file. For regular files, it corresponds to the git hash.
         timestamp (`int`):
             Unix timestamp of when the metadata was saved i.e. when the metadata was accurate.
+        source (`str`, *optional*):
+            Endpoint, repo type and repo id the file was downloaded from. `None` for metadata written without it.
     """
 
     filename: str
     commit_hash: str
     etag: str
     timestamp: float
+    source: str | None = None
 
 
 @dataclass
@@ -316,11 +319,13 @@ def read_download_metadata(local_dir: Path, filename: str, *, lock: bool = True)
                     commit_hash = f.readline().strip()
                     etag = f.readline().strip()
                     timestamp = float(f.readline().strip())
+                    source = f.readline().strip() or None
                     metadata = LocalDownloadFileMetadata(
                         filename=filename,
                         commit_hash=commit_hash,
                         etag=etag,
                         timestamp=timestamp,
+                        source=source,
                     )
             except Exception as e:
                 # remove the metadata file if it is corrupted / not the right format
@@ -432,12 +437,22 @@ def read_upload_metadata(local_dir: Path, filename: str) -> LocalUploadFileMetad
     return LocalUploadFileMetadata(size=paths.file_path.stat().st_size)
 
 
-def write_download_metadata(local_dir: Path, filename: str, commit_hash: str, etag: str, *, lock: bool = True) -> None:
+def write_download_metadata(
+    local_dir: Path,
+    filename: str,
+    commit_hash: str,
+    etag: str,
+    *,
+    source: str | None = None,
+    lock: bool = True,
+) -> None:
     """Write metadata about a file in the local directory related to a download process.
 
     Args:
         local_dir (`Path`):
             Path to the local directory in which files are downloaded.
+        source (`str`, *optional*):
+            Endpoint, repo type and repo id the file was downloaded from.
         lock (`bool`, *optional*):
             Whether to acquire the file lock. Set to `False` if the caller already holds it.
     """
@@ -445,6 +460,8 @@ def write_download_metadata(local_dir: Path, filename: str, commit_hash: str, et
     with WeakFileLock(paths.lock_path) if lock else nullcontext():
         with paths.metadata_path.open("w") as f:
             f.write(f"{commit_hash}\n{etag}\n{time.time()}\n")
+            if source is not None:
+                f.write(f"{source}\n")
 
 
 def _huggingface_dir(local_dir: Path) -> Path:

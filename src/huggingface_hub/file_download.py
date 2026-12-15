@@ -1433,6 +1433,7 @@ def _hf_hub_download_to_local_dir(
     local_dir = Path(as_extended_path(local_dir))
     paths = get_local_download_paths(local_dir=local_dir, filename=filename)
     local_metadata = read_download_metadata(local_dir=local_dir, filename=filename)
+    source = f"{endpoint or constants.ENDPOINT} {repo_type} {repo_id}"
 
     # Local file exists + metadata exists + commit_hash matches => return file
     if (
@@ -1538,7 +1539,12 @@ def _hf_hub_download_to_local_dir(
                         will_download=False,
                     )
                 write_download_metadata(
-                    local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, lock=False
+                    local_dir=local_dir,
+                    filename=filename,
+                    commit_hash=commit_hash,
+                    etag=etag,
+                    source=source,
+                    lock=False,
                 )
                 return str(paths.file_path)
 
@@ -1558,7 +1564,12 @@ def _hf_hub_download_to_local_dir(
                             will_download=False,
                         )
                     write_download_metadata(
-                        local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, lock=False
+                        local_dir=local_dir,
+                        filename=filename,
+                        commit_hash=commit_hash,
+                        etag=etag,
+                        source=source,
+                        lock=False,
                     )
                     return str(paths.file_path)
 
@@ -1593,7 +1604,12 @@ def _hf_hub_download_to_local_dir(
                 finally:
                     tmp_path.unlink(missing_ok=True)
                 write_download_metadata(
-                    local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, lock=False
+                    local_dir=local_dir,
+                    filename=filename,
+                    commit_hash=commit_hash,
+                    etag=etag,
+                    source=source,
+                    lock=False,
                 )
                 return str(paths.file_path)
 
@@ -1621,17 +1637,20 @@ def _hf_hub_download_to_local_dir(
             xet_file_data=xet_file_data,
             tqdm_class=tqdm_class,
             # An outdated revision this library downloaded is a good seed: it is only replaced once the download is
-            # done. Metadata is only returned for a file unchanged since it was downloaded; a file without it may
-            # not come from the Hub, so its hash is not sent to Xet.
+            # done. Metadata is only returned for a file unchanged since it was downloaded. The seed's hash is only
+            # sent to the endpoint and repo the file was downloaded from.
             seed_path=paths.file_path
             if xet_file_data is not None
             and local_metadata is not None
+            and local_metadata.source == source
             and paths.file_path.is_file()
             and _xet_supports_seed()
             else None,
         )
 
-        write_download_metadata(local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, lock=False)
+        write_download_metadata(
+            local_dir=local_dir, filename=filename, commit_hash=commit_hash, etag=etag, source=source, lock=False
+        )
         return str(paths.file_path)
 
 
