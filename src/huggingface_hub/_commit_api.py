@@ -402,7 +402,7 @@ def _upload_files(
     """
     # Large files of Xet V2 repos are always uploaded with Xet (the LFS protocol is not supported)
     xet_additions = [op for op in additions if op._upload_mode == "xet"]
-    additions = [op for op in additions if op._upload_mode != "xet"]
+    other_additions = [op for op in additions if op._upload_mode != "xet"]
     if xet_additions:
         _upload_xet_files(
             additions=xet_additions,
@@ -413,14 +413,14 @@ def _upload_files(
             revision=revision,
             create_pr=create_pr,
         )
-    if not additions:
+    if not other_additions:
         return
 
-    has_buffered_io_data = any(isinstance(op.path_or_fileobj, io.BufferedIOBase) for op in additions)
+    has_buffered_io_data = any(isinstance(op.path_or_fileobj, io.BufferedIOBase) for op in other_additions)
     if is_xet_available():
         if not has_buffered_io_data:
             _upload_xet_files(
-                additions=additions,
+                additions=other_additions,
                 repo_type=repo_type,
                 repo_id=repo_id,
                 headers=headers,
@@ -434,11 +434,11 @@ def _upload_files(
         )
 
     # Legacy LFS path: sha256 is required by the LFS batch endpoint => compute missing ones (in parallel).
-    _compute_missing_sha256s(additions, num_threads=num_threads)
+    _compute_missing_sha256s(other_additions, num_threads=num_threads)
 
     lfs_actions: list[dict[str, Any]] = []
     lfs_oid2addop: dict[str, CommitOperationAdd] = {}
-    for chunk in chunk_iterable(additions, chunk_size=UPLOAD_BATCH_MAX_NUM_FILES):
+    for chunk in chunk_iterable(other_additions, chunk_size=UPLOAD_BATCH_MAX_NUM_FILES):
         chunk_list = [op for op in chunk]
         actions_chunk, errors_chunk, _ = post_lfs_batch_info(
             upload_infos=[op.upload_info for op in chunk_list],
