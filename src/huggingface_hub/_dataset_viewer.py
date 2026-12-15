@@ -39,6 +39,10 @@ class DatasetParquetEntry:
     size: int
 
 
+class _DuckDBError(RuntimeError):
+    """Raised when DuckDB fails to execute a SQL query (syntax error, missing column, etc.)."""
+
+
 def execute_raw_sql_query(sql_query: str, *, token: str | bool | None = None) -> list[dict[str, Any]]:
     normalized_query = sql_query.strip().rstrip(";").strip()
     _raise_on_forbidden_query(normalized_query)
@@ -46,18 +50,22 @@ def execute_raw_sql_query(sql_query: str, *, token: str | bool | None = None) ->
     connection = None
     try:
         connection = _get_duckdb_connection(token=token)
-        relation = connection.sql(normalized_query)
-        if relation is None:
-            raise ValueError("SQL query must return rows.")
-
-        if isinstance(relation, _DuckDBCliRelation):
+        if isinstance(connection, _DuckDBCliConnection):
             # DuckDB binary => run CLI => parse JSON
-            return relation.execute()
-        else:
-            # DuckDB Python API => fetch columns + rows => convert to dicts
+            return connection.sql(normalized_query).execute()
+
+        # DuckDB Python API => fetch columns + rows => convert to dicts
+        import duckdb
+
+        try:
+            relation = connection.sql(normalized_query)
+            if relation is None:
+                raise ValueError("SQL query must return rows.")
             columns = tuple(column[0] for column in relation.description)
             rows = tuple(tuple(row) for row in relation.fetchall())
-            return [dict(zip(columns, row)) for row in rows]
+        except duckdb.Error as e:
+            raise _DuckDBError(str(e)) from e
+        return [dict(zip(columns, row)) for row in rows]
     finally:
         if connection is not None:
             connection.close()
@@ -162,7 +170,7 @@ class _DuckDBCliRelation:
         )
         if result.returncode != 0:
             error_message = result.stderr.strip() or result.stdout.strip() or "DuckDB CLI command failed."
-            raise RuntimeError(error_message)
+            raise _DuckDBError(error_message)
 
         # Parse JSON output and return
         return json.loads(result.stdout.strip())
