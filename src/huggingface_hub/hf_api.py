@@ -908,6 +908,8 @@ class ModelInfo:
             Size in bytes of the model on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the model's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the model on the Hub (e.g. `2` for Xet V2 repositories).
         widget_data (`Any`, *optional*):
             Widget data associated with the model.
     """
@@ -945,6 +947,7 @@ class ModelInfo:
     trending_score: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
     widget_data: Any | None
 
     def __init__(self, **kwargs):
@@ -991,6 +994,7 @@ class ModelInfo:
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
@@ -1104,6 +1108,8 @@ class DatasetInfo:
             Size in bytes of the dataset on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the dataset's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the dataset on the Hub (e.g. `2` for Xet V2 repositories).
     """
 
     id: str
@@ -1128,6 +1134,7 @@ class DatasetInfo:
     trending_score: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -1149,6 +1156,7 @@ class DatasetInfo:
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
@@ -1247,6 +1255,8 @@ class SpaceInfo:
             Size in bytes of the Space on the Hub.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the Space's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the Space on the Hub (e.g. `2` for Xet V2 repositories).
         visibility (`Literal["public", "private", "protected"]`, *optional*):
             Visibility of the Space. Unlike `private`, this tells apart private and protected Spaces. Only available for Spaces (not models, datasets or buckets).
     """
@@ -1275,6 +1285,7 @@ class SpaceInfo:
     trending_score: int | None
     used_storage: int | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
     visibility: RepoVisibility_T | None
 
     def __init__(self, **kwargs):
@@ -1297,6 +1308,7 @@ class SpaceInfo:
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
             SpaceCardData(**card_data, ignore_metadata_errors=True) if isinstance(card_data, dict) else card_data
