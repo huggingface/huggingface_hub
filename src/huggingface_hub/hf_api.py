@@ -15790,6 +15790,9 @@ class HfApi:
         When passing a [`BucketFile`] object (obtained from [`list_bucket_tree`]), the method will skip the metadata
         fetching step and directly download the files.
 
+        If a remote file is executable, the downloaded file is made executable too. If it is not, the executable bit is
+        removed from the local file. This is not done on Windows. Other permission bits are not restored.
+
         Args:
             bucket_id (`str`):
                 The ID of the bucket (e.g. `"username/my-bucket"`).
@@ -15829,7 +15832,7 @@ class HfApi:
         """
         from hf_xet import XetFileInfo  # type: ignore[no-redef]
 
-        from ._buckets import BucketFile
+        from ._buckets import BucketFile, _apply_executable_bit
         from .utils._xet import abort_xet_session, get_xet_session, xet_headers_without_auth
 
         headers = self._build_hf_headers(token=token)
@@ -15856,6 +15859,7 @@ class HfApi:
                     warnings.warn(f"File '{path}' not found in bucket '{bucket_id}'. Skipping.")
 
         non_zero_download_items: list[tuple[XetFileInfo, str]] = []
+        downloaded_files: list[tuple[Path, int | None]] = []  # (local path, remote mode)
         first_valid_bucket_file: BucketFile | None = None
         for remote_file, local_path in files:
             if not isinstance(remote_file, BucketFile):
@@ -15875,8 +15879,10 @@ class HfApi:
                 else:
                     dest_path.parent.mkdir(parents=True, exist_ok=True)
                     dest_path.touch()
+                _apply_executable_bit(dest_path, remote_file.mode)
             else:
                 non_zero_download_items.append((XetFileInfo(remote_file.xet_hash, remote_file.size), str(dest_path)))
+                downloaded_files.append((dest_path, remote_file.mode))
 
         if len(non_zero_download_items) == 0 or first_valid_bucket_file is None:
             return
@@ -15911,6 +15917,9 @@ class HfApi:
             except KeyboardInterrupt:
                 abort_xet_session()
                 raise
+
+        for dest_path, remote_mode in downloaded_files:
+            _apply_executable_bit(dest_path, remote_mode)
 
     @validate_hf_hub_args
     def sync_bucket(
