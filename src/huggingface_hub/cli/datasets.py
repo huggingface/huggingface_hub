@@ -18,7 +18,7 @@ from typing import Annotated, get_args
 
 import click
 
-from huggingface_hub._dataset_viewer import execute_raw_sql_query
+from huggingface_hub._dataset_viewer import _DuckDBError, execute_raw_sql_query
 from huggingface_hub.errors import CLIError, RepositoryNotFoundError, RevisionNotFoundError
 from huggingface_hub.hf_api import DatasetSort_T, ExpandDatasetProperty_T
 from huggingface_hub.repocard import DatasetCard
@@ -241,7 +241,7 @@ def datasets_sql(
     """Execute a raw SQL query with DuckDB against dataset parquet URLs."""
     try:
         result = execute_raw_sql_query(sql_query=sql, token=token)
-    except ImportError as e:
+    except (ImportError, ValueError, _DuckDBError) as e:
         raise CLIError(str(e)) from e
     out.table(result)
 
