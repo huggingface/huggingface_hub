@@ -195,8 +195,6 @@ def _fetch_xet_connection_info_with_url(
 
 def _fetch_and_cache_xet_connection_info(url: str, headers: dict[str, str], cache_key: str) -> XetConnectionInfo:
     """Fetch the xet connection info from the server and store it in the cache. Caller must hold the key lock."""
-    # Explicit timeout: the shared client has none, and this request runs while holding the key lock. Without it, a
-    # stalled connection would block every worker waiting on that lock forever. On timeout, `http_backoff` retries.
     resp = http_backoff("GET", url, headers=headers, timeout=constants.DEFAULT_REQUEST_TIMEOUT)
     hf_raise_for_status(resp)
 
