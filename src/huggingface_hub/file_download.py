@@ -616,13 +616,17 @@ def xet_get(
             raise
 
 
-@functools.cache
 def _xet_supports_seed() -> bool:
-    """Whether the installed `hf_xet` accepts `seed_path` in `start_download_file`."""
-    if not is_xet_available():
-        return False
-    from hf_xet import XetFileDownloadGroup  # type: ignore[import]
+    """Whether Xet is enabled and the installed `hf_xet` accepts `seed_path` in `start_download_file`."""
+    return is_xet_available() and _hf_xet_accepts_seed_path()
 
+
+@functools.cache
+def _hf_xet_accepts_seed_path() -> bool:
+    try:
+        from hf_xet import XetFileDownloadGroup  # type: ignore[import]
+    except ImportError:
+        return False
     signature = getattr(XetFileDownloadGroup.start_download_file, "__text_signature__", None) or ""
     return "seed_path" in signature
 
