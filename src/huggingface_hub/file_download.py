@@ -618,7 +618,7 @@ def _local_file_matches_sha256_etag(path: Path, etag: str) -> bool:
     content_hash = sha256()
     blob_hash = sha256(b"blob %d\0" % size) if size <= _MAX_REGULAR_FILE_SIZE else None
     with open(path, "rb") as f:
-        while chunk := f.read(1024 * 1024):
+        while chunk := f.read(4 * 1024 * 1024):
             content_hash.update(chunk)
             if blob_hash is not None:
                 blob_hash.update(chunk)

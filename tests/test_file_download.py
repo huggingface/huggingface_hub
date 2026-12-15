@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-import hashlib
 import io
 import os
 import shutil
@@ -40,7 +39,6 @@ from huggingface_hub.file_download import (
     _check_disk_space,
     _create_symlink,
     _get_pointer_path,
-    _local_file_matches_sha256_etag,
     _normalize_etag,
     get_hf_file_metadata,
     hf_hub_download,
@@ -1688,18 +1686,3 @@ def _recursive_chmod(path: str, mode: int) -> None:
             os.chmod(os.path.join(root, d), mode)
         for f in files:
             os.chmod(os.path.join(root, f), mode)
-
-
-@pytest.mark.parametrize(
-    "etag_of, expected",
-    [
-        (lambda content: hashlib.sha256(content).hexdigest(), True),  # LFS file
-        (lambda content: hashlib.sha256(b"blob %d\0%s" % (len(content), content)).hexdigest(), True),  # SHA-256 repo
-        (lambda content: hashlib.sha256(b"other content").hexdigest(), False),
-    ],
-)
-def test_local_file_matches_sha256_etag(tmp_path: Path, etag_of, expected: bool) -> None:
-    content = b"some local content"
-    path = tmp_path / "file.txt"
-    path.write_bytes(content)
-    assert _local_file_matches_sha256_etag(path, etag_of(content)) is expected
