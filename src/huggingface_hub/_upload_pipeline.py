@@ -44,7 +44,9 @@ from ._commit_api import (
     CommitOperationDelete,
     _fetch_upload_modes,
     _send_commit,
+    _set_xet_upload_result,
     _warn_on_overwriting_operations,
+    _xet_sha256_arg,
 )
 from .errors import RepositoryNotFoundError
 from .utils import are_progress_bars_disabled, logging
@@ -488,8 +490,6 @@ class _UploadPipeline:
     # ---------------------------------------------------------------- coordinator
 
     def _coordinator_loop(self) -> None:
-        import hf_xet
-
         batch = _Batch()
         for start in range(0, len(self.add_operations), PREUPLOAD_BATCH_SIZE):
             if self.abort_event.is_set():
@@ -528,8 +528,8 @@ class _UploadPipeline:
                         with self._inflight_lock:
                             self._inflight_batches.add(batch)
                     # Upload starts immediately in the background. sha256 is computed by hf_xet
-                    # while chunking, unless already known (e.g. resumed operations).
-                    sha_arg = op.upload_info.sha256.hex() if op.upload_info.is_hashed else hf_xet.COMPUTE_SHA256
+                    # while chunking, unless already known (e.g. resumed operations) or not needed ("xet" mode).
+                    sha_arg = _xet_sha256_arg(op)
                     if isinstance(op.path_or_fileobj, bytes):
                         handle = batch.xet_commit.start_upload_bytes(
                             op.path_or_fileobj, sha256=sha_arg, name=op.path_in_repo
@@ -600,8 +600,7 @@ class _UploadPipeline:
             with self._inflight_lock:
                 self._inflight_batches.discard(batch)
             for op, handle in batch.handles:
-                if not op.upload_info.is_hashed:
-                    op.upload_info.sha256 = bytes.fromhex(handle.result().xet_info.sha256)
+                _set_xet_upload_result(op, handle.result().xet_info)
                 op._is_uploaded = True
             # Files whose last progress tick was missed are still done at this point.
             self.display.notify_xet_uploaded(

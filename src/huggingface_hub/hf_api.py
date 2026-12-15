@@ -5749,7 +5749,7 @@ class HfApi:
                 raise
 
         # Filter out regular files
-        new_lfs_additions = [addition for addition in new_additions if addition._upload_mode == "lfs"]
+        new_lfs_additions = [addition for addition in new_additions if addition._upload_mode in ("lfs", "xet")]
 
         # Filter out files listed in .gitignore
         new_lfs_additions_to_upload = []
@@ -5861,17 +5861,18 @@ class HfApi:
                 src_file = files_to_copy.get(key)
                 if src_file is None or isinstance(src_file, bytes):
                     continue
-                if not src_file.lfs:
-                    continue
                 if not src_file.xet_hash:
-                    raise ValueError(
-                        f"Cannot duplicate LFS file '{src_file.path}' from {src_repo_type}s/{src_repo_id}: file has no xet hash."
-                        f" (file: {src_file})"
-                    )
-                oid = src_file.lfs.sha256
-                if oid not in seen_oids:
-                    seen_oids.add(oid)
-                    lfs_files.append({"xetHash": src_file.xet_hash, "sha256": oid, "filename": src_file.path})
+                    if src_file.lfs:
+                        raise ValueError(
+                            f"Cannot duplicate LFS file '{src_file.path}' from {src_repo_type}s/{src_repo_id}: file has no xet hash."
+                            f" (file: {src_file})"
+                        )
+                    continue
+                if src_file.xet_hash not in seen_oids:
+                    seen_oids.add(src_file.xet_hash)
+                    # Xet files of Xet V2 repos have no sha256
+                    sha256 = {"sha256": src_file.lfs.sha256} if src_file.lfs else {}
+                    lfs_files.append({"xetHash": src_file.xet_hash, **sha256, "filename": src_file.path})
 
             if not lfs_files:
                 continue
@@ -5888,7 +5889,7 @@ class HfApi:
                 data = response.json()
                 failures = data.get("failed", [])
                 if failures:
-                    messages = [f"  - {f['sha256']}: {f['error']}" for f in failures]
+                    messages = [f"  - {f.get('sha256') or f.get('xetHash')}: {f['error']}" for f in failures]
                     raise FileDuplicationError(
                         f"Failed to duplicate files from {src_repo_type}s/{src_repo_id} "
                         f"to {repo_type}s/{repo_id}:\n" + "\n".join(messages)
