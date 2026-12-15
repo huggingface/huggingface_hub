@@ -493,9 +493,12 @@ else:
 ### Task scheduler
 
 Scheduling tasks can be done in many ways. Here is an example how it could be done using
-a simple CSV stored as a Dataset.
+a simple CSV stored as a Dataset. Define these helpers before calling `get_task()`
+in the app above. They reuse the authenticated `api` client.
 
 ```py
+import csv
+
 # Dataset ID in which a `tasks.csv` file contains the tasks to perform.
 # Here is a basic example for `tasks.csv` containing inputs (base model and dataset)
 # and status (PENDING or DONE).
@@ -504,7 +507,7 @@ a simple CSV stored as a Dataset.
 TASK_DATASET_ID = "Wauplin/dreambooth-task-scheduler"
 
 def _get_csv_file():
-    return hf_hub_download(repo_id=TASK_DATASET_ID, filename="tasks.csv", repo_type="dataset", token=HF_TOKEN)
+    return api.hf_hub_download(repo_id=TASK_DATASET_ID, filename="tasks.csv", repo_type="dataset")
 
 def get_task():
     with open(_get_csv_file()) as csv_file:
@@ -516,26 +519,27 @@ def get_task():
 def add_task(task):
     model_id, dataset_id = task
     with open(_get_csv_file()) as csv_file:
-        with open(csv_file, "r") as f:
-            tasks = f.read()
+        tasks = csv_file.read()
+
+    if tasks and not tasks.endswith("\n"):
+        tasks += "\n"
 
     api.upload_file(
-        repo_id=repo_id,
-        repo_type=repo_type,
+        repo_id=TASK_DATASET_ID,
+        repo_type="dataset",
         path_in_repo="tasks.csv",
         # Quick and dirty way to add a task
-        path_or_fileobj=(tasks + f"\n{model_id},{dataset_id},PENDING").encode()
+        path_or_fileobj=(tasks + f"{model_id},{dataset_id},PENDING\n").encode()
     )
 
 def mark_as_done(task):
     model_id, dataset_id = task
     with open(_get_csv_file()) as csv_file:
-        with open(csv_file, "r") as f:
-            tasks = f.read()
+        tasks = csv_file.read()
 
     api.upload_file(
-        repo_id=repo_id,
-        repo_type=repo_type,
+        repo_id=TASK_DATASET_ID,
+        repo_type="dataset",
         path_in_repo="tasks.csv",
         # Quick and dirty way to set the task as DONE
         path_or_fileobj=tasks.replace(
