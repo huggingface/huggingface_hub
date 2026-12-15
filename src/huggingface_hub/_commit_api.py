@@ -40,7 +40,8 @@ if TYPE_CHECKING:
 logger = logging.get_logger(__name__)
 
 
-UploadMode = Literal["lfs", "regular"]
+# "xet": large file in a Xet V2 repo, uploaded with `hf_xet` and committed by its Xet hash (no sha256 involved)
+UploadMode = Literal["lfs", "regular", "xet"]
 
 # Max is 1,000 per request on the Hub for HfApi.get_paths_info
 # Otherwise we get:
@@ -168,14 +169,17 @@ class CommitOperationAdd:
 
     # Internal attributes
 
-    # set to "lfs" or "regular" once known
+    # set to "lfs", "regular" or "xet" once known
     _upload_mode: UploadMode | None = field(init=False, repr=False, default=None)
+
+    # set to the Xet hash of the file once uploaded in "xet" mode
+    _xet_hash: str | None = field(init=False, repr=False, default=None)
 
     # set to True if .gitignore rules prevent the file from being uploaded as LFS
     # (server-side check)
     _should_ignore: bool | None = field(init=False, repr=False, default=None)
 
-    # set to the remote OID of the file if it has already been uploaded
+    # set to the remote OID of the file if it has already been uploaded (its Xet hash in "xet" mode)
     # useful to determine if a commit will be empty or not
     _remote_oid: str | None = field(init=False, repr=False, default=None)
 
@@ -289,6 +293,7 @@ class CommitOperationAdd:
         If the file did not change, we won't upload it again to prevent empty commits.
 
         For LFS files, the OID corresponds to the SHA256 of the file content (used a LFS ref).
+        For Xet files ("xet" mode), the OID is the Xet hash of the file content, known once the file is uploaded.
         For regular files, the OID corresponds to the git hash of the file content: SHA-1, or SHA-256 when the remote OID
         comes from a SHA-256 repo.
         Note: this is slightly different to git OID computation since the oid of an LFS file is usually the git-SHA1 of the
@@ -299,6 +304,8 @@ class CommitOperationAdd:
             return None
         elif self._upload_mode == "lfs":
             return self.upload_info.sha256.hex()
+        elif self._upload_mode == "xet":
+            return self._xet_hash
         else:
             # Regular file => no need to read by chunk since the file is guaranteed to be <=5MB.
             with self.as_file() as file:
@@ -407,6 +414,12 @@ def _upload_files(
             return
         logger.warning(
             "Uploading files as a binary IO buffer is not supported by Xet Storage. Falling back to HTTP upload."
+        )
+
+    if any(op._upload_mode == "xet" for op in additions):
+        raise ValueError(
+            "This repository stores large files with Xet only (Xet V2): they must be uploaded with `hf_xet`, from a"
+            " file path or bytes (not a binary IO buffer)."
         )
 
     # Legacy LFS path: sha256 is required by the LFS batch endpoint => compute missing ones (in parallel).
@@ -638,15 +651,8 @@ def _upload_xet_files(
 
     xet_headers = xet_headers_without_auth(headers)
 
-    import hf_xet
-
     session = get_xet_session()
     progress = None
-
-    def _sha256_arg(op: CommitOperationAdd):
-        # If the sha256 is already known, pass it to avoid recomputation. Otherwise let hf_xet
-        # compute it while chunking the file (single read pass) and backfill it afterwards.
-        return op.upload_info.sha256.hex() if op.upload_info.is_hashed else hf_xet.COMPUTE_SHA256
 
     try:
         from .utils import are_progress_bars_disabled
@@ -668,20 +674,39 @@ def _upload_xet_files(
             progress_callback=progress_callback,
         ) as commit:
             for op in all_paths_ops:
-                handles.append((op, commit.start_upload_file(str(op.path_or_fileobj), sha256=_sha256_arg(op))))
+                handles.append((op, commit.start_upload_file(str(op.path_or_fileobj), sha256=_xet_sha256_arg(op))))
             for op in all_bytes_ops:
-                handles.append((op, commit.start_upload_bytes(op.path_or_fileobj, sha256=_sha256_arg(op))))
+                handles.append((op, commit.start_upload_bytes(op.path_or_fileobj, sha256=_xet_sha256_arg(op))))
 
-        # Backfill sha256 computed by hf_xet (needed later for the commit payload).
+        # Backfill the sha256 or Xet hash computed by hf_xet (needed later for the commit payload).
         for op, handle in handles:
-            if not op.upload_info.is_hashed:
-                op.upload_info.sha256 = bytes.fromhex(handle.result().xet_info.sha256)
+            _set_xet_upload_result(op, handle.result().xet_info)
     except KeyboardInterrupt:
         abort_xet_session()
         raise
     finally:
         if progress is not None:
             progress.close()
+
+
+def _xet_sha256_arg(op: CommitOperationAdd) -> str:
+    """The `sha256` argument to pass to `hf_xet` when uploading `op`."""
+    import hf_xet
+
+    if op._upload_mode == "xet":
+        # Committed by its Xet hash: no sha256 needed
+        return hf_xet.SKIP_SHA256
+    # If the sha256 is already known, pass it to avoid recomputation. Otherwise let hf_xet
+    # compute it while chunking the file (single read pass) and backfill it afterwards.
+    return op.upload_info.sha256.hex() if op.upload_info.is_hashed else hf_xet.COMPUTE_SHA256
+
+
+def _set_xet_upload_result(op: CommitOperationAdd, xet_info: Any) -> None:
+    """Record on `op` what its commit payload needs from its `hf_xet` upload."""
+    if op._upload_mode == "xet":
+        op._xet_hash = xet_info.hash
+    elif not op.upload_info.is_hashed:
+        op.upload_info.sha256 = bytes.fromhex(xet_info.sha256)
 
 
 def _validate_preupload_info(preupload_info: dict):
@@ -693,7 +718,7 @@ def _validate_preupload_info(preupload_info: dict):
             isinstance(file_info, dict)
             and isinstance(file_info.get("path"), str)
             and isinstance(file_info.get("uploadMode"), str)
-            and (file_info["uploadMode"] in ("lfs", "regular"))
+            and (file_info["uploadMode"] in ("lfs", "regular", "xet"))
         ):
             raise ValueError("preupload_info is improperly formatted:")
     return preupload_info
@@ -758,6 +783,9 @@ def _fetch_upload_modes(
         }
         if gitignore_content is not None:
             payload["gitIgnore"] = gitignore_content
+        if is_xet_available():
+            # Lets Xet V2 repos answer "xet" for large files, committed by their Xet hash
+            payload["supportsXetUploadMode"] = True
 
         resp = http_backoff(
             "POST",
@@ -770,7 +798,7 @@ def _fetch_upload_modes(
         preupload_info = _validate_preupload_info(resp.json())
         upload_modes.update(**{file["path"]: file["uploadMode"] for file in preupload_info["files"]})
         should_ignore_info.update(**{file["path"]: file["shouldIgnore"] for file in preupload_info["files"]})
-        oid_info.update(**{file["path"]: file.get("oid") for file in preupload_info["files"]})
+        oid_info.update(**{file["path"]: file.get("oid") or file.get("xetHash") for file in preupload_info["files"]})
 
     # Set upload mode for each addition operation
     for addition in additions:
@@ -804,8 +832,8 @@ def _fetch_files_to_copy(
     """
     Fetch information about the files to copy.
 
-    For LFS files, we only need their metadata (file size and sha256) while for regular files
-    we need to download the raw content from the Hub.
+    For LFS files, we only need their metadata (file size and sha256), and for Xet files of Xet V2 repos
+    their size and Xet hash, while for regular files we need to download the raw content from the Hub.
 
     Args:
         copies (`Iterable` of :class:`CommitOperationCopy`):
@@ -824,7 +852,8 @@ def _fetch_files_to_copy(
     Returns: `dict[_CopySource, Union[RepoFile, bytes]]]`
         Key is `(src_repo_id, src_repo_type, path, revision)`. For intra-repo copies,
         `src_repo_id` and `src_repo_type` are `None`.
-        Value is the raw content as bytes (for regular files) or the file information as a RepoFile (for LFS files).
+        Value is the raw content as bytes (for regular files) or the file information as a RepoFile (for LFS and
+        Xet files).
 
     Raises:
         [`~utils.HfHubHTTPError`]
@@ -875,7 +904,7 @@ def _fetch_files_to_copy(
                 if isinstance(src_repo_file, RepoFolder):
                     raise NotImplementedError("Copying a folder is not implemented.")
                 source = _CopySource(src_repo_id_key, src_repo_type_key, src_repo_file.path, src_revision_key)
-                if src_repo_file.lfs:
+                if src_repo_file.lfs or src_repo_file.xet_hash:
                     files_to_copy[source] = src_repo_file
                 else:
                     url = hf_hub_url(
@@ -951,7 +980,17 @@ def _prepare_commit_payload(
                     "encoding": "base64",
                 },
             }
-        # 2.b. Case adding an LFS file
+        # 2.b. Case adding an LFS file, or a Xet file to a Xet V2 repo
+        elif isinstance(operation, CommitOperationAdd) and operation._upload_mode == "xet":
+            yield {
+                "key": "lfsFile",
+                "value": {
+                    "path": operation.path_in_repo,
+                    "algo": "xet",
+                    "oid": operation._xet_hash,
+                    "size": operation.upload_info.size,
+                },
+            }
         elif isinstance(operation, CommitOperationAdd) and operation._upload_mode == "lfs":
             yield {
                 "key": "lfsFile",
@@ -995,9 +1034,21 @@ def _prepare_commit_payload(
                         "oid": file_to_copy.lfs.sha256,
                     },
                 }
+            elif file_to_copy.xet_hash:
+                # Xet file of a Xet V2 repo: it has no sha256
+                yield {
+                    "key": "lfsFile",
+                    "value": {
+                        "path": operation.path_in_repo,
+                        "algo": "xet",
+                        "oid": file_to_copy.xet_hash,
+                        "size": file_to_copy.size,
+                    },
+                }
             else:
                 raise ValueError(
-                    "Malformed files_to_copy (should be raw file content as bytes or RepoFile objects with LFS info."
+                    "Malformed files_to_copy (should be raw file content as bytes or RepoFile objects with LFS or Xet"
+                    " info."
                 )
         # 2.e. Never expected to happen
         else:

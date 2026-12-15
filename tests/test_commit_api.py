@@ -1,10 +1,21 @@
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
 import pytest
 
 from huggingface_hub._commit_api import (
     CommitOperationAdd,
+    CommitOperationCopy,
     CommitOperationDelete,
+    _CopySource,
+    _fetch_upload_modes,
+    _prepare_commit_payload,
+    _set_xet_upload_result,
+    _upload_files,
     _warn_on_overwriting_operations,
+    _xet_sha256_arg,
 )
+from huggingface_hub.hf_api import RepoFile
 
 
 class TestCommitOperationDelete:
@@ -146,3 +157,82 @@ class TestWarnOnOverwritingOperations:
 
     def test_delete_folder_then_add(self) -> None:
         _warn_on_overwriting_operations([self.delete_folder_a, self.add_file_ab, self.add_file_abc])
+
+
+XET_HASH = "ab" * 32
+
+
+class TestXetV2UploadMode:
+    """Large files of Xet V2 repos: "xet" upload mode, committed by their Xet hash."""
+
+    def test_preupload_asks_for_xet_mode(self) -> None:
+        op = CommitOperationAdd(path_in_repo="model.bin", path_or_fileobj=b"x" * 100)
+        response = MagicMock()
+        response.json.return_value = {
+            "files": [{"path": "model.bin", "uploadMode": "xet", "shouldIgnore": False, "xetHash": XET_HASH}]
+        }
+        with (
+            patch("huggingface_hub._commit_api.is_xet_available", return_value=True),
+            patch("huggingface_hub._commit_api.http_backoff", return_value=response) as mock_post,
+            patch("huggingface_hub._commit_api.hf_raise_for_status"),
+        ):
+            _fetch_upload_modes([op], repo_type="model", repo_id="user/repo", headers={}, revision="main")
+
+        assert mock_post.call_args.kwargs["json"]["supportsXetUploadMode"] is True
+        assert op._upload_mode == "xet"
+        assert op._remote_oid == XET_HASH  # compared to the local Xet hash to skip unchanged files
+
+    def test_preupload_without_hf_xet(self) -> None:
+        op = CommitOperationAdd(path_in_repo="model.bin", path_or_fileobj=b"x" * 100)
+        response = MagicMock()
+        response.json.return_value = {"files": [{"path": "model.bin", "uploadMode": "lfs", "shouldIgnore": False}]}
+        with (
+            patch("huggingface_hub._commit_api.is_xet_available", return_value=False),
+            patch("huggingface_hub._commit_api.http_backoff", return_value=response) as mock_post,
+            patch("huggingface_hub._commit_api.hf_raise_for_status"),
+        ):
+            _fetch_upload_modes([op], repo_type="model", repo_id="user/repo", headers={}, revision="main")
+
+        assert "supportsXetUploadMode" not in mock_post.call_args.kwargs["json"]
+
+    def test_upload_and_commit_xet_file(self) -> None:
+        hf_xet = pytest.importorskip("hf_xet")
+        op = CommitOperationAdd(path_in_repo="model.bin", path_or_fileobj=b"x" * 100)
+        op._upload_mode = "xet"
+
+        assert _xet_sha256_arg(op) == hf_xet.SKIP_SHA256
+        _set_xet_upload_result(op, SimpleNamespace(hash=XET_HASH, sha256=None))
+        assert op._local_oid == XET_HASH
+
+        payload = list(_prepare_commit_payload([op], files_to_copy={}, commit_message="Upload"))
+        assert payload[1] == {
+            "key": "lfsFile",
+            "value": {"path": "model.bin", "algo": "xet", "oid": XET_HASH, "size": 100},
+        }
+
+    def test_lfs_upload_keeps_sha256(self) -> None:
+        hf_xet = pytest.importorskip("hf_xet")
+        op = CommitOperationAdd(path_in_repo="model.bin", path_or_fileobj=b"x" * 100)
+        op._upload_mode = "lfs"
+        assert _xet_sha256_arg(op) not in (hf_xet.SKIP_SHA256, hf_xet.COMPUTE_SHA256)  # already known for bytes
+
+    def test_copy_xet_v2_file(self) -> None:
+        # A Xet file of a Xet V2 repo has a Xet hash and no LFS info (no sha256)
+        src = RepoFile(path="model.bin", size=100, oid="1" * 40, xetHash=XET_HASH)
+        copy = CommitOperationCopy(src_path_in_repo="model.bin", path_in_repo="copy.bin")
+        files_to_copy = {_CopySource(None, None, "model.bin", None): src}
+
+        payload = list(_prepare_commit_payload([copy], files_to_copy=files_to_copy, commit_message="Copy"))
+        assert payload[1] == {
+            "key": "lfsFile",
+            "value": {"path": "copy.bin", "algo": "xet", "oid": XET_HASH, "size": 100},
+        }
+
+    def test_lfs_fallback_refuses_xet_mode(self) -> None:
+        op = CommitOperationAdd(path_in_repo="model.bin", path_or_fileobj=b"x" * 100)
+        op._upload_mode = "xet"
+        with (
+            patch("huggingface_hub._commit_api.is_xet_available", return_value=False),
+            pytest.raises(ValueError, match="Xet V2"),
+        ):
+            _upload_files(additions=[op], repo_type="model", repo_id="user/repo", headers={})
