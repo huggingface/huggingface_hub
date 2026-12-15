@@ -9,6 +9,7 @@ from huggingface_hub import snapshot_download
 from huggingface_hub._local_folder import write_download_metadata
 from huggingface_hub.file_download import (
     HfFileMetadata,
+    _download_source,
     _find_seed_in_cache,
     _hf_hub_download_to_local_dir,
     get_hf_file_metadata,
@@ -123,12 +124,20 @@ class TestXetSeed:
         return local_dir
 
     def test_local_dir_seed_from_same_source(self, tmp_path):
-        local_dir = self._downloaded_file(tmp_path, "https://hub.example model user/repo")
+        local_dir = self._downloaded_file(
+            tmp_path, _download_source(endpoint="https://hub.example", repo_type="model", repo_id="user/repo")
+        )
         assert self._local_dir_seed(local_dir, "https://hub.example") == local_dir / "model.gguf"
 
     def test_local_dir_seed_ignored_from_other_endpoint(self, tmp_path):
-        local_dir = self._downloaded_file(tmp_path, "https://hub.example model user/repo")
+        local_dir = self._downloaded_file(
+            tmp_path, _download_source(endpoint="https://hub.example", repo_type="model", repo_id="user/repo")
+        )
         assert self._local_dir_seed(local_dir, "https://other.example") is None
+
+    def test_download_source_hides_endpoint_credentials(self):
+        source = _download_source(endpoint="https://user:secret@hub.example", repo_type="model", repo_id="user/repo")
+        assert "secret" not in source
 
     def test_local_dir_seed_ignored_without_source(self, tmp_path):
         local_dir = self._downloaded_file(tmp_path, None)

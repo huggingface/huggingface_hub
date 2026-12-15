@@ -137,7 +137,8 @@ class LocalDownloadFileMetadata:
         timestamp (`int`):
             Unix timestamp of when the metadata was saved i.e. when the metadata was accurate.
         source (`str`, *optional*):
-            Endpoint, repo type and repo id the file was downloaded from. `None` for metadata written without it.
+            Digest of the endpoint, repo type and repo id the file was downloaded from. `None` for metadata written
+            without it.
     """
 
     filename: str
@@ -452,7 +453,7 @@ def write_download_metadata(
         local_dir (`Path`):
             Path to the local directory in which files are downloaded.
         source (`str`, *optional*):
-            Endpoint, repo type and repo id the file was downloaded from.
+            Digest of the endpoint, repo type and repo id the file was downloaded from.
         lock (`bool`, *optional*):
             Whether to acquire the file lock. Set to `False` if the caller already holds it.
     """

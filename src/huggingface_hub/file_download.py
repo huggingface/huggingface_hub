@@ -631,6 +631,11 @@ def _hf_xet_accepts_seed_path() -> bool:
     return "seed_path" in signature
 
 
+def _download_source(*, endpoint: str | None, repo_type: str, repo_id: str) -> str:
+    """Digest of the endpoint, repo type and repo id, so credentials embedded in the endpoint are not written to disk."""
+    return sha256(f"{endpoint or constants.ENDPOINT} {repo_type} {repo_id}".encode()).hexdigest()
+
+
 def _find_seed_in_cache(storage_folder: str, relative_filename: str, exclude_blob: str) -> Path | None:
     """Return the most recent blob of `relative_filename` in another snapshot of the repo cache, if any.
 
@@ -1433,7 +1438,7 @@ def _hf_hub_download_to_local_dir(
     local_dir = Path(as_extended_path(local_dir))
     paths = get_local_download_paths(local_dir=local_dir, filename=filename)
     local_metadata = read_download_metadata(local_dir=local_dir, filename=filename)
-    source = f"{endpoint or constants.ENDPOINT} {repo_type} {repo_id}"
+    source = _download_source(endpoint=endpoint, repo_type=repo_type, repo_id=repo_id)
 
     # Local file exists + metadata exists + commit_hash matches => return file
     if (
