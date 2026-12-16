@@ -5132,3 +5132,10 @@ def _to_snake_case(name: str) -> str:
     import re
 
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).replace("-", "_").lower()
+
+
+@pytest.mark.parametrize("revision", ["a" * 40, "a" * 64])
+def test_resolve_revision_returns_commit_hash_without_request(revision) -> None:
+    with patch("huggingface_hub.hf_api.get_session") as get_session:
+        assert HfApi().resolve_revision("user/repo", revision=revision).resolved == revision
+    get_session.assert_not_called()

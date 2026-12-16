@@ -1,6 +1,6 @@
 """Utilities to efficiently compute the SHA 256 hash of a bunch of bytes."""
 
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 
 from .insecure_hashlib import sha1, sha256
 
@@ -29,9 +29,9 @@ def sha_fileobj(fileobj: BinaryIO, chunk_size: int | None = None) -> bytes:
     return sha.digest()
 
 
-def git_hash(data: bytes) -> str:
+def git_hash(data: bytes, algorithm: Literal["sha1", "sha256"] = "sha1") -> str:
     """
-    Computes the git-sha1 hash of the given bytes, using the same algorithm as git.
+    Computes the git hash of the given bytes, using the same algorithm as git.
 
     This is equivalent to running `git hash-object`. See https://git-scm.com/docs/git-hash-object
     for more details.
@@ -43,6 +43,8 @@ def git_hash(data: bytes) -> str:
     Args:
         data (`bytes`):
             The data to compute the git-hash for.
+        algorithm (`str`, *optional*):
+            The object format of the repo: `"sha1"` (default) or `"sha256"`.
 
     Returns:
         `str`: the git-hash of `data` as an hexadecimal string.
@@ -56,7 +58,7 @@ def git_hash(data: bytes) -> str:
     """
     # Taken from https://gist.github.com/msabramo/763200
     # Note: no need to optimize by reading the file in chunks as we're not supposed to hash huge files (5MB maximum).
-    sha = sha1()
+    sha = sha256() if algorithm == "sha256" else sha1()
     sha.update(b"blob ")
     sha.update(str(len(data)).encode())
     sha.update(b"\0")

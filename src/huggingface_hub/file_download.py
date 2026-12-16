@@ -65,7 +65,7 @@ from .utils._shared_blobs import (
     try_link_from_shared_store,
 )
 from .utils._xet import XetTokenType, is_valid_xet_hash, xet_connection_info_refresh_url
-from .utils.sha import sha_fileobj
+from .utils.insecure_hashlib import sha256
 from .utils.tqdm import _get_progress_bar_context
 
 
@@ -78,11 +78,14 @@ _CACHED_NO_EXIST_T = Any
 # Regex to get filename from a "Content-Disposition" header for CDN-served files
 HEADER_FILENAME_PATTERN = re.compile(r'filename="(?P<filename>.*?)";')
 
-# Regex to check if the revision IS directly a commit_hash
-REGEX_COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
+# Regex to check if the revision IS directly a commit_hash (SHA-1 or SHA-256 repo)
+REGEX_COMMIT_HASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 # Regex to check if the file etag IS a valid sha256
 REGEX_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+# Files above this size are always stored with LFS on the Hub
+_MAX_REGULAR_FILE_SIZE = 10 * 1024 * 1024
 
 _are_symlinks_supported_in_dir: dict[str, bool] = {}
 
@@ -466,7 +469,7 @@ def http_get(
                     new_resume_size += len(chunk)
                     # Some data has been downloaded from the server so we reset the number of retries.
                     _nb_retries = 5
-        except (httpx2.ConnectError, httpx2.TimeoutException, httpx2.RemoteProtocolError) as e:
+        except (httpx2.ConnectError, httpx2.TimeoutException, httpx2.RemoteProtocolError, httpx2.ReadError) as e:
             # Retry transient failures both when opening the stream and while reading its body.
             if _nb_retries <= 0:
                 logger.warning("Error while downloading from %s: %s\nMax retries exceeded.", url, str(e))
@@ -602,6 +605,24 @@ def xet_get(
         except KeyboardInterrupt:
             abort_xet_session()
             raise
+
+
+def _local_file_matches_sha256_etag(path: Path, etag: str) -> bool:
+    """Check whether a local file matches a 64-hex etag, read in a single pass.
+
+    The etag is either the sha256 of the content (LFS file) or the git blob OID of a regular file in a SHA-256 repo,
+    i.e. the sha256 of `b"blob <size>\\0" + content`. Regular files are small, so the git blob OID is only computed for
+    files under the regular file size limit.
+    """
+    size = path.stat().st_size
+    content_hash = sha256()
+    blob_hash = sha256(b"blob %d\0" % size) if size <= _MAX_REGULAR_FILE_SIZE else None
+    with open(path, "rb") as f:
+        while chunk := f.read(4 * 1024 * 1024):
+            content_hash.update(chunk)
+            if blob_hash is not None:
+                blob_hash.update(chunk)
+    return etag == content_hash.hexdigest() or (blob_hash is not None and etag == blob_hash.hexdigest())
 
 
 def _normalize_etag(etag: str | None) -> str | None:
@@ -1466,14 +1487,12 @@ def _hf_hub_download_to_local_dir(
                 )
                 return str(paths.file_path)
 
-            # metadata is outdated + etag is a sha256
-            # => means it's an LFS file (large)
+            # metadata is outdated + etag is 64 hex chars
+            # => either an LFS file (sha256 of the content) or a regular file in a SHA-256 repo (git blob OID)
             # => let's compute local hash and compare
             # => if match, update metadata and return file
             if local_metadata is None and REGEX_SHA256.fullmatch(etag) is not None:
-                with open(paths.file_path, "rb") as f:
-                    file_hash = sha_fileobj(f).hex()
-                if file_hash == etag:
+                if _local_file_matches_sha256_etag(paths.file_path, etag):
                     if dry_run:
                         return DryRunFileInfo(
                             commit_hash=commit_hash,
@@ -1698,6 +1717,10 @@ def get_hf_file_metadata(
         headers=headers,
     )
     hf_headers["Accept-Encoding"] = "identity"  # prevent any compression => we want to know the real size of the file
+    # For Xet files, ask the Hub for file info (200) instead of a 302 to the CDN: browsers (Pyodide) never expose
+    # the headers of an intermediate redirect, so X-Repo-Commit would be lost. Ignored for non-Xet files.
+    if not constants.HF_HUB_DISABLE_XET:
+        hf_headers.setdefault("Accept", "application/vnd.xet-fileinfo+json")
 
     # Retrieve metadata
     response = _httpx2_follow_hub_redirects_with_backoff(
@@ -1859,7 +1882,12 @@ def _get_metadata_or_catch_error(
         except httpx2.ProxyError:
             # Actually raise on proxy error
             raise
-        except (httpx2.ConnectError, httpx2.TimeoutException, OfflineModeIsEnabled) as error:
+        except (
+            httpx2.NetworkError,
+            httpx2.TimeoutException,
+            httpx2.RemoteProtocolError,
+            OfflineModeIsEnabled,
+        ) as error:
             # Otherwise, our Internet connection is down.
             # etag is None
             head_error_call = error

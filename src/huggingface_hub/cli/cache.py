@@ -25,6 +25,7 @@ import click
 
 from huggingface_hub.errors import CLIError
 
+from ..file_download import REGEX_COMMIT_HASH
 from ..utils import (
     ANSI,
     CachedFileInfo,
@@ -364,7 +365,7 @@ def _resolve_deletion_targets(hf_cache_info: HFCacheInfo, targets: list[str]) ->
     for target in targets:
         lowered = target.lower()
 
-        if re.fullmatch(r"[0-9a-fA-F]{40}", lowered):
+        if REGEX_COMMIT_HASH.fullmatch(lowered):
             match = revision_lookup.get(lowered)
             if match is None:
                 missing.append(target)

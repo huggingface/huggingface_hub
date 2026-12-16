@@ -13,6 +13,7 @@
 # limitations under the License.
 """Output framework for the `hf` CLI."""
 
+import atexit
 import dataclasses
 import datetime
 import json
@@ -42,9 +43,15 @@ class OutputFormat(str, Enum):
     quiet = "quiet"
 
 
+_stdout_printed = False
+
+
 def _print_flush(*values: Any, **kwargs: Any) -> None:
     """Like `print`, but always flushed: some CLI flows block on user action right after
     printing (e.g. the device-code login), so output must not stay buffered."""
+    global _stdout_printed
+    if kwargs.get("file") is None:
+        _stdout_printed = True
     print(*values, **kwargs, flush=True)
 
 
@@ -57,12 +64,13 @@ class Output:
 
     mode: OutputFormat
     no_truncate: bool
-    _text_skipped_warned: bool
+    _text_skipped: bool
 
     def __init__(self) -> None:
         self.no_truncate = False
-        self._text_skipped_warned = False
+        self._text_skipped = False
         self.set_mode()
+        atexit.register(self._warn_text_skipped)
 
     def set_mode(self, mode: OutputFormat = OutputFormat.auto) -> None:
         """Override the output mode (called once at startup and again per '--format' flag)."""
@@ -100,13 +108,17 @@ class Output:
                 if agent is not None:
                     _print_flush(agent)
             case OutputFormat.json | OutputFormat.quiet:
-                # Text is not printed in json/quiet modes: warn once so that empty stdout isn't mistaken for empty output.
-                if (human or agent) and not self._text_skipped_warned:
-                    self._text_skipped_warned = True
-                    self.warning(
-                        f"Text output is not printed with `--format {self.mode.value}`."
-                        " Use `--format agent` or `--format human` to see it."
-                    )
+                # Text is not printed in json/quiet modes: warn at exit if nothing else was printed,
+                # so that empty stdout isn't mistaken for empty output.
+                if human or agent:
+                    self._text_skipped = True
+
+    def _warn_text_skipped(self) -> None:
+        if self._text_skipped and not _stdout_printed:
+            self.warning(
+                f"Text output is not printed with `--format {self.mode.value}`."
+                " Use `--format agent` or `--format human` to see it."
+            )
 
     def table(
         self,

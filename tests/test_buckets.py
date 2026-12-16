@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, HfFileSystem
 from huggingface_hub._buckets import BucketFile, BucketInfo, FilterMatcher, SyncOperation, SyncPlan, _execute_plan
 from huggingface_hub._jobs_api import _derive_job_volume_name
 from huggingface_hub.errors import BucketBatchError, BucketNotFoundError, EntryNotFoundError, HfHubHTTPError
@@ -669,6 +669,34 @@ def test_download_file_should_truncate_existing_one(api: HfApi, bucket_write: st
     assert file_path.read_text() == "1234567890"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="The executable bit is not applied on Windows")
+def test_download_keeps_executable_bit(api: HfApi, bucket_write: str, tmp_path):
+    """Regression test for https://github.com/huggingface/huggingface_hub/issues/5593."""
+    script = tmp_path / "hello.sh"
+    script.write_text("#!/bin/sh\necho hello\n")
+    script.chmod(0o751)
+    api.batch_bucket_files(bucket_write, add=[(script, "hello.sh")])
+
+    downloaded = tmp_path / "downloaded.sh"
+    api.download_bucket_files(bucket_write, files=[("hello.sh", downloaded)])
+    assert os.access(downloaded, os.X_OK)
+
+    fs_downloaded = tmp_path / "fs_downloaded.sh"
+    fs = HfFileSystem(endpoint=ENDPOINT_STAGING, token=TOKEN, skip_instance_cache=True)
+    fs.get_file(f"buckets/{bucket_write}/hello.sh", str(fs_downloaded))
+    assert os.access(fs_downloaded, os.X_OK)
+
+    # A non-executable remote file removes the executable bit from the local file it overwrites
+    data = tmp_path / "data.txt"
+    data.write_text("data")
+    data.chmod(0o644)
+    api.batch_bucket_files(bucket_write, add=[(data, "data.txt")])
+    api.download_bucket_files(bucket_write, files=[("data.txt", downloaded)])
+    assert not os.access(downloaded, os.X_OK)
+    fs.get_file(f"buckets/{bucket_write}/data.txt", str(fs_downloaded))
+    assert not os.access(fs_downloaded, os.X_OK)
+
+
 # -- sync_job_volume --
 
 
@@ -776,6 +804,15 @@ def test_execute_plan_download_keeps_remote_mtime(tmp_path):
         # Backslashes in patterns are treated as path separators
         ({"include_patterns": ["data\\*"]}, "data/x.bin", True),
         ({"filter_rules": [("-", "logs\\*")]}, "logs/a.txt", False),
+        # A trailing slash matches everything under that folder, like in `upload_folder` and `snapshot_download`
+        ({"exclude_patterns": [".venv/"]}, ".venv/bin/python", False),
+        ({"exclude_patterns": [".venv/"]}, "src/.venv/bin/python", True),
+        ({"exclude_patterns": ["outputs/"]}, "outputs/a/b.bin", False),
+        ({"exclude_patterns": ["outputs/"]}, "train.py", True),
+        ({"include_patterns": ["logs/"]}, "logs/a.txt", True),
+        ({"include_patterns": ["logs/"]}, "train.py", False),
+        ({"filter_rules": [("-", "logs/")]}, "logs/a.txt", False),
+        ({"exclude_patterns": ["logs\\"]}, "logs/a.txt", False),
     ],
 )
 def test_filter_matcher(kwargs, path, expected):

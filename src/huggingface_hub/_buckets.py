@@ -42,7 +42,7 @@ from .utils import (
     parse_hf_uri,
 )
 from .utils._hf_uris import _looks_like_hf_url
-from .utils._paths import _normalize_separators
+from .utils._paths import _add_wildcard_to_directories, _normalize_separators
 
 
 if TYPE_CHECKING:
@@ -362,11 +362,16 @@ class SyncPlan:
 # =============================================================================
 
 
+def _normalize_pattern(pattern: str) -> str:
+    return _add_wildcard_to_directories(_normalize_separators(pattern))
+
+
 class FilterMatcher:
     """Matches file paths against include/exclude patterns.
 
     Matching is case-sensitive on every platform, like bucket paths. Backslashes in patterns are treated as path
-    separators, since bucket paths and local relative paths always use `/`.
+    separators, since bucket paths and local relative paths always use `/`. A pattern ending with `/` matches
+    everything under that folder (`logs/` is the same as `logs/*`).
     """
 
     def __init__(
@@ -382,9 +387,9 @@ class FilterMatcher:
             exclude_patterns: Patterns to exclude (from --exclude)
             filter_rules: Rules from filter file as list of ("+"/"-", pattern) tuples
         """
-        self.include_patterns = [_normalize_separators(p) for p in include_patterns or []]
-        self.exclude_patterns = [_normalize_separators(p) for p in exclude_patterns or []]
-        self.filter_rules = [(sign, _normalize_separators(p)) for sign, p in filter_rules or []]
+        self.include_patterns = [_normalize_pattern(p) for p in include_patterns or []]
+        self.exclude_patterns = [_normalize_pattern(p) for p in exclude_patterns or []]
+        self.filter_rules = [(sign, _normalize_pattern(p)) for sign, p in filter_rules or []]
 
     def matches(self, path: str) -> bool:
         """Check if a path should be included based on the filter rules.
@@ -516,6 +521,21 @@ def _list_remote_files(api: "HfApi", bucket_id: str, prefix: str) -> Iterator[tu
 # =============================================================================
 # Sync plan computation
 # =============================================================================
+
+
+def _apply_executable_bit(path: Path, remote_mode: int | None) -> None:
+    """Make the local file executable or not, like the remote file, the same way git does (not on Windows).
+
+    If the remote file is executable, set the executable bits where the file is readable. Otherwise, clear them. Only
+    the executable bit is restored: the other permission bits are left to the local umask. Nothing is done if the
+    remote mode is unknown.
+    """
+    if remote_mode is None or os.name == "nt":
+        return
+    mode = path.stat().st_mode
+    new_mode = mode | (mode & 0o444) >> 2 if remote_mode & 0o111 else mode & ~0o111
+    if new_mode != mode:
+        path.chmod(new_mode)
 
 
 def _mtime_to_iso(mtime_ms: float) -> str:

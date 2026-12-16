@@ -189,6 +189,7 @@ ExpandModelProperty_T = Literal[
     "evalResults",
     "gated",
     "gguf",
+    "hashAlgorithm",
     "inference",
     "inferenceProviderMapping",
     "lastModified",
@@ -203,6 +204,7 @@ ExpandModelProperty_T = Literal[
     "sha",
     "siblings",
     "spaces",
+    "storageVersion",
     "tags",
     "transformersInfo",
     "trendingScore",
@@ -220,6 +222,7 @@ ExpandDatasetProperty_T = Literal[
     "downloads",
     "downloadsAllTime",
     "gated",
+    "hashAlgorithm",
     "lastModified",
     "likes",
     "mainSize",
@@ -228,6 +231,7 @@ ExpandDatasetProperty_T = Literal[
     "resourceGroup",
     "sha",
     "siblings",
+    "storageVersion",
     "tags",
     "trendingScore",
     "usedStorage",
@@ -239,6 +243,7 @@ ExpandSpaceProperty_T = Literal[
     "createdAt",
     "datasets",
     "disabled",
+    "hashAlgorithm",
     "lastModified",
     "likes",
     "models",
@@ -249,6 +254,7 @@ ExpandSpaceProperty_T = Literal[
     "sdk",
     "sha",
     "siblings",
+    "storageVersion",
     "subdomain",
     "tags",
     "trendingScore",
@@ -900,6 +906,10 @@ class ModelInfo:
             Trending score of the model.
         used_storage (`int`, *optional*):
             Size in bytes of the model on the Hub.
+        hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
+            Object format of the model's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the model on the Hub (e.g. `2` for Xet V2 repositories).
         widget_data (`Any`, *optional*):
             Widget data associated with the model.
     """
@@ -936,6 +946,8 @@ class ModelInfo:
     transformers_info: TransformersInfo | None
     trending_score: int | None
     used_storage: int | None
+    hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
     widget_data: Any | None
 
     def __init__(self, **kwargs):
@@ -981,6 +993,8 @@ class ModelInfo:
         self.mask_token = kwargs.pop("mask_token", None)
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
+        self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
@@ -1092,6 +1106,10 @@ class DatasetInfo:
             Trending score of the dataset.
         used_storage (`int`, *optional*):
             Size in bytes of the dataset on the Hub.
+        hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
+            Object format of the dataset's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the dataset on the Hub (e.g. `2` for Xet V2 repositories).
     """
 
     id: str
@@ -1115,6 +1133,8 @@ class DatasetInfo:
     tags: list[str] | None
     trending_score: int | None
     used_storage: int | None
+    hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -1135,6 +1155,8 @@ class DatasetInfo:
         self.tags = kwargs.pop("tags", None)
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
+        self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
@@ -1231,6 +1253,10 @@ class SpaceInfo:
             Trending score of the Space.
         used_storage (`int`, *optional*):
             Size in bytes of the Space on the Hub.
+        hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
+            Object format of the Space's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the Space on the Hub (e.g. `2` for Xet V2 repositories).
         visibility (`Literal["public", "private", "protected"]`, *optional*):
             Visibility of the Space. Unlike `private`, this tells apart private and protected Spaces. Only available for Spaces (not models, datasets or buckets).
     """
@@ -1258,6 +1284,8 @@ class SpaceInfo:
     tags: list[str] | None
     trending_score: int | None
     used_storage: int | None
+    hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
     visibility: RepoVisibility_T | None
 
     def __init__(self, **kwargs):
@@ -1279,6 +1307,8 @@ class SpaceInfo:
         self.tags = kwargs.pop("tags", None)
         self.trending_score = kwargs.pop("trendingScore", None)
         self.used_storage = kwargs.pop("usedStorage", None)
+        self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
         card_data = kwargs.pop("cardData", None) or kwargs.pop("card_data", None)
         self.card_data = (
             SpaceCardData(**card_data, ignore_metadata_errors=True) if isinstance(card_data, dict) else card_data
@@ -1340,6 +1370,8 @@ class KernelInfo:
             Is the repo private.
         sha (`str`, *optional*):
             Repo SHA at this particular revision.
+        hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
+            Object format of the kernel's git repository, which sets the length of its commit and blob OIDs.
     """
 
     id: str
@@ -1350,6 +1382,7 @@ class KernelInfo:
     likes: int | None
     private: bool | None
     sha: str | None
+    hash_algorithm: Literal["sha1", "sha256"] | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -1361,6 +1394,7 @@ class KernelInfo:
         self.likes = kwargs.pop("likes", None)
         self.private = kwargs.pop("private", None)
         self.sha = kwargs.pop("sha", None)
+        self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
 
         # future compatibility
         self.__dict__.update(**kwargs)
@@ -2747,7 +2781,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all dataset data, including the `last_modified`,
                 the `card_data` and  the files. Can contain useful information such as the
@@ -2989,7 +3023,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"createdAt"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             full (`bool`, *optional*):
                 Whether to fetch all Spaces data, including the `last_modified`, `siblings`
                 and `card_data` fields.
@@ -3353,7 +3387,7 @@ class HfApi:
             expand (`list[ExpandModelProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `securityStatus` or `files_metadata` are passed.
-                Possible values are `"author"`, `"baseModels"`, `"cardData"`, `"childrenModelCount"`, `"config"`, `"createdAt"`, `"disabled"`, `"downloads"`, `"downloadsAllTime"`, `"evalResults"`, `"gated"`, `"gguf"`, `"inference"`, `"inferenceProviderMapping"`, `"lastModified"`, `"library_name"`, `"likes"`, `"mask_token"`, `"model-index"`, `"pipeline_tag"`, `"private"`, `"safetensors"`, `"sha"`, `"siblings"`, `"spaces"`, `"tags"`, `"transformersInfo"`, `"trendingScore"`, `"widgetData"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"baseModels"`, `"cardData"`, `"childrenModelCount"`, `"config"`, `"createdAt"`, `"disabled"`, `"downloads"`, `"downloadsAllTime"`, `"evalResults"`, `"gated"`, `"gguf"`, `"inference"`, `"inferenceProviderMapping"`, `"lastModified"`, `"library_name"`, `"likes"`, `"mask_token"`, `"model-index"`, `"pipeline_tag"`, `"private"`, `"safetensors"`, `"sha"`, `"siblings"`, `"spaces"`, `"tags"`, `"transformersInfo"`, `"trendingScore"`, `"widgetData"`, `"usedStorage"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3424,7 +3458,7 @@ class HfApi:
             expand (`list[ExpandDatasetProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `files_metadata` is passed.
-                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"citation"`, `"createdAt"`, `"disabled"`, `"description"`, `"downloads"`, `"downloadsAllTime"`, `"gated"`, `"lastModified"`, `"likes"`, `"mainSize"`, `"paperswithcode_id"`, `"private"`, `"siblings"`, `"sha"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -3564,7 +3598,7 @@ class HfApi:
             expand (`list[ExpandSpaceProperty_T]`, *optional*):
                 List properties to return in the response. When used, only the properties in the list will be returned.
                 This parameter cannot be used if `full` is passed.
-                Possible values are `"author"`, `"cardData"`, `"createdAt"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, and `"resourceGroup"`.
+                Possible values are `"author"`, `"cardData"`, `"createdAt"`, `"datasets"`, `"disabled"`, `"lastModified"`, `"likes"`, `"models"`, `"private"`, `"region"`, `"runtime"`, `"sdk"`, `"siblings"`, `"sha"`, `"subdomain"`, `"tags"`, `"trendingScore"`, `"usedStorage"`, `"visibility"`, `"hashAlgorithm"`, `"storageVersion"`, and `"resourceGroup"`.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
@@ -6116,16 +6150,18 @@ class HfApi:
         Use the `allow_patterns` and `ignore_patterns` arguments to specify which files to upload. These parameters
         accept either a single pattern or a list of patterns. Patterns are Standard Wildcards (globbing patterns) as
         documented [here](https://tldp.org/LDP/GNU-Linux-Tools-Summary/html/x11655.htm). If both `allow_patterns` and
-        `ignore_patterns` are provided, both constraints apply. By default, all files from the folder are uploaded.
+        `ignore_patterns` are provided, both constraints apply.
+
+        The Hub also applies the rules in the repository's root `.gitignore`. If the upload includes a new
+        or updated `.gitignore` at the repository root, its rules apply to this upload. Otherwise, the Hub
+        uses the version already in the repository. Nested `.gitignore` files have no effect.
+        Any `.git/` directory is always excluded from the upload.
 
         Use the `delete_patterns` argument to specify remote files you want to delete. Input type is the same as for
         `allow_patterns` (see above). If `path_in_repo` is also provided, the patterns are matched against paths
         relative to this folder. For example, `upload_folder(..., path_in_repo="experiment", delete_patterns="logs/*")`
         will delete any remote file under `./experiment/logs/`. Note that the `.gitattributes` file will not be deleted
         even if it matches the patterns.
-
-        Any `.git/` folder present in any subdirectory will be ignored. However, please be aware that the `.gitignore`
-        file is not taken into account.
 
         When `hf_xet` is installed (the default), files are uploaded through a streamed pipeline: uploads start while
         the folder is still being checked against the Hub, files are hashed while being chunked for upload (single
@@ -12885,7 +12921,7 @@ class HfApi:
 
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"  # resolved server-side to the authenticated user
         if name is None and not (labels and "name" in labels):
             name = _default_job_name_from_image(image, command)
         job_spec = _create_job_spec(
@@ -12931,7 +12967,7 @@ class HfApi:
         params: dict[str, Any] | None = None,
     ) -> Iterable[dict[str, Any]]:
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
 
         def has_job_finished() -> bool:
             # We don't use http_backoff: this is the authoritative check that
@@ -13152,7 +13188,7 @@ class HfApi:
             `Iterable[JobInfo]`: an iterable of [`JobInfo`] objects.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         params: list[tuple[str, Any]] = []
         if status is not None:
             statuses = [status] if isinstance(status, (str, JobStage)) else status
@@ -13236,7 +13272,7 @@ class HfApi:
             ```
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().get(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}",
             headers=self._build_hf_headers(token=token),
@@ -13340,7 +13376,7 @@ class HfApi:
         target_stages = set(stages) | set(TERMINAL_JOB_STAGES) if stages else set(TERMINAL_JOB_STAGES)
 
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         deadline = None if timeout is None else time.monotonic() + timeout
 
         def _wait_single(single_job_id: str) -> JobInfo:
@@ -13387,7 +13423,7 @@ class HfApi:
             [`JobInfo`]: The newly started Job.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/duplicate",
             headers=self._build_hf_headers(token=token),
@@ -13418,7 +13454,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/cancel",
             headers=self._build_hf_headers(token=token),
@@ -13457,7 +13493,7 @@ class HfApi:
             [`JobInfo`]: The updated Job.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().put(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/expose",
             json=_build_expose_payload(expose, expose_public),
@@ -13500,7 +13536,7 @@ class HfApi:
             [`JobInfo`]: The updated Job info.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().put(
             f"{self.endpoint}/api/jobs/{namespace}/{job_id}/labels",
             headers=self._build_hf_headers(token=token),
@@ -13843,7 +13879,7 @@ class HfApi:
 
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         if name is None and not (labels and "name" in labels):
             name = _default_job_name_from_image(image, command)
 
@@ -13912,7 +13948,7 @@ class HfApi:
             `list[ScheduledJobInfo]`: a list of [`ScheduledJobInfo`] objects.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         params: dict[str, Any] = {}
         if labels:
             # The endpoint only supports a single `label` filter server-side. Send the first one to keep the
@@ -13966,7 +14002,7 @@ class HfApi:
             ```
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().get(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}",
             headers=self._build_hf_headers(token=token),
@@ -13997,7 +14033,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().delete(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}",
             headers=self._build_hf_headers(token=token),
@@ -14027,7 +14063,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/suspend",
             headers=self._build_hf_headers(token=token),
@@ -14057,7 +14093,7 @@ class HfApi:
                 Refer to: https://huggingface.co/docs/huggingface_hub/quick-start#authentication.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/resume",
             headers=self._build_hf_headers(token=token),
@@ -14107,7 +14143,7 @@ class HfApi:
             ```
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/schedule",
             json={"schedule": schedule},
@@ -14150,7 +14186,7 @@ class HfApi:
                 HTTP 409 if another instance is already running and `concurrency` is disabled on the scheduled job.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().post(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/run",
             headers=self._build_hf_headers(token=token),
@@ -14192,7 +14228,7 @@ class HfApi:
             [`ScheduledJobInfo`]: The updated scheduled Job info.
         """
         if namespace is None:
-            namespace = self.whoami(token=token)["name"]
+            namespace = "me"
         response = get_session().put(
             f"{self.endpoint}/api/scheduled-jobs/{namespace}/{scheduled_job_id}/labels",
             headers=self._build_hf_headers(token=token),
@@ -14413,9 +14449,6 @@ class HfApi:
             uv_args += ["--python", python]
         script_args = script_args or []
 
-        if namespace is None:
-            namespace = self.whoami(token=token)["name"]
-
         # Find the local files to pass to the job
         # `os.path.isfile` returns False for arguments too long to be a path (e.g. a JSON string),
         # while `Path.is_file` raises OSError on Python < 3.14
@@ -14463,6 +14496,9 @@ class HfApi:
                 f"Mount path {constants.HF_JOBS_ARTIFACTS_MOUNT_PATH!r} is reserved for Jobs artifacts when running local scripts. Mount your volume at a different path."
             )
 
+        # The bucket id ends up in the job spec, so it needs the real namespace (not "me")
+        if namespace is None:
+            namespace = self.whoami(token=token)["name"]
         extra_volumes = self._upload_scripts_to_bucket(
             namespace=namespace,
             remote_to_local_file_names=remote_to_local_file_names,
@@ -15772,6 +15808,9 @@ class HfApi:
         When passing a [`BucketFile`] object (obtained from [`list_bucket_tree`]), the method will skip the metadata
         fetching step and directly download the files.
 
+        If a remote file is executable, the downloaded file is made executable too. If it is not, the executable bit is
+        removed from the local file. This is not done on Windows. Other permission bits are not restored.
+
         Args:
             bucket_id (`str`):
                 The ID of the bucket (e.g. `"username/my-bucket"`).
@@ -15811,7 +15850,7 @@ class HfApi:
         """
         from hf_xet import XetFileInfo  # type: ignore[no-redef]
 
-        from ._buckets import BucketFile
+        from ._buckets import BucketFile, _apply_executable_bit
         from .utils._xet import abort_xet_session, get_xet_session, xet_headers_without_auth
 
         headers = self._build_hf_headers(token=token)
@@ -15838,6 +15877,7 @@ class HfApi:
                     warnings.warn(f"File '{path}' not found in bucket '{bucket_id}'. Skipping.")
 
         non_zero_download_items: list[tuple[XetFileInfo, str]] = []
+        downloaded_files: list[tuple[Path, int | None]] = []  # (local path, remote mode)
         first_valid_bucket_file: BucketFile | None = None
         for remote_file, local_path in files:
             if not isinstance(remote_file, BucketFile):
@@ -15857,8 +15897,10 @@ class HfApi:
                 else:
                     dest_path.parent.mkdir(parents=True, exist_ok=True)
                     dest_path.touch()
+                _apply_executable_bit(dest_path, remote_file.mode)
             else:
                 non_zero_download_items.append((XetFileInfo(remote_file.xet_hash, remote_file.size), str(dest_path)))
+                downloaded_files.append((dest_path, remote_file.mode))
 
         if len(non_zero_download_items) == 0 or first_valid_bucket_file is None:
             return
@@ -15893,6 +15935,9 @@ class HfApi:
             except KeyboardInterrupt:
                 abort_xet_session()
                 raise
+
+        for dest_path, remote_mode in downloaded_files:
+            _apply_executable_bit(dest_path, remote_mode)
 
     @validate_hf_hub_args
     def sync_bucket(
