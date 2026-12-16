@@ -1101,7 +1101,7 @@ def jobs_ps(
         list[str] | None,
         Option(
             "--status",
-            click_type=SoftChoice(JobStage),
+            click_type=SoftChoice([stage.value.lower() for stage in JobStage]),
             help="Only show Jobs with the given status. Comma-separated or repeated, e.g. `--status running,scheduling`.",
         ),
     ] = None,

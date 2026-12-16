@@ -2539,6 +2539,18 @@ class TestPapersCommand:
         _, kwargs = api.list_papers.call_args
         assert kwargs["query"] == "attention"
 
+    def test_search_table_shows_ai_summary(self, runner: CliRunner) -> None:
+        paper = self._make_paper(summary="Full lengthy abstract.", ai_summary="Short AI summary.")
+        with patch("huggingface_hub.cli.papers.get_hf_api") as api_cls:
+            api = api_cls.return_value
+            api.list_papers.return_value = iter([paper])
+            result = runner.invoke(app, ["papers", "search", "attention", "--format", "agent"])
+
+        assert result.exit_code == 0, result.output
+        assert "ai_summary" in result.stdout
+        assert "Short AI summary." in result.stdout
+        assert "Full lengthy abstract." not in result.stdout
+
     def test_search_with_limit(self, runner: CliRunner) -> None:
         with patch("huggingface_hub.cli.papers.get_hf_api") as api_cls:
             api = api_cls.return_value
