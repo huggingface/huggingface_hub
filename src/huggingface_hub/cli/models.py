@@ -28,6 +28,8 @@ from ._cli_utils import (
     AuthorOpt,
     FilterOpt,
     LimitOpt,
+    MaxCharsOpt,
+    OffsetOpt,
     RevisionOpt,
     SearchOpt,
     SoftChoice,
@@ -244,12 +246,15 @@ def models_info(
         "hf models card google/gemma-4-31B-it --metadata",
         "hf models card google/gemma-4-31B-it --metadata --format json",
         "hf models card google/gemma-4-31B-it --text",
+        "hf models card google/gemma-4-31B-it --max-chars 20000",
     ],
 )
 def models_card(
     model_id: Annotated[str, Argument(help="The model ID (e.g. `username/repo-name`).")],
     metadata: Annotated[bool, Option("--metadata", help="Output only the metadata from the card.")] = False,
     text: Annotated[bool, Option("--text", help="Output only the text body (no metadata).")] = False,
+    offset: OffsetOpt = 0,
+    max_chars: MaxCharsOpt = None,
     token: TokenOpt = None,
 ) -> None:
     """Get the model card (README) for a model on the Hub."""
@@ -259,7 +264,7 @@ def models_card(
     if metadata:
         out.dict(card.data.to_dict())
     elif text:
-        out.text(card.text)
+        out.text_page(card.text, offset=offset, max_chars=max_chars, command=f"hf models card {model_id} --text")
     else:
-        out.text(card.content)
+        out.text_page(card.content, offset=offset, max_chars=max_chars, command=f"hf models card {model_id}")
         out.hint(f"Use `hf models card {model_id} --metadata` to extract only the card metadata.")

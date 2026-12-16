@@ -22,6 +22,8 @@ from huggingface_hub.hf_api import DailyPapersSort_T
 
 from ._cli_utils import (
     LimitOpt,
+    MaxCharsOpt,
+    OffsetOpt,
     TokenOpt,
     get_hf_api,
     typer_factory,
@@ -151,10 +153,14 @@ def papers_info(
     "read",
     examples=[
         "hf papers read 2601.15621",
+        "hf papers read 2601.15621 --max-chars 20000",
+        "hf papers read 2601.15621 --offset 20000 --max-chars 20000",
     ],
 )
 def papers_read(
     paper_id: Annotated[str, Argument(help="The arXiv paper ID (e.g. '2502.08025').")],
+    offset: OffsetOpt = 0,
+    max_chars: MaxCharsOpt = None,
     token: TokenOpt = None,
 ) -> None:
     """Read a paper as markdown."""
@@ -165,4 +171,4 @@ def papers_read(
         if e.response.status_code == 404:
             raise CLIError(f"Paper '{paper_id}' not found on the Hub.") from e
         raise
-    out.text(content)
+    out.text_page(content, offset=offset, max_chars=max_chars, command=f"hf papers read {paper_id}")

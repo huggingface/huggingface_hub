@@ -888,6 +888,16 @@ RevisionOpt = Annotated[
     ),
 ]
 
+OffsetOpt = Annotated[
+    int,
+    Option("--offset", min=0, help="Start printing at this character offset (to read a long text page by page)."),
+]
+
+MaxCharsOpt = Annotated[
+    int | None,
+    Option("--max-chars", min=1, help="Print at most this many characters, then a hint with the next page's command."),
+]
+
 
 LimitOpt = Annotated[
     int,

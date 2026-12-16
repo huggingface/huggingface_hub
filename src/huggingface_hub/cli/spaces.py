@@ -49,6 +49,8 @@ from ._cli_utils import (
     EnvOpt,
     FilterOpt,
     LimitOpt,
+    MaxCharsOpt,
+    OffsetOpt,
     RevisionOpt,
     SearchOpt,
     SecretsFileOpt,
@@ -218,12 +220,15 @@ def spaces_info(
         "hf spaces card mteb/leaderboard --metadata",
         "hf spaces card mteb/leaderboard --metadata --format json",
         "hf spaces card mteb/leaderboard --text",
+        "hf spaces card mteb/leaderboard --max-chars 20000",
     ],
 )
 def spaces_card(
     space_id: Annotated[str, Argument(help="The space ID (e.g. `username/repo-name`).")],
     metadata: Annotated[bool, Option("--metadata", help="Output only the metadata from the card.")] = False,
     text: Annotated[bool, Option("--text", help="Output only the text body (no metadata).")] = False,
+    offset: OffsetOpt = 0,
+    max_chars: MaxCharsOpt = None,
     token: TokenOpt = None,
 ) -> None:
     """Get the Space card (README) for a Space on the Hub."""
@@ -233,9 +238,9 @@ def spaces_card(
     if metadata:
         out.dict(card.data.to_dict())
     elif text:
-        out.text(card.text)
+        out.text_page(card.text, offset=offset, max_chars=max_chars, command=f"hf spaces card {space_id} --text")
     else:
-        out.text(card.content)
+        out.text_page(card.content, offset=offset, max_chars=max_chars, command=f"hf spaces card {space_id}")
         out.hint(f"Use `hf spaces card {space_id} --metadata` to extract only the card metadata.")
 
 

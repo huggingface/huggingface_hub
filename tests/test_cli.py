@@ -2410,6 +2410,16 @@ class TestSpacesCardCommand:
 
 
 class TestPapersCommand:
+    @pytest.mark.production
+    def test_read_paginated(self, runner: CliRunner) -> None:
+        cmd = ["papers", "read", "2502.16161", "--format", "agent"]
+        full = runner.invoke(app, cmd).stdout
+        first = runner.invoke(app, cmd + ["--max-chars", "20000"])
+        next_offset = len(first.stdout) - 1  # minus the newline added by print
+        assert f"--offset {next_offset} --max-chars 20000" in first.stderr
+        second = runner.invoke(app, cmd + ["--offset", str(next_offset), "--max-chars", "20000"])
+        assert full.startswith(first.stdout[:-1] + second.stdout[:-1])
+
     def _make_paper(self, **kwargs):
         from huggingface_hub.hf_api import PaperInfo
 
