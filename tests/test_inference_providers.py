@@ -455,6 +455,12 @@ class TestFalAIProvider:
         assert helper._prepare_payload_as_dict(str(audio_path), {}, "username/repo_name") == expected
         assert helper._prepare_payload_as_dict(io.BytesIO(b"dummy_audio_data"), {}, "username/repo_name") == expected
 
+        # Local content is always labelled audio/mpeg (fal rejects some inferred labels)
+        for suffix in ("ogg", "m4a"):
+            other_path = tmp_path / f"audio.{suffix}"
+            other_path.write_bytes(b"dummy_audio_data")
+            assert helper._prepare_payload_as_dict(other_path, {}, "username/repo_name") == expected
+
     def test_automatic_speech_recognition_response(self):
         helper = FalAIAutomaticSpeechRecognitionTask()
         response = helper.get_response({"text": "Hello world"})
