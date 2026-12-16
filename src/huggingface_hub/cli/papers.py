@@ -153,14 +153,14 @@ def papers_info(
     "read",
     examples=[
         "hf papers read 2601.15621",
-        "hf papers read 2601.15621 --max-chars 20000",
-        "hf papers read 2601.15621 --offset 20000 --max-chars 20000",
+        "hf papers read 2601.15621 --max-chars 0",
+        "hf papers read 2601.15621 --offset 20000",
     ],
 )
 def papers_read(
     paper_id: Annotated[str, Argument(help="The arXiv paper ID (e.g. '2502.08025').")],
     offset: OffsetOpt = 0,
-    max_chars: MaxCharsOpt = None,
+    max_chars: MaxCharsOpt = 20000,
     token: TokenOpt = None,
 ) -> None:
     """Read a paper as markdown."""

@@ -894,8 +894,12 @@ OffsetOpt = Annotated[
 ]
 
 MaxCharsOpt = Annotated[
-    int | None,
-    Option("--max-chars", min=1, help="Print at most this many characters, then a hint with the next page's command."),
+    int,
+    Option(
+        "--max-chars",
+        min=0,
+        help="Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.",
+    ),
 ]
 
 

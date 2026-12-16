@@ -246,7 +246,7 @@ def models_info(
         "hf models card google/gemma-4-31B-it --metadata",
         "hf models card google/gemma-4-31B-it --metadata --format json",
         "hf models card google/gemma-4-31B-it --text",
-        "hf models card google/gemma-4-31B-it --max-chars 20000",
+        "hf models card google/gemma-4-31B-it --max-chars 0",
     ],
 )
 def models_card(
@@ -254,7 +254,7 @@ def models_card(
     metadata: Annotated[bool, Option("--metadata", help="Output only the metadata from the card.")] = False,
     text: Annotated[bool, Option("--text", help="Output only the text body (no metadata).")] = False,
     offset: OffsetOpt = 0,
-    max_chars: MaxCharsOpt = None,
+    max_chars: MaxCharsOpt = 20000,
     token: TokenOpt = None,
 ) -> None:
     """Get the model card (README) for a model on the Hub."""

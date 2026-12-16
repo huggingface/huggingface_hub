@@ -113,21 +113,22 @@ class Output:
                 if human or agent:
                     self._text_skipped = True
 
-    def text_page(self, content: str, *, offset: int, max_chars: int | None, command: str) -> None:
+    def text_page(self, content: str, *, offset: int, max_chars: int, command: str) -> None:
         """Print a page of a long text and a hint with the command reading the next one.
 
-        Pages end on a line break when possible, so markdown lines are not cut in half.
+        Pages end on a line break when possible, so markdown lines are not cut in half. `max_chars=0` prints everything.
         """
         if offset > 0 and offset >= len(content):
             raise CLIError(f"--offset {offset} is past the end of the content ({len(content)} characters).")
-        end = len(content) if max_chars is None else min(offset + max_chars, len(content))
+        end = len(content) if max_chars == 0 else min(offset + max_chars, len(content))
         if end < len(content):
             end = content.rfind("\n", offset, end) + 1 or end
         self.text(content[offset:end])
         if end < len(content):
             self.hint(
                 f"Showing characters {offset}-{end} of {len(content)}."
-                f" Read the next page with `{command} --offset {end} --max-chars {max_chars}`."
+                f" Read the next page with `{command} --offset {end} --max-chars {max_chars}`"
+                f" or everything with `{command} --max-chars 0`."
             )
 
     def _warn_text_skipped(self) -> None:

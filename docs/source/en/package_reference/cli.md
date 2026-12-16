@@ -1278,7 +1278,7 @@ $ hf datasets card [OPTIONS] DATASET_ID
 * `--metadata`: Output only the metadata from the card.
 * `--text`: Output only the text body (no metadata).
 * `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
-* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command.  [x>=1]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -1289,7 +1289,7 @@ Examples
   $ hf datasets card HuggingFaceFW/fineweb --metadata
   $ hf datasets card HuggingFaceFW/fineweb --metadata --format json
   $ hf datasets card HuggingFaceFW/fineweb --text
-  $ hf datasets card HuggingFaceFW/fineweb --max-chars 20000
+  $ hf datasets card HuggingFaceFW/fineweb --max-chars 0
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -3603,7 +3603,7 @@ $ hf models card [OPTIONS] MODEL_ID
 * `--metadata`: Output only the metadata from the card.
 * `--text`: Output only the text body (no metadata).
 * `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
-* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command.  [x>=1]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -3614,7 +3614,7 @@ Examples
   $ hf models card google/gemma-4-31B-it --metadata
   $ hf models card google/gemma-4-31B-it --metadata --format json
   $ hf models card google/gemma-4-31B-it --text
-  $ hf models card google/gemma-4-31B-it --max-chars 20000
+  $ hf models card google/gemma-4-31B-it --max-chars 0
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -3814,7 +3814,7 @@ $ hf papers read [OPTIONS] PAPER_ID
 **Options**:
 
 * `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
-* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command.  [x>=1]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -3822,8 +3822,8 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf papers read 2601.15621
-  $ hf papers read 2601.15621 --max-chars 20000
-  $ hf papers read 2601.15621 --offset 20000 --max-chars 20000
+  $ hf papers read 2601.15621 --max-chars 0
+  $ hf papers read 2601.15621 --offset 20000
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -5250,7 +5250,7 @@ $ hf spaces card [OPTIONS] SPACE_ID
 * `--metadata`: Output only the metadata from the card.
 * `--text`: Output only the text body (no metadata).
 * `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
-* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command.  [x>=1]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -5261,7 +5261,7 @@ Examples
   $ hf spaces card mteb/leaderboard --metadata
   $ hf spaces card mteb/leaderboard --metadata --format json
   $ hf spaces card mteb/leaderboard --text
-  $ hf spaces card mteb/leaderboard --max-chars 20000
+  $ hf spaces card mteb/leaderboard --max-chars 0
 
 Learn more
   Use `hf <command> --help` for more information about a command.

@@ -220,7 +220,7 @@ def spaces_info(
         "hf spaces card mteb/leaderboard --metadata",
         "hf spaces card mteb/leaderboard --metadata --format json",
         "hf spaces card mteb/leaderboard --text",
-        "hf spaces card mteb/leaderboard --max-chars 20000",
+        "hf spaces card mteb/leaderboard --max-chars 0",
     ],
 )
 def spaces_card(
@@ -228,7 +228,7 @@ def spaces_card(
     metadata: Annotated[bool, Option("--metadata", help="Output only the metadata from the card.")] = False,
     text: Annotated[bool, Option("--text", help="Output only the text body (no metadata).")] = False,
     offset: OffsetOpt = 0,
-    max_chars: MaxCharsOpt = None,
+    max_chars: MaxCharsOpt = 20000,
     token: TokenOpt = None,
 ) -> None:
     """Get the Space card (README) for a Space on the Hub."""

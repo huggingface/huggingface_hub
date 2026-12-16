@@ -2413,11 +2413,11 @@ class TestPapersCommand:
     @pytest.mark.production
     def test_read_paginated(self, runner: CliRunner) -> None:
         cmd = ["papers", "read", "2502.16161", "--format", "agent"]
-        full = runner.invoke(app, cmd).stdout
-        first = runner.invoke(app, cmd + ["--max-chars", "20000"])
+        full = runner.invoke(app, cmd + ["--max-chars", "0"]).stdout
+        first = runner.invoke(app, cmd)  # 20000 characters by default
         next_offset = len(first.stdout) - 1  # minus the newline added by print
         assert f"--offset {next_offset} --max-chars 20000" in first.stderr
-        second = runner.invoke(app, cmd + ["--offset", str(next_offset), "--max-chars", "20000"])
+        second = runner.invoke(app, cmd + ["--offset", str(next_offset)])
         assert full.startswith(first.stdout[:-1] + second.stdout[:-1])
 
     def _make_paper(self, **kwargs):

@@ -255,7 +255,7 @@ def datasets_sql(
         "hf datasets card HuggingFaceFW/fineweb --metadata",
         "hf datasets card HuggingFaceFW/fineweb --metadata --format json",
         "hf datasets card HuggingFaceFW/fineweb --text",
-        "hf datasets card HuggingFaceFW/fineweb --max-chars 20000",
+        "hf datasets card HuggingFaceFW/fineweb --max-chars 0",
     ],
 )
 def datasets_card(
@@ -263,7 +263,7 @@ def datasets_card(
     metadata: Annotated[bool, Option("--metadata", help="Output only the metadata from the card.")] = False,
     text: Annotated[bool, Option("--text", help="Output only the text body (no metadata).")] = False,
     offset: OffsetOpt = 0,
-    max_chars: MaxCharsOpt = None,
+    max_chars: MaxCharsOpt = 20000,
     token: TokenOpt = None,
 ) -> None:
     """Get the dataset card (README) for a dataset on the Hub."""
