@@ -6,7 +6,7 @@ from unittest.mock import DEFAULT, MagicMock, Mock, patch
 import pytest
 
 from huggingface_hub import snapshot_download
-from huggingface_hub._local_folder import write_download_metadata
+from huggingface_hub._local_folder import get_local_download_paths, read_download_metadata, write_download_metadata
 from huggingface_hub.file_download import (
     HfFileMetadata,
     _download_source,
@@ -136,12 +136,77 @@ class TestXetSeed:
         assert self._local_dir_seed(local_dir, "https://other.example") is None
 
     def test_download_source_hides_endpoint_credentials(self):
-        source = _download_source(endpoint="https://user:secret@hub.example", repo_type="model", repo_id="user/repo")
+        source = _download_source(
+            endpoint="https://user:" + "secret" + "@hub.example", repo_type="model", repo_id="user/repo"
+        )
         assert "secret" not in source
 
     def test_local_dir_seed_ignored_without_source(self, tmp_path):
         local_dir = self._downloaded_file(tmp_path, None)
         assert self._local_dir_seed(local_dir, "https://hub.example") is None
+
+    def test_local_seed_survives_failed_download_and_retry(self, tmp_path):
+        source = _download_source(endpoint="https://hub.example", repo_type="model", repo_id="user/repo")
+        local_dir = self._downloaded_file(tmp_path, source)
+        paths = get_local_download_paths(local_dir, "model.gguf")
+        metadata_before = paths.metadata_path.read_bytes()
+        metadata = (
+            "https://cas.example/file",
+            "b" * 64,
+            "c" * 40,
+            12,
+            XetFileData(file_hash="mock_hash", refresh_route="mock/route"),
+            None,
+        )
+        incomplete_paths = []
+
+        def transfer(*, incomplete_path, seed_path, **kwargs):
+            assert seed_path == paths.file_path
+            assert seed_path.read_bytes() == b"old revision"
+            assert incomplete_path != seed_path
+            incomplete_paths.append(incomplete_path)
+            incomplete_path.write_bytes(b"new revision")
+            if len(incomplete_paths) == 1:
+                raise RuntimeError("injected transfer failure")
+
+        def download():
+            return _hf_hub_download_to_local_dir(
+                local_dir=local_dir,
+                repo_id="user/repo",
+                repo_type="model",
+                filename="model.gguf",
+                revision="main",
+                endpoint="https://hub.example",
+                etag_timeout=10,
+                headers={},
+                token=None,
+                cache_dir=str(local_dir / "hub"),
+                force_download=False,
+                local_files_only=False,
+                tqdm_class=None,
+                dry_run=False,
+            )
+
+        with (
+            patch("huggingface_hub.file_download._get_metadata_or_catch_error", return_value=metadata),
+            patch("huggingface_hub.file_download._xet_supports_seed", return_value=True),
+            patch("huggingface_hub.file_download.is_xet_available", return_value=True),
+            patch("huggingface_hub.file_download.xet_get", side_effect=transfer),
+        ):
+            with pytest.raises(RuntimeError, match="injected transfer failure"):
+                download()
+            assert paths.file_path.read_bytes() == b"old revision"
+            assert paths.metadata_path.read_bytes() == metadata_before
+            assert not incomplete_paths[0].exists()
+            assert download() == str(paths.file_path)
+
+        assert paths.file_path.read_bytes() == b"new revision"
+        saved = read_download_metadata(local_dir, "model.gguf")
+        assert saved.commit_hash == "c" * 40
+        assert saved.etag == "b" * 64
+        assert saved.source == source
+        assert len(incomplete_paths) == 2
+        assert all(not path.exists() for path in incomplete_paths)
 
 
 @pytest.mark.production
