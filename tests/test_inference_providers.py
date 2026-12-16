@@ -1,4 +1,5 @@
 import base64
+import io
 import logging
 from unittest.mock import MagicMock, patch
 
@@ -442,6 +443,17 @@ class TestFalAIProvider:
 
         payload = helper._prepare_payload_as_dict(b"dummy_audio_data", {}, "username/repo_name")
         assert payload == {"audio_url": f"data:audio/mpeg;base64,{base64.b64encode(b'dummy_audio_data').decode()}"}
+
+    def test_automatic_speech_recognition_payload_file_inputs(self, tmp_path):
+        helper = FalAIAutomaticSpeechRecognitionTask()
+        expected = {"audio_url": f"data:audio/mpeg;base64,{base64.b64encode(b'dummy_audio_data').decode()}"}
+
+        audio_path = tmp_path / "audio.mp3"
+        audio_path.write_bytes(b"dummy_audio_data")
+
+        assert helper._prepare_payload_as_dict(audio_path, {}, "username/repo_name") == expected
+        assert helper._prepare_payload_as_dict(str(audio_path), {}, "username/repo_name") == expected
+        assert helper._prepare_payload_as_dict(io.BytesIO(b"dummy_audio_data"), {}, "username/repo_name") == expected
 
     def test_automatic_speech_recognition_response(self):
         helper = FalAIAutomaticSpeechRecognitionTask()
@@ -1534,6 +1546,18 @@ class TestWavespeedAIProvider:
             "seed": -1,
         }
         mock_encode.assert_called_once_with(image_data)
+
+    def test_prepare_image_to_image_payload_file_inputs(self, tmp_path):
+        """Path and file-like inputs must be encoded like raw bytes."""
+        helper = WavespeedAIImageToImageTask()
+        expected = {"image": f"data:image/jpeg;base64,{base64.b64encode(b'dummy_image_data').decode()}"}
+
+        image_path = tmp_path / "image.jpg"
+        image_path.write_bytes(b"dummy_image_data")
+
+        assert helper._prepare_payload_as_dict(image_path, {}, None) == expected
+        assert helper._prepare_payload_as_dict(str(image_path), {}, None) == expected
+        assert helper._prepare_payload_as_dict(io.BytesIO(b"dummy_image_data"), {}, None) == expected
 
     def test_prepare_urls(self):
         """Test URL preparation for different tasks."""
