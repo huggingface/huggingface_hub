@@ -768,7 +768,8 @@ class _SandboxServer:
         """Poll /health until the server answers and return its payload; fail fast (with logs) if the job dies.
 
         `start_timeout` only counts once the job is running: time spent waiting to be scheduled
-        (busy namespace, GPU flavors) is not a startup failure, so it is not bounded here.
+        (busy namespace, GPU flavors) is not a startup failure. That wait is bounded server-side by the
+        job's `scheduling_timeout`, if any: the job then ends and this raises.
         """
         deadline: float | None = None  # set once the job leaves the queue
         last_job_check = 0.0
@@ -785,6 +786,12 @@ class _SandboxServer:
                 job = self._api.inspect_job(job_id=self.job_id, namespace=self.owner)
                 if job.status.stage in _TERMINAL_STAGES:
                     logs = _tail_job_logs(self._api, self.job_id, namespace=self.owner)
+                    if deadline is None and not logs:  # never seen running, and nothing ran
+                        raise SandboxError(
+                            f"Sandbox job {self.job_id} ended before it was scheduled "
+                            f"(status: {job.status.stage}, message: {job.status.message}). If no hardware was "
+                            "available in time, retry with a longer `scheduling_timeout` or another flavor."
+                        )
                     raise SandboxError(
                         f"Sandbox job {self.job_id} terminated during startup "
                         f"(status: {job.status.stage}, message: {job.status.message}).{logs}"
@@ -883,6 +890,7 @@ class Sandbox:
         labels: dict[str, str] | None = None,
         network: SandboxNetwork | None = None,
         start_timeout: float = 120.0,
+        scheduling_timeout: int | float | str | None = None,
         token: str | None = None,
     ) -> "Sandbox":
         """Create a dedicated sandbox (one HF Job) and block until it is ready (~7s on cpu-basic).
@@ -926,7 +934,12 @@ class Sandbox:
                 restriction). See [Sandboxes without internet access](../guides/sandbox#sandboxes-without-internet-access).
             start_timeout (`float`, *optional*, defaults to `120.0`):
                 Max seconds to wait for the sandbox to become ready once its job is running. Time spent
-                waiting for the job to be scheduled (busy namespace, GPU flavors) doesn't count.
+                waiting for the job to be scheduled (busy namespace, GPU flavors) doesn't count, see
+                `scheduling_timeout`.
+            scheduling_timeout (`int` or `float` or `str`, *optional*):
+                Max time to wait for hardware before the job starts running, as for [`run_job`]. If the job is
+                still scheduling after that, it fails and `create()` raises. Same format as `idle_timeout`,
+                between 5 seconds and 1 day. Defaults to the Jobs default.
             token (`str`, *optional*):
                 HF token override.
 
@@ -974,6 +987,7 @@ class Sandbox:
             volumes=job_volumes or None,
             expose=[SANDBOX_SERVER_PORT],
             namespace=namespace,
+            scheduling_timeout=scheduling_timeout,
         )
         server: "_SandboxServer | None" = None
         try:
@@ -1419,6 +1433,7 @@ class SandboxPool:
         idle_timeout: int | float | str | None = DEFAULT_IDLE_TIMEOUT,
         namespace: str | None = None,
         start_timeout: float = 120.0,
+        scheduling_timeout: int | float | str | None = None,
         adopt_hosts: str = ADOPT_OWN,
         token: str | None = None,
         _connect_mode: bool = False,
@@ -1462,7 +1477,11 @@ class SandboxPool:
                 User or org namespace to run hosts under.
             start_timeout (`float`, *optional*, defaults to `120.0`):
                 Max seconds to wait for a host to become ready once its job is running. Time spent
-                waiting for the job to be scheduled doesn't count.
+                waiting for the job to be scheduled doesn't count, see `scheduling_timeout`.
+            scheduling_timeout (`int` or `float` or `str`, *optional*):
+                Max time to wait for hardware before a host job starts running, as for [`run_job`]. If it is
+                still scheduling after that, the host fails and booting it raises. Same format as
+                `idle_timeout`, between 5 seconds and 1 day. Defaults to the Jobs default.
             adopt_hosts (`str`, *optional*, defaults to `"own"`):
                 Which already-running hosts `create()` may pack onto. Hosts are found by
                 filtering Jobs on labels, and labels are set by whoever creates the Job — so a
@@ -1500,6 +1519,7 @@ class SandboxPool:
         # credential or namespace are a miss, not a hit (see `CacheContext`).
         self._cache_context = _cache_context(self._api, namespace)
         self._start_timeout = start_timeout
+        self._scheduling_timeout = scheduling_timeout
         self._adopt_hosts = adopt_hosts
         # Resolved lazily and only when `adopt_hosts="own"` needs it: whoami() is
         # heavily rate-limited, and a pool that never discovers never needs it.
@@ -2181,6 +2201,7 @@ class SandboxPool:
             volumes=job_volumes or None,
             expose=[SANDBOX_SERVER_PORT],
             namespace=self._namespace,
+            scheduling_timeout=self._scheduling_timeout,
         )
         server: "_SandboxServer | None" = None
         try:

@@ -52,7 +52,7 @@ from ._cli_utils import (
 )
 from ._framework import Argument, Option
 from ._output import out
-from .jobs import FlavorOpt, LabelsOpt, NamespaceOpt, _parse_labels_map
+from .jobs import FlavorOpt, LabelsOpt, NamespaceOpt, SchedulingTimeoutOpt, _parse_labels_map
 
 
 sandbox_cli = typer_factory(
@@ -103,6 +103,7 @@ def _format_network(policy: SandboxNetwork | None) -> str | None:
         "hf sandbox create",
         "hf sandbox create ubuntu:24.04",
         "hf sandbox create --flavor a10g-small",
+        "hf sandbox create --flavor a10g-small --scheduling-timeout 30m",
         "hf sandbox create --label controller-run=run-42",
         "hf sandbox create --network none",
         "hf sandbox create --network 10.0.0.0/8,huggingface.co",
@@ -116,6 +117,7 @@ def sandbox_create(
         Option("--pool", help="Spawn a cheap shared sandbox in this pool (from `hf sandbox pool create`)."),
     ] = None,
     flavor: FlavorOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     idle_timeout: Annotated[
         str | None,
         Option(help="Auto-terminate the sandbox after this much inactivity (e.g. '10m'). Defaults to 10m."),
@@ -152,8 +154,10 @@ def sandbox_create(
     network_policy = _parse_network(network)
 
     if pool is not None:
-        if image is not None or flavor is not None or volume:
-            raise CLIError("--pool fixes the image/flavor (and volumes aren't supported); drop those options.")
+        if image is not None or flavor is not None or scheduling_timeout is not None or volume:
+            raise CLIError(
+                "--pool fixes the image/flavor/scheduling timeout (and volumes aren't supported); drop those options."
+            )
         if secrets or secrets_file:
             raise CLIError(
                 "--pool has no encrypted-secrets channel. Pass the values with --env/--env-file: on a pooled "
@@ -191,6 +195,7 @@ def sandbox_create(
         forward_hf_token=forward_hf_token,
         labels=_parse_labels_map(label),
         network=network_policy,
+        scheduling_timeout=scheduling_timeout,
         token=token,
     )
     # Release the HTTP client (the sandbox keeps running)
@@ -406,6 +411,7 @@ def pool_create(
         str | None,
         Option(help="Shut a host down once it has had no sandboxes for this long (e.g. '10m'). Defaults to 10m."),
     ] = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
@@ -418,6 +424,7 @@ def pool_create(
         sandboxes_per_host=per_host,
         max_hosts=max_hosts,
         idle_timeout=idle_timeout if idle_timeout is not None else DEFAULT_IDLE_TIMEOUT,
+        scheduling_timeout=scheduling_timeout,
         namespace=namespace,
         token=token,
     )
