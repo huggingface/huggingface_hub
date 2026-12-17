@@ -3344,7 +3344,7 @@ class HfApi:
         if repo_type is None:
             repo_type = constants.REPO_TYPE_MODEL
         path = f"{self.endpoint}/api/{repo_type}s/{repo_id}/likers"
-        for liker in paginate(path, params={}, headers=self._build_hf_headers(token=token)):
+        for liker in paginate(path, params={"limit": 1000}, headers=self._build_hf_headers(token=token)):
             yield User(
                 username=liker["user"],
                 fullname=liker["fullname"],
