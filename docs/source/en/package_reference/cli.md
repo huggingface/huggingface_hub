@@ -1669,7 +1669,7 @@ Also accepts the global [formatting options](#formatting-options).
 Examples
   $ hf discussions edit username/my-model 5 abc123 --body "Updated comment."
   $ hf discussions edit username/my-model 5 abc123 --body-file fixed.md
-  $ hf discussions edit username/my-model 5 abc123 --body "Fixed, see the screenshot below." --attach "./after.png#After the fix"
+  $ hf discussions edit username/my-model 5 abc123 --body "Fixed, see the screenshot below." --attach ./after.png
 
 Learn more
   Use `hf <command> --help` for more information about a command.
