@@ -765,10 +765,14 @@ class _SandboxServer:
         self._api.cancel_job(job_id=self.job_id, namespace=self.owner)
 
     def wait_ready(self, start_timeout: float) -> dict[str, Any]:
-        """Poll /health until the server answers and return its payload; fail fast (with logs) if the job dies."""
-        deadline = time.time() + start_timeout
+        """Poll /health until the server answers and return its payload; fail fast (with logs) if the job dies.
+
+        `start_timeout` only counts once the job is running: time spent waiting to be scheduled
+        (busy namespace, GPU flavors) is not a startup failure, so it is not bounded here.
+        """
+        deadline: float | None = None  # set once the job leaves the queue
         last_job_check = 0.0
-        while time.time() < deadline:
+        while deadline is None or time.time() < deadline:
             try:
                 response = self._client.get(self.base_url + "/health", timeout=httpx2.Timeout(5.0))
                 if response.status_code == 200:
@@ -785,8 +789,14 @@ class _SandboxServer:
                         f"Sandbox job {self.job_id} terminated during startup "
                         f"(status: {job.status.stage}, message: {job.status.message}).{logs}"
                     )
+                if deadline is None and job.status.stage != "SCHEDULING":
+                    deadline = time.time() + start_timeout
             time.sleep(0.15)
-        raise SandboxError(f"Sandbox job {self.job_id} did not become ready within {start_timeout:.0f}s.")
+        logs = _tail_job_logs(self._api, self.job_id, namespace=self.owner)
+        raise SandboxError(
+            f"Sandbox job {self.job_id} was scheduled but its server did not answer within {start_timeout:.0f}s; "
+            f"the job was cancelled. Retry with a larger `start_timeout`.{logs}"
+        )
 
 
 class _KillMethod:
@@ -915,7 +925,8 @@ class Sandbox:
                 (`"huggingface.co"`). Only TCP is allowed, even with an allowlist. Defaults to `None` (no
                 restriction). See [Sandboxes without internet access](../guides/sandbox#sandboxes-without-internet-access).
             start_timeout (`float`, *optional*, defaults to `120.0`):
-                Max seconds to wait for the sandbox to become ready.
+                Max seconds to wait for the sandbox to become ready once its job is running. Time spent
+                waiting for the job to be scheduled (busy namespace, GPU flavors) doesn't count.
             token (`str`, *optional*):
                 HF token override.
 
@@ -978,7 +989,7 @@ class Sandbox:
                 _check_network_applied(
                     network, health.get("network"), where=f"Sandbox job {job.id}", remedy="upgrade huggingface_hub"
                 )
-        except Exception:
+        except BaseException:  # incl. Ctrl-C while the job is queued
             # run_job already started a billable job; cancel it before re-raising so it
             # doesn't linger as an orphan (e.g. if the server port isn't exposed or startup fails).
             try:
@@ -1450,7 +1461,8 @@ class SandboxPool:
             namespace (`str`, *optional*):
                 User or org namespace to run hosts under.
             start_timeout (`float`, *optional*, defaults to `120.0`):
-                Max seconds to wait for a host to become ready.
+                Max seconds to wait for a host to become ready once its job is running. Time spent
+                waiting for the job to be scheduled doesn't count.
             adopt_hosts (`str`, *optional*, defaults to `"own"`):
                 Which already-running hosts `create()` may pack onto. Hosts are found by
                 filtering Jobs on labels, and labels are set by whoever creates the Job — so a
@@ -2002,12 +2014,15 @@ class SandboxPool:
         if pending is None:
             return False
         logger.debug(f"Pool '{self.name}' host {pending.id} is already SCHEDULING; waiting for it instead of booting.")
-        deadline = time.time() + self._start_timeout
-        while time.time() < deadline:
+        # Like `wait_ready`, queue time doesn't count: `start_timeout` starts once the host runs.
+        deadline: float | None = None
+        while deadline is None or time.time() < deadline:
             stage = self._api.inspect_job(job_id=pending.id, namespace=self._namespace).status.stage
             if stage not in ("SCHEDULING", "RUNNING"):
                 return False  # it died before starting up; let the caller boot a fresh one
             if stage == "RUNNING":
+                if deadline is None:
+                    deadline = time.time() + self._start_timeout
                 # RUNNING precedes "server ready" (the host still has to fetch + exec sbx-server),
                 # so discovery only adopts it once its server answers — keep polling until it does.
                 self._discover_hosts()
@@ -2180,7 +2195,7 @@ class SandboxPool:
                 capacity=self.sandboxes_per_host,
             )
             server.wait_ready(self._start_timeout)
-        except Exception:
+        except BaseException:  # incl. Ctrl-C while the host is queued
             try:
                 self._api.cancel_job(job_id=job.id, namespace=job.owner.name)
             except Exception as e:
