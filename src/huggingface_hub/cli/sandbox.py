@@ -71,7 +71,7 @@ SchedulingTimeoutOpt = Annotated[
     Option(
         "--scheduling-timeout",
         help="Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. "
-        "Defaults to the Jobs default.",
+        "No limit by default.",
     ),
 ]
 StartTimeoutOpt = Annotated[

@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 import httpx2
 
 from . import constants
+from ._jobs_api import _parse_timeout_seconds
 from ._sandbox_cache import (
     HOST_TRUST_TTL,
     CacheContext,
@@ -936,14 +937,15 @@ class Sandbox:
                 (`"10.0.0.0/8"`), single IPs with an optional port (`"203.0.113.10:443"`) or hostnames
                 (`"huggingface.co"`). Only TCP is allowed, even with an allowlist. Defaults to `None` (no
                 restriction). See [Sandboxes without internet access](../guides/sandbox#sandboxes-without-internet-access).
-            start_timeout (`int` or `float` or `str`, *optional*, defaults to `120`):
+            start_timeout (`int` or `float` or `str`, *optional*, defaults to 2 minutes):
                 Max time to wait for the sandbox to become ready once its job is running. Time spent
                 waiting for the job to be scheduled (busy namespace, GPU flavors) doesn't count, see
-                `scheduling_timeout`. Same format as `idle_timeout`.
+                `scheduling_timeout`. Int with s (seconds, default), m (minutes), h (hours) or d (days), as for
+                [`run_job`].
             scheduling_timeout (`int` or `float` or `str`, *optional*):
                 Max time to wait for hardware before the job starts running, as for [`run_job`]. If the job is
-                still scheduling after that, it fails and `create()` raises. Same format as `idle_timeout`,
-                between 5 seconds and 1 day. Defaults to the Jobs default.
+                still scheduling after that, it fails and `create()` raises. Same format as `start_timeout`,
+                between 5 seconds and 1 day. No limit by default.
             token (`str`, *optional*):
                 HF token override.
 
@@ -960,7 +962,7 @@ class Sandbox:
                 if key in RESERVED_SANDBOX_LABELS:
                     raise ValueError(f"Label '{key}' is reserved by huggingface_hub Sandbox and cannot be overridden.")
         network = _network_payload(network)
-        start_secs = _duration_to_secs(start_timeout)  # parsed before any billable job starts
+        start_secs = _parse_timeout_seconds(start_timeout, name="start_timeout")  # before any billable job starts
 
         api = HfApi(token=token)
         hf_token = _effective_token(api)
@@ -1480,14 +1482,14 @@ class SandboxPool:
                 own idle timeout, set at `create()`. Pass `None` to disable.
             namespace (`str`, *optional*):
                 User or org namespace to run hosts under.
-            start_timeout (`int` or `float` or `str`, *optional*, defaults to `120`):
+            start_timeout (`int` or `float` or `str`, *optional*, defaults to 2 minutes):
                 Max time to wait for a host to become ready once its job is running. Time spent
-                waiting for the job to be scheduled doesn't count, see `scheduling_timeout`. Same format as
-                `idle_timeout`.
+                waiting for the job to be scheduled doesn't count, see `scheduling_timeout`. Int with s
+                (seconds, default), m (minutes), h (hours) or d (days), as for [`run_job`].
             scheduling_timeout (`int` or `float` or `str`, *optional*):
                 Max time to wait for hardware before a host job starts running, as for [`run_job`]. If it is
                 still scheduling after that, the host fails and booting it raises. Same format as
-                `idle_timeout`, between 5 seconds and 1 day. Defaults to the Jobs default.
+                `start_timeout`, between 5 seconds and 1 day. No limit by default.
             adopt_hosts (`str`, *optional*, defaults to `"own"`):
                 Which already-running hosts `create()` may pack onto. Hosts are found by
                 filtering Jobs on labels, and labels are set by whoever creates the Job — so a
@@ -1524,8 +1526,13 @@ class SandboxPool:
         # Security context the local cache is keyed by: entries written by another endpoint,
         # credential or namespace are a miss, not a hit (see `CacheContext`).
         self._cache_context = _cache_context(self._api, namespace)
-        self._start_timeout = _duration_to_secs(start_timeout)
+        self._start_timeout = _parse_timeout_seconds(start_timeout, name="start_timeout")
         self._scheduling_timeout = scheduling_timeout
+        self._scheduling_secs = (
+            _parse_timeout_seconds(scheduling_timeout, name="scheduling_timeout")
+            if scheduling_timeout is not None
+            else 0
+        )
         self._adopt_hosts = adopt_hosts
         # Resolved lazily and only when `adopt_hosts="own"` needs it: whoami() is
         # heavily rate-limited, and a pool that never discovers never needs it.
@@ -1840,7 +1847,8 @@ class SandboxPool:
             # past its closed check lands in `self._hosts` before the snapshot,
             # rather than being orphaned. Bounded, because a wedged create must
             # not hang process exit.
-            drain_timeout = self._start_timeout + _CLOSE_DRAIN_TIMEOUT
+            # In-flight boots may also be queued for up to `scheduling_timeout`.
+            drain_timeout = self._scheduling_secs + self._start_timeout + _CLOSE_DRAIN_TIMEOUT
             if self._in_flight and not self._drained.wait_for(lambda: self._in_flight == 0, timeout=drain_timeout):
                 logger.warning(
                     f"Pool '{self.name}': {self._in_flight} operation(s) still in flight after "
@@ -2040,15 +2048,12 @@ class SandboxPool:
         if pending is None:
             return False
         logger.debug(f"Pool '{self.name}' host {pending.id} is already SCHEDULING; waiting for it instead of booting.")
-        # Like `wait_ready`, queue time doesn't count: `start_timeout` starts once the host runs.
-        deadline: float | None = None
-        while deadline is None or time.time() < deadline:
+        deadline = time.time() + self._start_timeout
+        while time.time() < deadline:
             stage = self._api.inspect_job(job_id=pending.id, namespace=self._namespace).status.stage
             if stage not in ("SCHEDULING", "RUNNING"):
                 return False  # it died before starting up; let the caller boot a fresh one
             if stage == "RUNNING":
-                if deadline is None:
-                    deadline = time.time() + self._start_timeout
                 # RUNNING precedes "server ready" (the host still has to fetch + exec sbx-server),
                 # so discovery only adopts it once its server answers — keep polling until it does.
                 self._discover_hosts()

@@ -55,7 +55,7 @@ Pick any image and hardware [flavor](./jobs#select-the-hardware):
 >>> sbx = Sandbox.create(image="pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel", flavor="a10g-small")
 ```
 
-`create()` blocks until the sandbox is ready, with two separate limits. `scheduling_timeout` caps the time spent waiting in the queue for hardware (useful on GPU flavors or a busy namespace; defaults to the Jobs default). `start_timeout` (default 2 minutes) caps the server's startup once the job is running, and queue time doesn't count towards it. In the CLI, use `--scheduling-timeout` and `--start-timeout`.
+`create()` blocks until the sandbox is ready, with two separate limits. `scheduling_timeout` caps the time spent waiting in the queue for hardware (useful on GPU flavors or a busy namespace; no limit by default). `start_timeout` (default 2 minutes) caps the server's startup once the job is running, and queue time doesn't count towards it. In the CLI, use `--scheduling-timeout` and `--start-timeout`.
 
 ```python
 >>> sbx = Sandbox.create(flavor="a10g-small", scheduling_timeout="30m", start_timeout="5m")
