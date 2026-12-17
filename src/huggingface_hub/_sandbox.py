@@ -772,9 +772,12 @@ class _SandboxServer:
         (busy namespace, GPU flavors) is not a startup failure. That wait is bounded server-side by the
         job's `scheduling_timeout`, if any: the job then ends and this raises.
         """
-        deadline: float | None = None  # set once the job leaves the queue
-        last_job_check = 0.0
-        while deadline is None or time.time() < deadline:
+        # While queued, only the job stage can change: don't probe the server yet.
+        while self._inspect_running_job().status.stage == "SCHEDULING":
+            time.sleep(2.0)
+        deadline = time.time() + start_timeout
+        last_job_check = time.time()
+        while time.time() < deadline:
             try:
                 response = self._client.get(self.base_url + "/health", timeout=httpx2.Timeout(5.0))
                 if response.status_code == 200:
@@ -784,27 +787,27 @@ class _SandboxServer:
                 pass
             if time.time() - last_job_check > 2.0:
                 last_job_check = time.time()
-                job = self._api.inspect_job(job_id=self.job_id, namespace=self.owner)
-                if job.status.stage in _TERMINAL_STAGES:
-                    logs = _tail_job_logs(self._api, self.job_id, namespace=self.owner)
-                    if deadline is None and not logs:  # never seen running, and nothing ran
-                        raise SandboxError(
-                            f"Sandbox job {self.job_id} ended before it was scheduled "
-                            f"(status: {job.status.stage}, message: {job.status.message}). If no hardware was "
-                            "available in time, retry with a longer `scheduling_timeout` (`--scheduling-timeout`) or another flavor."
-                        )
-                    raise SandboxError(
-                        f"Sandbox job {self.job_id} terminated during startup "
-                        f"(status: {job.status.stage}, message: {job.status.message}).{logs}"
-                    )
-                if deadline is None and job.status.stage != "SCHEDULING":
-                    deadline = time.time() + start_timeout
+                self._inspect_running_job()
             time.sleep(0.15)
         logs = _tail_job_logs(self._api, self.job_id, namespace=self.owner)
         raise SandboxError(
             f"Sandbox job {self.job_id} was scheduled but its server did not answer within {start_timeout:.0f}s; "
-            f"the job was cancelled. Retry with a larger `start_timeout` (`--start-timeout`).{logs}"
+            f"the job is being cancelled. Retry with a larger `start_timeout` (`--start-timeout`).{logs}"
         )
+
+    def _inspect_running_job(self) -> JobInfo:
+        """Fetch the job and raise if it ended, saying whether it ever ran."""
+        job = self._api.inspect_job(job_id=self.job_id, namespace=self.owner)
+        if job.status.stage not in _TERMINAL_STAGES:
+            return job
+        status = f"status: {job.status.stage}, message: {job.status.message}"
+        if job.durations is not None and job.durations.running_secs is None:
+            raise SandboxError(
+                f"Sandbox job {self.job_id} ended before it was scheduled ({status}). If no hardware was available "
+                "in time, retry with a longer `scheduling_timeout` (`--scheduling-timeout`) or another flavor."
+            )
+        logs = _tail_job_logs(self._api, self.job_id, namespace=self.owner)
+        raise SandboxError(f"Sandbox job {self.job_id} terminated during startup ({status}).{logs}")
 
 
 class _KillMethod:
@@ -934,7 +937,7 @@ class Sandbox:
                 (`"huggingface.co"`). Only TCP is allowed, even with an allowlist. Defaults to `None` (no
                 restriction). See [Sandboxes without internet access](../guides/sandbox#sandboxes-without-internet-access).
             start_timeout (`int` or `float` or `str`, *optional*, defaults to `120`):
-                Max seconds to wait for the sandbox to become ready once its job is running. Time spent
+                Max time to wait for the sandbox to become ready once its job is running. Time spent
                 waiting for the job to be scheduled (busy namespace, GPU flavors) doesn't count, see
                 `scheduling_timeout`. Same format as `idle_timeout`.
             scheduling_timeout (`int` or `float` or `str`, *optional*):
@@ -957,6 +960,7 @@ class Sandbox:
                 if key in RESERVED_SANDBOX_LABELS:
                     raise ValueError(f"Label '{key}' is reserved by huggingface_hub Sandbox and cannot be overridden.")
         network = _network_payload(network)
+        start_secs = _duration_to_secs(start_timeout)  # parsed before any billable job starts
 
         api = HfApi(token=token)
         hf_token = _effective_token(api)
@@ -999,12 +1003,12 @@ class Sandbox:
                 api=api,
                 max_connections=SandboxFiles.PARALLEL_MAX_WORKERS + 2,
             )
-            health = server.wait_ready(_duration_to_secs(start_timeout))
+            health = server.wait_ready(start_secs)
             if network is not None:
                 _check_network_applied(
                     network, health.get("network"), where=f"Sandbox job {job.id}", remedy="upgrade huggingface_hub"
                 )
-        except BaseException:  # incl. Ctrl-C while the job is queued
+        except Exception:
             # run_job already started a billable job; cancel it before re-raising so it
             # doesn't linger as an orphan (e.g. if the server port isn't exposed or startup fails).
             try:
@@ -1477,7 +1481,7 @@ class SandboxPool:
             namespace (`str`, *optional*):
                 User or org namespace to run hosts under.
             start_timeout (`int` or `float` or `str`, *optional*, defaults to `120`):
-                Max seconds to wait for a host to become ready once its job is running. Time spent
+                Max time to wait for a host to become ready once its job is running. Time spent
                 waiting for the job to be scheduled doesn't count, see `scheduling_timeout`. Same format as
                 `idle_timeout`.
             scheduling_timeout (`int` or `float` or `str`, *optional*):
@@ -2218,7 +2222,7 @@ class SandboxPool:
                 capacity=self.sandboxes_per_host,
             )
             server.wait_ready(self._start_timeout)
-        except BaseException:  # incl. Ctrl-C while the host is queued
+        except Exception:
             try:
                 self._api.cancel_job(job_id=job.id, namespace=job.owner.name)
             except Exception as e:
