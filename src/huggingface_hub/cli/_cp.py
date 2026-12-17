@@ -27,9 +27,10 @@ from typing import Annotated, Literal
 
 import click
 
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, constants
 from huggingface_hub.errors import CLIError
-from huggingface_hub.utils import HfUri, SoftTemporaryDirectory, disable_progress_bars, is_hf_uri, parse_hf_uri
+from huggingface_hub.utils import HfUri, SoftTemporaryDirectory, disable_progress_bars, parse_hf_uri
+from huggingface_hub.utils._hf_uris import _looks_like_hf_url
 
 from ._cli_utils import TokenOpt, get_hf_api
 from ._framework import Argument
@@ -83,13 +84,26 @@ def make_cp(context: CpContext | None = None):
         `hf buckets sync` (buckets). Remote-to-remote copies only work within the same storage
         region (https://huggingface.co/docs/hub/storage-regions).
         """
-        _enforce_context(context, src, dst)
-        _run_cp(src, dst, token)
+        src_uri = _parse_remote_uri(src)
+        dst_uri = _parse_remote_uri(dst)
+        _enforce_context(context, src_uri, dst_uri)
+        _run_cp(src, dst, src_uri, dst_uri, token)
 
     return cp
 
 
-def _enforce_context(context: CpContext | None, src: str, dst: str | None) -> None:
+def _parse_remote_uri(value: str | None) -> HfUri | None:
+    """Parse ``value`` as a remote HF URI if it looks like one, otherwise return None (local path).
+
+    Branching on prefix/URL shape instead of ``is_hf_uri`` ensures malformed URIs (e.g. ``hf://papers/...``)
+    surface their precise ``HfUriError`` instead of being misread as local paths.
+    """
+    if value is not None and (value.startswith(constants.HF_PROTOCOL) or _looks_like_hf_url(value)):
+        return parse_hf_uri(value)
+    return None
+
+
+def _enforce_context(context: CpContext | None, src_uri: HfUri | None, dst_uri: HfUri | None) -> None:
     """Guardrail for the `hf repos cp` / `hf buckets cp` aliases.
 
     These aliases are exact duplicates of `hf cp`, so a bare `hf repos cp` could otherwise touch a
@@ -100,32 +114,27 @@ def _enforce_context(context: CpContext | None, src: str, dst: str | None) -> No
     if context is None:
         return
     # The remote endpoint is the destination when it is an hf:// URI, otherwise the source (download).
-    remote = dst if (dst is not None and is_hf_uri(dst)) else src
-    if not is_hf_uri(remote):
+    remote = dst_uri or src_uri
+    if remote is None:
         return
-    if context == "repos" and parse_hf_uri(remote).is_bucket:
+    if context == "repos" and remote.is_bucket:
         raise CLIError("`hf repos cp` only works with repositories. Use `hf cp` or `hf buckets cp` for buckets.")
-    if context == "buckets" and not parse_hf_uri(remote).is_bucket:
+    if context == "buckets" and not remote.is_bucket:
         raise CLIError("`hf buckets cp` only works with buckets. Use `hf cp` or `hf repos cp` for repositories.")
 
 
-def _run_cp(src: str, dst: str | None, token: str | None) -> None:
+def _run_cp(src: str, dst: str | None, src_uri: HfUri | None, dst_uri: HfUri | None, token: str | None) -> None:
     api = get_hf_api(token=token)
 
-    src_is_stdin = src == "-"
-    dst_is_stdout = dst == "-"
-    src_is_hf = is_hf_uri(src)
-    dst_is_hf = dst is not None and is_hf_uri(dst)
-
     # --- Remote to remote: delegate to copy_files (repo/bucket -> repo/bucket) ---
-    if src_is_hf and dst_is_hf:
-        assert dst is not None  # guaranteed by dst_is_hf
+    if src_uri is not None and dst_uri is not None:
+        assert dst is not None  # guaranteed by dst_uri
         api.copy_files(src, dst)
         out.result("Copied", src=src, dst=dst)
         return
 
     # --- At least one side must be a remote hf:// URI (rules out local->local, stdin->local, etc.) ---
-    if not src_is_hf and not dst_is_hf:
+    if src_uri is None and dst_uri is None:
         if dst is None:
             raise click.BadParameter("Missing destination. Provide a repo or bucket hf:// URI as DST.")
         raise click.BadParameter(
@@ -133,20 +142,19 @@ def _run_cp(src: str, dst: str | None, token: str | None) -> None:
         )
 
     # --- Download: repo/bucket -> local file or stdout ---
-    if src_is_hf:
-        if dst_is_stdout:
-            _download_file_to_stdout(api, src)
+    if src_uri is not None:
+        if dst == "-":
+            _download_file_to_stdout(api, src_uri, src)
             return
-        _download_file_to_local(api, src, dst)
+        _download_file_to_local(api, src_uri, src, dst)
         return
 
     # --- Upload: local file or stdin -> repo/bucket ---
-    assert dst is not None  # guaranteed: reaching here means dst_is_hf is True
-    _upload_file_to_remote(api, src, dst, src_is_stdin=src_is_stdin)
+    assert dst is not None and dst_uri is not None  # guaranteed: reaching here means dst_uri is set
+    _upload_file_to_remote(api, src, dst_uri, dst, src_is_stdin=src == "-")
 
 
-def _download_file_to_stdout(api: HfApi, src: str) -> None:
-    uri = parse_hf_uri(src)
+def _download_file_to_stdout(api: HfApi, uri: HfUri, src: str) -> None:
     filename = _source_filename(uri, src)
     # Suppress progress bars to avoid polluting the piped output.
     with disable_progress_bars():
@@ -158,8 +166,7 @@ def _download_file_to_stdout(api: HfApi, src: str) -> None:
                     sys.stdout.buffer.write(chunk)
 
 
-def _download_file_to_local(api: HfApi, src: str, dst: str | None) -> None:
-    uri = parse_hf_uri(src)
+def _download_file_to_local(api: HfApi, uri: HfUri, src: str, dst: str | None) -> None:
     filename = _source_filename(uri, src)
 
     if dst is None:
@@ -209,9 +216,7 @@ def _source_filename(uri: HfUri, src: str) -> str:
     return uri.path_in_repo.rsplit("/", 1)[-1]
 
 
-def _upload_file_to_remote(api: HfApi, src: str, dst: str, *, src_is_stdin: bool) -> None:
-    uri = parse_hf_uri(dst)
-
+def _upload_file_to_remote(api: HfApi, src: str, uri: HfUri, dst: str, *, src_is_stdin: bool) -> None:
     if src_is_stdin:
         if uri.path_in_repo == "" or dst.endswith("/"):
             raise click.BadParameter("Stdin upload requires a full destination path including filename.")

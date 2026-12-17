@@ -92,6 +92,7 @@ The parser is strict on purpose. The following are **rejected**:
 | `hf://buckets/org/b@v1`                           | Buckets do not support a revision marker.                               |
 | `hf://org/m@`, `hf://datasets/foo/bar@/x`         | Empty revision after `@`.                                               |
 | `hf://a/b/c@v1`                                   | A repo id must be `namespace/name`, extra segments are paths.           |
+| `hf://papers/...`, `hf://collections/...`, `hf://docs/...` | Non-repository Hub routes (not valid repo namespaces).        |
 | `hf://org/m:/`                                    | Mount path must be a non-empty absolute path.                           |
 
 ## Web URLs
