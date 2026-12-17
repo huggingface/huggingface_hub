@@ -254,6 +254,30 @@ vocab.json                   -
 
 Finally, you can also make a dry-run programmatically by passing `dry_run=True` to [`hf_hub_download`] and [`snapshot_download`]. It will return a [`DryRunFileInfo`] (respectively a list of [`DryRunFileInfo`]) with for each file, their commit hash, file name and file size, whether the file is cached and whether the file would be downloaded. In practice, the file will be downloaded if not cached or if `force_download=True` is passed.
 
+### Download one sharded GGUF variant
+
+A model repository can contain several quantization variants, each split into multiple files. To download just one
+variant, match all its numbered shards with a quoted `--include` pattern. First preview the files and total download
+size. This example selects three Q8_0 shards and pins the same repository revision in both commands.
+
+```bash
+repo="ggml-org/models-moved"
+revision="499bc8821c6b12b4e53c5bffcb21ec206f212d81"
+pattern="tinyllamas/split/stories15M-q8_0-*-of-*.gguf"
+dest="./stories-model"
+
+hf download "$repo" --revision "$revision" --include "$pattern" --local-dir "$dest" --dry-run
+```
+
+Once the preview lists all three parts, run the download without `--dry-run`:
+
+```bash
+hf download "$repo" --revision "$revision" --include "$pattern" --local-dir "$dest"
+```
+
+The local folder preserves the repository's subdirectories. Keep the shards together and, if your runtime opens the
+split from its first shard, pass `stories-model/tinyllamas/split/stories15M-q8_0-00001-of-00003.gguf`.
+
 ## Faster downloads
 
 Take advantage of faster downloads through `hf_xet`, the Python binding to the [`xet-core`](https://github.com/huggingface/xet-core) library that enables 
