@@ -152,6 +152,8 @@ class ReplicateImageToImageTask(ReplicateTask):
                 **filter_none(parameters),
             }
         }
+        if provider_mapping_info.adapter == "lora" and provider_mapping_info.adapter_weights_path:
+            payload["input"]["lora_weights"] = f"https://huggingface.co/{provider_mapping_info.hf_model_id}"
 
         mapped_model = provider_mapping_info.provider_id
         if ":" in mapped_model:
