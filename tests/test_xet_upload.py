@@ -168,7 +168,7 @@ class TestXetUpload:
     def test_upload_file_with_bytesio(self, api, tmp_path, repo_url):
         repo_id = repo_url.repo_id
         content = BytesIO(self.bin_content)
-        with assert_upload_mode("lfs"):
+        with assert_upload_mode("xet"):
             api.upload_file(
                 path_or_fileobj=content,
                 path_in_repo="bytesio_file.bin",
@@ -224,38 +224,6 @@ class TestXetUpload:
             mock_batch.assert_not_called()
             mock_xet.assert_called_once()
             mock_lfs.assert_not_called()
-
-    def test_transfers_bytesio_falls_back_to_lfs(self):
-        """Buffered readers are not supported by xet => negotiate with the LFS batch endpoint and upload over HTTP."""
-        addition = CommitOperationAdd(path_in_repo="bytesio.bin", path_or_fileobj=BytesIO(self.bin_content))
-
-        def fake_batch(
-            upload_infos, token, repo_type, repo_id, revision=None, endpoint=None, headers=None, transfers=None
-        ):
-            assert "xet" not in (transfers or [])
-            action = {
-                "oid": upload_infos[0].sha256.hex(),
-                "size": upload_infos[0].size,
-                "actions": {"upload": {"href": "https://example.invalid", "header": {}}},
-            }
-            return ([action], [], "basic")
-
-        with patch("huggingface_hub._commit_api.post_lfs_batch_info", side_effect=fake_batch) as mock_batch:
-            with patch("huggingface_hub._commit_api._upload_lfs_files") as mock_lfs:
-                with patch("huggingface_hub._commit_api._upload_xet_files") as mock_xet:
-                    _upload_files(
-                        additions=[addition],
-                        repo_type="model",
-                        repo_id="dummy/user-repo",
-                        headers={},
-                        endpoint="https://hub-ci.huggingface.co",
-                        revision="main",
-                        create_pr=False,
-                    )
-
-            assert mock_batch.call_count == 1
-            mock_xet.assert_not_called()
-            mock_lfs.assert_called_once()
 
     def test_request_headers_passed_to_upload_files(self, tmp_path):
         """Test that headers (minus authorization) are passed as custom_headers and full headers to token_refresh_headers."""
