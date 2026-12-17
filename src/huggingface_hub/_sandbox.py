@@ -82,6 +82,7 @@ SANDBOX_SERVER_SHA256 = "f92a5a873983673c87576f92788f4b4ce5a264c05981cbb159f2f41
 SANDBOX_SERVER_PROTOCOL = 3
 
 DEFAULT_IDLE_TIMEOUT = 10 * 60  # 10 minutes
+DEFAULT_START_TIMEOUT = 2 * 60  # 2 minutes
 SANDBOX_MAX_LIFETIME = "24h"
 
 DEFAULT_SANDBOXES_PER_HOST = 50
@@ -889,7 +890,7 @@ class Sandbox:
         forward_hf_token: bool = False,
         labels: dict[str, str] | None = None,
         network: SandboxNetwork | None = None,
-        start_timeout: float = 120.0,
+        start_timeout: int | float | str = DEFAULT_START_TIMEOUT,
         scheduling_timeout: int | float | str | None = None,
         token: str | None = None,
     ) -> "Sandbox":
@@ -932,10 +933,10 @@ class Sandbox:
                 (`"10.0.0.0/8"`), single IPs with an optional port (`"203.0.113.10:443"`) or hostnames
                 (`"huggingface.co"`). Only TCP is allowed, even with an allowlist. Defaults to `None` (no
                 restriction). See [Sandboxes without internet access](../guides/sandbox#sandboxes-without-internet-access).
-            start_timeout (`float`, *optional*, defaults to `120.0`):
+            start_timeout (`int` or `float` or `str`, *optional*, defaults to `120`):
                 Max seconds to wait for the sandbox to become ready once its job is running. Time spent
                 waiting for the job to be scheduled (busy namespace, GPU flavors) doesn't count, see
-                `scheduling_timeout`.
+                `scheduling_timeout`. Same format as `idle_timeout`.
             scheduling_timeout (`int` or `float` or `str`, *optional*):
                 Max time to wait for hardware before the job starts running, as for [`run_job`]. If the job is
                 still scheduling after that, it fails and `create()` raises. Same format as `idle_timeout`,
@@ -998,7 +999,7 @@ class Sandbox:
                 api=api,
                 max_connections=SandboxFiles.PARALLEL_MAX_WORKERS + 2,
             )
-            health = server.wait_ready(start_timeout)
+            health = server.wait_ready(_duration_to_secs(start_timeout))
             if network is not None:
                 _check_network_applied(
                     network, health.get("network"), where=f"Sandbox job {job.id}", remedy="upgrade huggingface_hub"
@@ -1432,7 +1433,7 @@ class SandboxPool:
         name: str | None = None,
         idle_timeout: int | float | str | None = DEFAULT_IDLE_TIMEOUT,
         namespace: str | None = None,
-        start_timeout: float = 120.0,
+        start_timeout: int | float | str = DEFAULT_START_TIMEOUT,
         scheduling_timeout: int | float | str | None = None,
         adopt_hosts: str = ADOPT_OWN,
         token: str | None = None,
@@ -1475,9 +1476,10 @@ class SandboxPool:
                 own idle timeout, set at `create()`. Pass `None` to disable.
             namespace (`str`, *optional*):
                 User or org namespace to run hosts under.
-            start_timeout (`float`, *optional*, defaults to `120.0`):
+            start_timeout (`int` or `float` or `str`, *optional*, defaults to `120`):
                 Max seconds to wait for a host to become ready once its job is running. Time spent
-                waiting for the job to be scheduled doesn't count, see `scheduling_timeout`.
+                waiting for the job to be scheduled doesn't count, see `scheduling_timeout`. Same format as
+                `idle_timeout`.
             scheduling_timeout (`int` or `float` or `str`, *optional*):
                 Max time to wait for hardware before a host job starts running, as for [`run_job`]. If it is
                 still scheduling after that, the host fails and booting it raises. Same format as
@@ -1518,7 +1520,7 @@ class SandboxPool:
         # Security context the local cache is keyed by: entries written by another endpoint,
         # credential or namespace are a miss, not a hit (see `CacheContext`).
         self._cache_context = _cache_context(self._api, namespace)
-        self._start_timeout = start_timeout
+        self._start_timeout = _duration_to_secs(start_timeout)
         self._scheduling_timeout = scheduling_timeout
         self._adopt_hosts = adopt_hosts
         # Resolved lazily and only when `adopt_hosts="own"` needs it: whoami() is

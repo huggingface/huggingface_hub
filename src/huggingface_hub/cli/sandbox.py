@@ -20,11 +20,11 @@ from typing import Annotated, Any, Iterator
 
 import click
 
-from huggingface_hub._jobs_api import _parse_timeout_seconds
 from huggingface_hub._sandbox import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_IMAGE,
     DEFAULT_SANDBOXES_PER_HOST,
+    DEFAULT_START_TIMEOUT,
     MODE_LABEL,
     MODE_POOL,
     POOL_LABEL,
@@ -82,10 +82,6 @@ StartTimeoutOpt = Annotated[
         "count, see --scheduling-timeout. Defaults to 2m.",
     ),
 ]
-
-
-def _start_timeout(value: str | None) -> float:
-    return float(_parse_timeout_seconds(value, name="start_timeout")) if value is not None else 120.0
 
 
 SandboxIdArg = Annotated[str, Argument(help="The sandbox id as printed by `hf sandbox create`.")]
@@ -223,7 +219,7 @@ def sandbox_create(
         labels=_parse_labels_map(label),
         network=network_policy,
         scheduling_timeout=scheduling_timeout,
-        start_timeout=_start_timeout(start_timeout),
+        start_timeout=start_timeout if start_timeout is not None else DEFAULT_START_TIMEOUT,
         token=token,
     )
     # Release the HTTP client (the sandbox keeps running)
@@ -454,7 +450,7 @@ def pool_create(
         max_hosts=max_hosts,
         idle_timeout=idle_timeout if idle_timeout is not None else DEFAULT_IDLE_TIMEOUT,
         scheduling_timeout=scheduling_timeout,
-        start_timeout=_start_timeout(start_timeout),
+        start_timeout=start_timeout if start_timeout is not None else DEFAULT_START_TIMEOUT,
         namespace=namespace,
         token=token,
     )
