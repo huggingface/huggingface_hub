@@ -15720,8 +15720,13 @@ class HfApi:
         }
         data = b"".join(_payload_as_ndjson())
 
+        # Also retry 409: the Hub answers it when an internal operation (e.g. directory rebuild) holds the bucket.
         response = http_backoff(
-            "POST", f"{self.endpoint}/api/buckets/{bucket_id}/batch", headers=headers, content=data
+            "POST",
+            f"{self.endpoint}/api/buckets/{bucket_id}/batch",
+            headers=headers,
+            content=data,
+            retry_on_status_codes=(*_DEFAULT_RETRY_ON_STATUS_CODES, 409),
         )
         # Failed operations are listed in the body of a 200 (partial failure) or a 422 (all failed)
         if response.status_code in (200, 422):
