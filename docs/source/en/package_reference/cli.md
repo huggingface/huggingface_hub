@@ -4731,7 +4731,8 @@ $ hf sandbox create [OPTIONS] [IMAGE]
 
 * `--pool TEXT`: Spawn a cheap shared sandbox in this pool (from `hf sandbox pool create`).
 * `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
-* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
+* `--scheduling-timeout TEXT`: Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. Defaults to the Jobs default.
+* `--start-timeout TEXT`: Max time for the sandbox server to answer once the job is running (e.g. '5m'). Queue time doesn't count, see --scheduling-timeout. Defaults to 2m.
 * `--idle-timeout TEXT`: Auto-terminate the sandbox after this much inactivity (e.g. '10m'). Defaults to 10m.
 * `-e, --env TEXT`: Set environment variables. E.g. --env ENV=value
 * `-s, --secrets TEXT`: Set secret environment variables. Prefer `--secrets SECRET` to read the value from your environment (e.g. `--secrets HF_TOKEN` to pass your Hugging Face token); `--secrets SECRET=value` puts the value in your shell history.
@@ -4751,7 +4752,7 @@ Examples
   $ hf sandbox create
   $ hf sandbox create ubuntu:24.04
   $ hf sandbox create --flavor a10g-small
-  $ hf sandbox create --flavor a10g-small --scheduling-timeout 30m
+  $ hf sandbox create --flavor a10g-small --scheduling-timeout 30m --start-timeout 5m
   $ hf sandbox create --label controller-run=run-42
   $ hf sandbox create --network none
   $ hf sandbox create --network 10.0.0.0/8,huggingface.co
@@ -4873,7 +4874,8 @@ $ hf sandbox pool create [OPTIONS] [IMAGE]
 * `--per-host INTEGER RANGE`: Sandboxes packed per host VM (default 50).  [default: 50; x>=1]
 * `--max-hosts INTEGER RANGE`: Optional cap on the number of host VMs.  [x>=1]
 * `--idle-timeout TEXT`: Shut a host down once it has had no sandboxes for this long (e.g. '10m'). Defaults to 10m.
-* `--scheduling-timeout TEXT`: Max time to wait for hardware before the Job fails: int with s (seconds, default), m (minutes), h (hours) or d (days). Between 5s and 1d.
+* `--scheduling-timeout TEXT`: Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. Defaults to the Jobs default.
+* `--start-timeout TEXT`: Max time for the sandbox server to answer once the job is running (e.g. '5m'). Queue time doesn't count, see --scheduling-timeout. Defaults to 2m.
 * `--namespace TEXT`: The namespace where the job will be running. Defaults to the current user's namespace.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.

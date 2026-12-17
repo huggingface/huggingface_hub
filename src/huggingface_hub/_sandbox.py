@@ -790,7 +790,7 @@ class _SandboxServer:
                         raise SandboxError(
                             f"Sandbox job {self.job_id} ended before it was scheduled "
                             f"(status: {job.status.stage}, message: {job.status.message}). If no hardware was "
-                            "available in time, retry with a longer `scheduling_timeout` or another flavor."
+                            "available in time, retry with a longer `scheduling_timeout` (`--scheduling-timeout`) or another flavor."
                         )
                     raise SandboxError(
                         f"Sandbox job {self.job_id} terminated during startup "
@@ -802,7 +802,7 @@ class _SandboxServer:
         logs = _tail_job_logs(self._api, self.job_id, namespace=self.owner)
         raise SandboxError(
             f"Sandbox job {self.job_id} was scheduled but its server did not answer within {start_timeout:.0f}s; "
-            f"the job was cancelled. Retry with a larger `start_timeout`.{logs}"
+            f"the job was cancelled. Retry with a larger `start_timeout` (`--start-timeout`).{logs}"
         )
 
 

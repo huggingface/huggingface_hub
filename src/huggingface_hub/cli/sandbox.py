@@ -20,6 +20,7 @@ from typing import Annotated, Any, Iterator
 
 import click
 
+from huggingface_hub._jobs_api import _parse_timeout_seconds
 from huggingface_hub._sandbox import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_IMAGE,
@@ -52,7 +53,7 @@ from ._cli_utils import (
 )
 from ._framework import Argument, Option
 from ._output import out
-from .jobs import FlavorOpt, LabelsOpt, NamespaceOpt, SchedulingTimeoutOpt, _parse_labels_map
+from .jobs import FlavorOpt, LabelsOpt, NamespaceOpt, _parse_labels_map
 
 
 sandbox_cli = typer_factory(
@@ -64,6 +65,28 @@ pool_cli = typer_factory(
 sandbox_cli.add_group(pool_cli, name="pool")
 process_cli = typer_factory(help="List and stop background processes running in a sandbox.")
 sandbox_cli.add_group(process_cli, name="process")
+
+SchedulingTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--scheduling-timeout",
+        help="Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. "
+        "Defaults to the Jobs default.",
+    ),
+]
+StartTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--start-timeout",
+        help="Max time for the sandbox server to answer once the job is running (e.g. '5m'). Queue time doesn't "
+        "count, see --scheduling-timeout. Defaults to 2m.",
+    ),
+]
+
+
+def _start_timeout(value: str | None) -> float:
+    return float(_parse_timeout_seconds(value, name="start_timeout")) if value is not None else 120.0
+
 
 SandboxIdArg = Annotated[str, Argument(help="The sandbox id as printed by `hf sandbox create`.")]
 
@@ -103,7 +126,7 @@ def _format_network(policy: SandboxNetwork | None) -> str | None:
         "hf sandbox create",
         "hf sandbox create ubuntu:24.04",
         "hf sandbox create --flavor a10g-small",
-        "hf sandbox create --flavor a10g-small --scheduling-timeout 30m",
+        "hf sandbox create --flavor a10g-small --scheduling-timeout 30m --start-timeout 5m",
         "hf sandbox create --label controller-run=run-42",
         "hf sandbox create --network none",
         "hf sandbox create --network 10.0.0.0/8,huggingface.co",
@@ -118,6 +141,7 @@ def sandbox_create(
     ] = None,
     flavor: FlavorOpt = None,
     scheduling_timeout: SchedulingTimeoutOpt = None,
+    start_timeout: StartTimeoutOpt = None,
     idle_timeout: Annotated[
         str | None,
         Option(help="Auto-terminate the sandbox after this much inactivity (e.g. '10m'). Defaults to 10m."),
@@ -154,9 +178,12 @@ def sandbox_create(
     network_policy = _parse_network(network)
 
     if pool is not None:
-        if image is not None or flavor is not None or scheduling_timeout is not None or volume:
+        if image is not None or flavor is not None or volume:
+            raise CLIError("--pool fixes the image/flavor (and volumes aren't supported); drop those options.")
+        if scheduling_timeout is not None or start_timeout is not None:
             raise CLIError(
-                "--pool fixes the image/flavor/scheduling timeout (and volumes aren't supported); drop those options."
+                "--scheduling-timeout/--start-timeout apply to booting hosts and aren't supported with --pool; "
+                "pass them to `hf sandbox pool create`."
             )
         if secrets or secrets_file:
             raise CLIError(
@@ -196,6 +223,7 @@ def sandbox_create(
         labels=_parse_labels_map(label),
         network=network_policy,
         scheduling_timeout=scheduling_timeout,
+        start_timeout=_start_timeout(start_timeout),
         token=token,
     )
     # Release the HTTP client (the sandbox keeps running)
@@ -412,6 +440,7 @@ def pool_create(
         Option(help="Shut a host down once it has had no sandboxes for this long (e.g. '10m'). Defaults to 10m."),
     ] = None,
     scheduling_timeout: SchedulingTimeoutOpt = None,
+    start_timeout: StartTimeoutOpt = None,
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
@@ -425,6 +454,7 @@ def pool_create(
         max_hosts=max_hosts,
         idle_timeout=idle_timeout if idle_timeout is not None else DEFAULT_IDLE_TIMEOUT,
         scheduling_timeout=scheduling_timeout,
+        start_timeout=_start_timeout(start_timeout),
         namespace=namespace,
         token=token,
     )
