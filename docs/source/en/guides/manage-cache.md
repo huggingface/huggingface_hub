@@ -41,6 +41,11 @@ repository name:
 ├─ spaces--dalle-mini--dalle-mini
 ```
 
+The cache folder name preserves the capitalization of the repository ID you pass, even though the
+Hub treats repository IDs as case-insensitive. On a case-sensitive filesystem, downloading
+`facebook/opt-125m` and `facebook/OPT-125m` can create separate cache entries. Use the same
+capitalization as in the original download to reuse its cache entry, especially when working offline.
+
 It is within these folders that all files will now be downloaded from the Hub. Caching ensures that
 a file isn't downloaded twice if it already exists and wasn't updated; but if it was updated,
 and you're asking for the latest file, then it will download the latest file (while keeping
