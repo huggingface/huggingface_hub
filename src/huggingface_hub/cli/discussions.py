@@ -341,8 +341,7 @@ def discussion_comment(
     "edit",
     examples=[
         'hf discussions edit username/my-model 5 abc123 --body "Updated comment."',
-        "hf discussions edit username/my-model 5 abc123 --body-file fixed.md",
-        'hf discussions edit username/my-model 5 abc123 --body "Fixed, see the screenshot below." --attach ./after.png',
+        "hf discussions edit username/my-model 5 abc123 --body-file fixed.md --attach ./after.png",
     ],
 )
 def discussion_edit(
