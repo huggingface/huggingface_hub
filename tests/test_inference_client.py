@@ -1258,3 +1258,152 @@ def test_as_url_with_pil_image(image_file: str):
     pil_image.save(buffer, format="PNG")
     b64_encoded = base64.b64encode(buffer.getvalue()).decode()
     assert png_url == f"data:image/png;base64,{b64_encoded}"
+
+
+def _make_book_model():
+    pydantic = pytest.importorskip("pydantic")
+
+    class Book(pydantic.BaseModel):
+        title: str
+        authors: list[str]
+
+    return Book
+
+
+def test_chat_completion_pydantic_response_format(mocker):
+    Book = _make_book_model()
+    client = InferenceClient(provider="auto", token="hf_dummy_token")
+    mock_inner_post = mocker.patch.object(
+        InferenceClient, "_inner_post", return_value=b'{"choices": [{"message": {"content": "{}"}}]}'
+    )
+
+    client.chat_completion(
+        messages=[{"role": "user", "content": "Extract the book information."}],
+        model="test-model",
+        response_format=Book,
+    )
+
+    payload = mock_inner_post.call_args[0][0].json
+    expected_response_format = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "Book",
+            "schema": Book.model_json_schema(),
+            "strict": True,
+        },
+    }
+    assert payload["response_format"] == expected_response_format
+    # Ensure the normalized schema is JSON-serializable when sent to the provider.
+    assert json.loads(json.dumps(payload))["response_format"] == expected_response_format
+
+
+def test_chat_completion_pydantic_response_format_hf_inference(mocker):
+    Book = _make_book_model()
+    mocker.patch(
+        "huggingface_hub.inference._providers.hf_inference._check_supported_task",
+        return_value=None,
+    )
+    client = InferenceClient(provider="hf-inference", model="username/repo_name", token="hf_dummy_token")
+    mock_inner_post = mocker.patch.object(
+        InferenceClient, "_inner_post", return_value=b'{"choices": [{"message": {"content": "{}"}}]}'
+    )
+
+    client.chat_completion(
+        messages=[{"role": "user", "content": "Extract the book information."}],
+        response_format=Book,
+    )
+
+    payload = mock_inner_post.call_args[0][0].json
+    assert payload["response_format"] == {
+        "type": "json_object",
+        "value": Book.model_json_schema(),
+    }
+
+
+@pytest.mark.parametrize(
+    "response_format",
+    [
+        {
+            "type": "json_schema",
+            "json_schema": {"name": "book", "schema": {"type": "object", "properties": {}}},
+        },
+        {"type": "json_object"},
+        {"type": "json_object", "value": {"type": "object", "properties": {}}},
+    ],
+)
+def test_chat_completion_dict_response_format_backward_compatible(mocker, response_format):
+    mocker.patch("huggingface_hub.inference._common.is_pydantic_available", side_effect=AssertionError)
+    client = InferenceClient(provider="auto", token="hf_dummy_token")
+    mock_inner_post = mocker.patch.object(
+        InferenceClient, "_inner_post", return_value=b'{"choices": [{"message": {"content": "{}"}}]}'
+    )
+
+    client.chat_completion(
+        messages=[{"role": "user", "content": "Hello?"}],
+        model="test-model",
+        response_format=response_format,
+    )
+
+    payload = mock_inner_post.call_args[0][0].json
+    assert payload["response_format"] == response_format
+
+
+def test_chat_completion_pydantic_instance_response_format_rejected(mocker):
+    Book = _make_book_model()
+    client = InferenceClient(provider="auto", token="hf_dummy_token")
+    mock_inner_post = mocker.patch.object(InferenceClient, "_inner_post")
+
+    with pytest.raises(TypeError, match="subclass, not an instance"):
+        client.chat_completion(
+            messages=[{"role": "user", "content": "Hello?"}],
+            model="test-model",
+            response_format=Book(title="The Great Gatsby", authors=["F. Scott Fitzgerald"]),
+        )
+
+    mock_inner_post.assert_not_called()
+
+
+def test_chat_completion_response_format_without_pydantic(mocker):
+    """Duck-typed schema classes work without importing pydantic (optional dependency)."""
+    mocker.patch("huggingface_hub.inference._common.is_pydantic_available", return_value=False)
+
+    class FakeModel:
+        @classmethod
+        def model_json_schema(cls):
+            return {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}
+
+    client = InferenceClient(provider="auto", token="hf_dummy_token")
+    mock_inner_post = mocker.patch.object(
+        InferenceClient, "_inner_post", return_value=b'{"choices": [{"message": {"content": "{}"}}]}'
+    )
+
+    client.chat_completion(
+        messages=[{"role": "user", "content": "Extract the book information."}],
+        model="test-model",
+        response_format=FakeModel,
+    )
+
+    payload = mock_inner_post.call_args[0][0].json
+    assert payload["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "FakeModel",
+            "schema": FakeModel.model_json_schema(),
+            "strict": True,
+        },
+    }
+
+
+@pytest.mark.parametrize("response_format", ["json_schema", 123, ["json_schema"], object()])
+def test_chat_completion_invalid_response_format_type_rejected(mocker, response_format):
+    client = InferenceClient(provider="auto", token="hf_dummy_token")
+    mock_inner_post = mocker.patch.object(InferenceClient, "_inner_post")
+
+    with pytest.raises(TypeError, match="Unsupported `response_format` type"):
+        client.chat_completion(
+            messages=[{"role": "user", "content": "Hello?"}],
+            model="test-model",
+            response_format=response_format,
+        )
+
+    mock_inner_post.assert_not_called()

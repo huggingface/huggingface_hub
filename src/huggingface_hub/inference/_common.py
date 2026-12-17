@@ -35,7 +35,7 @@ from huggingface_hub.errors import (
     ValidationError,
 )
 
-from ..utils import get_session, is_numpy_available, is_pillow_available
+from ..utils import get_session, is_numpy_available, is_pillow_available, is_pydantic_available
 from ._generated.types import ChatCompletionStreamOutput, TextGenerationStreamOutput
 
 
@@ -250,6 +250,61 @@ def _bytes_to_image(content: bytes) -> "Image":
     """
     Image = _import_pil_image()
     return Image.open(io.BytesIO(content))
+
+
+def _normalize_chat_completion_response_format(response_format: Any) -> Any:
+    """Normalize the `response_format` parameter of `chat_completion`.
+
+    Plain dicts (including the generated `ChatCompletionInputResponseFormat*` dataclasses) are returned
+    unchanged. Pydantic `BaseModel` subclasses are converted to the OpenAI-compatible JSON schema format.
+    `pydantic` is an optional dependency and is only imported when needed.
+
+    Raises:
+        TypeError: If `response_format` is not a dict, a Pydantic `BaseModel` subclass, or None.
+    """
+    if response_format is None or isinstance(response_format, dict):
+        return response_format
+
+    schema: dict[str, Any] | None = None
+    if isinstance(response_format, type):
+        if hasattr(response_format, "model_json_schema"):
+            schema = response_format.model_json_schema()
+        elif is_pydantic_available():
+            from pydantic import BaseModel
+
+            if issubclass(response_format, BaseModel):
+                schema = response_format.schema()
+
+    if schema is not None:
+        return {
+            "type": "json_schema",
+            "json_schema": {
+                "name": response_format.__name__,
+                "schema": schema,
+                "strict": True,
+            },
+        }
+
+    if hasattr(response_format, "model_json_schema"):
+        # e.g. a Pydantic v2 BaseModel instance
+        raise TypeError(
+            "`response_format` must be a Pydantic `BaseModel` subclass, not an instance. "
+            f"Pass `{type(response_format).__name__}` instead of an instance."
+        )
+
+    if not isinstance(response_format, type) and is_pydantic_available():
+        from pydantic import BaseModel
+
+        if isinstance(response_format, BaseModel):
+            raise TypeError(
+                "`response_format` must be a Pydantic `BaseModel` subclass, not an instance. "
+                f"Pass `{type(response_format).__name__}` instead of an instance."
+            )
+
+    raise TypeError(
+        f"Unsupported `response_format` type: {type(response_format).__name__}. "
+        "Expected a dict or a Pydantic `BaseModel` subclass."
+    )
 
 
 def _as_dict(response: bytes | dict) -> dict:

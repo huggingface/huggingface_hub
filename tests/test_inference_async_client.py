@@ -24,6 +24,7 @@ work as well.
 """
 
 import inspect
+import json
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import httpx2
@@ -437,3 +438,90 @@ async def test_use_async_with_inference_client():
         async with AsyncInferenceClient():
             pass
     mock_close.assert_called_once()
+
+
+def _make_book_model():
+    pydantic = pytest.importorskip("pydantic")
+
+    class Book(pydantic.BaseModel):
+        title: str
+        authors: list[str]
+
+    return Book
+
+
+@pytest.mark.asyncio
+async def test_async_chat_completion_pydantic_response_format():
+    Book = _make_book_model()
+    client = AsyncInferenceClient(provider="auto", token="hf_dummy_token")
+    with patch.object(
+        AsyncInferenceClient,
+        "_inner_post",
+        new=AsyncMock(return_value=b'{"choices": [{"message": {"content": "{}"}}]}'),
+    ) as mock_inner_post:
+        await client.chat_completion(
+            messages=[{"role": "user", "content": "Extract the book information."}],
+            model="test-model",
+            response_format=Book,
+        )
+
+    payload = mock_inner_post.call_args[0][0].json
+    expected_response_format = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "Book",
+            "schema": Book.model_json_schema(),
+            "strict": True,
+        },
+    }
+    assert payload["response_format"] == expected_response_format
+    assert json.loads(json.dumps(payload))["response_format"] == expected_response_format
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response_format",
+    [
+        {
+            "type": "json_schema",
+            "json_schema": {"name": "book", "schema": {"type": "object", "properties": {}}},
+        },
+        {"type": "json_object"},
+    ],
+)
+async def test_async_chat_completion_dict_response_format_backward_compatible(response_format):
+    client = AsyncInferenceClient(provider="auto", token="hf_dummy_token")
+    with patch.object(
+        AsyncInferenceClient,
+        "_inner_post",
+        new=AsyncMock(return_value=b'{"choices": [{"message": {"content": "{}"}}]}'),
+    ) as mock_inner_post:
+        await client.chat_completion(
+            messages=[{"role": "user", "content": "Hello?"}],
+            model="test-model",
+            response_format=response_format,
+        )
+
+    payload = mock_inner_post.call_args[0][0].json
+    assert payload["response_format"] == response_format
+
+
+@pytest.mark.asyncio
+async def test_async_chat_completion_invalid_response_format_rejected():
+    Book = _make_book_model()
+    client = AsyncInferenceClient(provider="auto", token="hf_dummy_token")
+    with patch.object(AsyncInferenceClient, "_inner_post", new=AsyncMock()) as mock_inner_post:
+        with pytest.raises(TypeError, match="subclass, not an instance"):
+            await client.chat_completion(
+                messages=[{"role": "user", "content": "Hello?"}],
+                model="test-model",
+                response_format=Book(title="The Great Gatsby", authors=["F. Scott Fitzgerald"]),
+            )
+        with pytest.raises(TypeError, match="Unsupported `response_format` type"):
+            await client.chat_completion(
+                messages=[{"role": "user", "content": "Hello?"}],
+                model="test-model",
+                response_format="json_schema",
+            )
+
+    mock_inner_post.assert_not_called()

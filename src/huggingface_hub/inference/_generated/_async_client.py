@@ -43,6 +43,7 @@ from huggingface_hub.inference._common import (
     _bytes_to_list,
     _get_unsupported_text_generation_kwargs,
     _import_numpy,
+    _normalize_chat_completion_response_format,
     _set_unsupported_text_generation_kwargs,
     raise_text_generation_error,
 )
@@ -485,7 +486,7 @@ class AsyncInferenceClient:
         max_tokens: int | None = None,
         n: int | None = None,
         presence_penalty: float | None = None,
-        response_format: ChatCompletionInputGrammarType | None = None,
+        response_format: ChatCompletionInputGrammarType | dict[str, Any] | type[Any] | None = None,
         seed: int | None = None,
         stop: list[str] | None = None,
         stream_options: ChatCompletionInputStreamOptions | None = None,
@@ -511,7 +512,7 @@ class AsyncInferenceClient:
         max_tokens: int | None = None,
         n: int | None = None,
         presence_penalty: float | None = None,
-        response_format: ChatCompletionInputGrammarType | None = None,
+        response_format: ChatCompletionInputGrammarType | dict[str, Any] | type[Any] | None = None,
         seed: int | None = None,
         stop: list[str] | None = None,
         stream_options: ChatCompletionInputStreamOptions | None = None,
@@ -537,7 +538,7 @@ class AsyncInferenceClient:
         max_tokens: int | None = None,
         n: int | None = None,
         presence_penalty: float | None = None,
-        response_format: ChatCompletionInputGrammarType | None = None,
+        response_format: ChatCompletionInputGrammarType | dict[str, Any] | type[Any] | None = None,
         seed: int | None = None,
         stop: list[str] | None = None,
         stream_options: ChatCompletionInputStreamOptions | None = None,
@@ -563,7 +564,7 @@ class AsyncInferenceClient:
         max_tokens: int | None = None,
         n: int | None = None,
         presence_penalty: float | None = None,
-        response_format: ChatCompletionInputGrammarType | None = None,
+        response_format: ChatCompletionInputGrammarType | dict[str, Any] | type[Any] | None = None,
         seed: int | None = None,
         stop: list[str] | None = None,
         stream_options: ChatCompletionInputStreamOptions | None = None,
@@ -611,8 +612,11 @@ class AsyncInferenceClient:
             presence_penalty (`float`, *optional*):
                 Number between -2.0 and 2.0. Positive values penalize new tokens based on whether they appear in the
                 text so far, increasing the model's likelihood to talk about new topics.
-            response_format ([`ChatCompletionInputGrammarType`], *optional*):
-                Grammar constraints. Can be either a JSONSchema or a regex.
+            response_format ([`ChatCompletionInputGrammarType`], `dict`, or `type`, *optional*):
+                Grammar constraints. Can be either a JSONSchema, a regex, or a Pydantic `BaseModel` subclass.
+                If a Pydantic `BaseModel` subclass is provided, it is converted to a JSON schema using
+                `model_json_schema()` before being sent to the provider. `pydantic` is an optional dependency
+                that is only required when passing a Pydantic model.
             seed (Optional[`int`], *optional*):
                 Seed for reproducible control flow. Defaults to None.
             stop (`list[str]`, *optional*):
@@ -898,6 +902,8 @@ class AsyncInferenceClient:
         # `model` takes precedence for payload value.
         model_id_or_url = self.model or model
         payload_model = model or self.model
+
+        response_format = _normalize_chat_completion_response_format(response_format)
 
         # Get the provider helper
         provider_helper = get_provider_helper(

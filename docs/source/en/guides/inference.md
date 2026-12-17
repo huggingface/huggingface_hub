@@ -350,6 +350,31 @@ completion = client.chat.completions.create(
 
 print(completion.choices[0].message)
 ```
+
+If you use Pydantic, you can pass a `BaseModel` subclass directly as `response_format`. It is automatically converted to the equivalent JSON schema (requires `pydantic`, which is an optional dependency):
+
+```python
+from pydantic import BaseModel
+from huggingface_hub import InferenceClient
+
+class Book(BaseModel):
+    name: str
+    authors: list[str]
+
+client = InferenceClient()
+
+completion = client.chat.completions.create(
+    model="deepseek-ai/DeepSeek-V4.1-Flash",
+    messages=[
+        {"role": "system", "content": "Extract the books information."},
+        {"role": "user", "content": "I recently read 'The Great Gatsby' by F. Scott Fitzgerald."},
+    ],
+    response_format=Book,
+)
+
+book = Book.model_validate_json(completion.choices[0].message.content)
+```
+
 > [!TIP]
 > Please refer to the providers' documentation to verify which models are supported by them for Structured Outputs and JSON Mode.
 
