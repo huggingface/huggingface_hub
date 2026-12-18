@@ -403,12 +403,6 @@ def _upload_files(
     # Large files of Xet V2 repos are always uploaded with Xet (the LFS protocol is not supported)
     xet_additions = [op for op in additions if op._upload_mode == "xet"]
     other_additions = [op for op in additions if op._upload_mode != "xet"]
-    for op in xet_additions:
-        if isinstance(op.path_or_fileobj, io.BufferedIOBase):
-            raise ValueError(
-                f"Cannot upload '{op.path_in_repo}' from a file object: {repo_type}s/{repo_id} is a Xet V2"
-                " repository and file objects are not supported yet. Pass a file path or bytes instead."
-            )
     if xet_additions:
         _upload_xet_files(
             additions=xet_additions,
