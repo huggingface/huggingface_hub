@@ -18,6 +18,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 **Options**:
 
 * `--skills`: Print the `hf-cli` SKILL.md to stdout (alias for `hf skills preview`).
+* `--profile TEXT`: Name of the stored OAuth token to use (`oauth-<profile>`), e.g. an agent's name. Accepted by any command. Defaults to the `HF_PROFILE` environment variable.
 * `--install-completion`: Install completion for the current shell.
 * `--show-completion`: Show completion for the current shell, to copy it or customize the installation.
 * `--help`: Show this message and exit.
