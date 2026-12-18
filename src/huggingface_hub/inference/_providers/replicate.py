@@ -1,5 +1,6 @@
 from typing import Any
 
+from huggingface_hub.file_download import hf_hub_url
 from huggingface_hub.hf_api import InferenceProviderMapping
 from huggingface_hub.inference._common import RequestParameters, _as_dict, _as_url
 from huggingface_hub.inference._providers._common import TaskProviderHelper, filter_none
@@ -55,8 +56,13 @@ class ReplicateTextToImageTask(ReplicateTask):
         self, inputs: Any, parameters: dict, provider_mapping_info: InferenceProviderMapping
     ) -> dict | None:
         payload: dict = super()._prepare_payload_as_dict(inputs, parameters, provider_mapping_info)  # type: ignore
-        if provider_mapping_info.adapter_weights_path is not None:
-            payload["input"]["lora_weights"] = f"https://huggingface.co/{provider_mapping_info.hf_model_id}"
+        if (filename := provider_mapping_info.adapter_weights_path) is not None:
+            repo_id = provider_mapping_info.hf_model_id
+            payload["input"]["lora_weights"] = (
+                hf_hub_url(repo_id=repo_id, filename=filename)
+                if provider_mapping_info.provider_id == "qwen/qwen-image"
+                else f"https://huggingface.co/{repo_id}"
+            )
         return payload
 
 
