@@ -108,6 +108,8 @@ Both [`snapshot_download`] and [`hf_hub_download`] read this cache to avoid netw
 
 Because the cached file list describes exactly what a commit should contain, [`snapshot_download`] can also tell whether a local snapshot is complete. If the Hub cannot be reached (you are offline, the connection fails, or you passed `local_files_only=True`) and some expected files are missing from the local snapshot, [`snapshot_download`] raises [`~errors.IncompleteSnapshotError`] instead of returning a partial folder. Before this, an incomplete snapshot was returned silently, which could leave you working with missing files without knowing it. Files excluded by `allow_patterns` or `ignore_patterns` are not counted as missing. The exception exposes the path to the incomplete snapshot via its `snapshot_path` attribute, so you can still locate the partially cached files if needed.
 
+With `local_dir`, an interrupted update can leave files from an earlier revision at the expected paths. If a file's download metadata records a different commit, [`snapshot_download`] counts it as missing unless its ETag matches the requested file's Git blob ID or LFS SHA-256. Files without usable download metadata are still checked by path only.
+
 ### .no_exist (advanced)
 
 In addition to the `blobs`, `refs` and `snapshots` folders, you might also find a `.no_exist` folder

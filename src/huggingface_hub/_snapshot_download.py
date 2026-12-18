@@ -6,6 +6,7 @@ import httpx2
 from tqdm.auto import tqdm as base_tqdm
 
 from . import constants
+from ._local_folder import read_download_metadata
 from ._revision import ResolvedRevision
 from ._tree_cache import TreeCacheEntry, read_tree_cache, tree_cache_folder_for_local_dir, write_tree_cache
 from .errors import (
@@ -224,7 +225,8 @@ def snapshot_download(
             If the revision to download from cannot be found.
         [`~errors.IncompleteSnapshotError`]
             If the Hub cannot be reached (offline, connection issue, or `local_files_only=True`) and the
-            cached snapshot is missing some of the requested files.
+            cached snapshot is missing some of the requested files. In `local_dir`, this includes files
+            whose download metadata identifies different content from the requested revision.
         [`EnvironmentError`](https://docs.python.org/3/library/exceptions.html#EnvironmentError)
             If `token=True` and the token cannot be found.
         [`OSError`](https://docs.python.org/3/library/exceptions.html#OSError) if
@@ -378,6 +380,7 @@ def snapshot_download(
                         tree_cache_folder=tree_cache_folder,
                         commit_hash=commit_hash,
                         base_dir=str(local_dir),
+                        is_local_dir=True,
                         allow_patterns=allow_patterns,
                         ignore_patterns=ignore_patterns,
                         repo_id=repo_id,
@@ -580,6 +583,7 @@ def _raise_if_incomplete_snapshot(
     repo_id: str,
     revision: str,
     api_call_error: Exception | None,
+    is_local_dir: bool = False,
 ) -> None:
     """Raise [`IncompleteSnapshotError`] if the cached tree listing shows `base_dir` misses requested files.
 
@@ -592,7 +596,25 @@ def _raise_if_incomplete_snapshot(
     expected = filter_repo_objects(
         items=tree_entries.keys(), allow_patterns=allow_patterns, ignore_patterns=ignore_patterns
     )
-    missing = [path for path in expected if not _local_file_exists(base_dir, path)]
+    local_dir = Path(base_dir) if is_local_dir else None
+    missing = []
+    for path in expected:
+        if not _local_file_exists(base_dir, path):
+            missing.append(path)
+            continue
+        if local_dir is None:
+            continue
+
+        # Unlike snapshots/<commit>, local_dir can still contain files from a previous revision.
+        # Avoid creating metadata directories for hand-copied files or locks on read-only mounts.
+        metadata_path = Path(as_extended_path(os.path.join(tree_cache_folder, "download", f"{path}.metadata")))
+        if not metadata_path.is_file():
+            continue
+        metadata = read_download_metadata(local_dir, path, lock=os.access(metadata_path.parent, os.W_OK))
+        if metadata is not None and metadata.commit_hash != commit_hash:
+            entry = tree_entries[path]
+            if metadata.etag != (entry.lfs_sha256 or entry.blob_id):
+                missing.append(path)
     if not missing:
         return
 
