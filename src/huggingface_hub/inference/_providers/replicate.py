@@ -1,5 +1,6 @@
 from typing import Any
 
+from huggingface_hub import constants
 from huggingface_hub.file_download import hf_hub_url
 from huggingface_hub.hf_api import InferenceProviderMapping
 from huggingface_hub.inference._common import RequestParameters, _as_dict, _as_url
@@ -59,7 +60,7 @@ class ReplicateTextToImageTask(ReplicateTask):
         if (filename := provider_mapping_info.adapter_weights_path) is not None:
             repo_id = provider_mapping_info.hf_model_id
             payload["input"]["lora_weights"] = (
-                hf_hub_url(repo_id=repo_id, filename=filename)
+                hf_hub_url(repo_id=repo_id, filename=filename, endpoint=constants._HF_DEFAULT_ENDPOINT)
                 if provider_mapping_info.provider_id == "qwen/qwen-image"
                 else f"https://huggingface.co/{repo_id}"
             )

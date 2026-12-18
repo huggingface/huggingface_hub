@@ -1318,7 +1318,6 @@ class TestReplicateProvider:
             "version": "1944af04d098ef",
         }
 
-    @pytest.mark.production
     @pytest.mark.parametrize(
         ("provider_id", "weight_path", "expected_url"),
         [
@@ -1331,7 +1330,12 @@ class TestReplicateProvider:
             ("qwen/qwen-image", None, None),
         ],
     )
-    def test_text_to_image_lora_payload(self, provider_id, weight_path, expected_url):
+    def test_text_to_image_lora_payload(self, monkeypatch, provider_id, weight_path, expected_url):
+        hub_endpoint = "https://hub-mirror.example.com"
+        monkeypatch.setattr(constants, "ENDPOINT", hub_endpoint)
+        monkeypatch.setattr(
+            constants, "HUGGINGFACE_CO_URL_TEMPLATE", hub_endpoint + "/{repo_id}/resolve/{revision}/{filename}"
+        )
         payload = ReplicateTextToImageTask()._prepare_payload_as_dict(
             "A rainy street",
             {},
