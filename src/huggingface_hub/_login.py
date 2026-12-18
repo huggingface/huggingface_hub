@@ -460,8 +460,8 @@ def _validate_and_save_token(
 ) -> tuple[str, str]:
     """Validate a token against the Hub, save it to the stored tokens file and set it as active.
 
-    The token is stored under its `displayName` from the whoami response, or `oauth-{username}`
-    for OAuth tokens (which have no display name).
+    The token is stored under its `displayName` from the whoami response. OAuth tokens (which have no
+    display name) are stored as `oauth-{username}`, or `oauth-{agent_name}` when logged in as an agent.
 
     Args:
         token (`str`):
@@ -490,7 +490,8 @@ def _validate_and_save_token(
     else:
         logger.info("Token is valid.")
 
-    token_name = access_token_info.get("displayName") or f"oauth-{username}"
+    agent_name = ((token_info.get("auth") or {}).get("agent") or {}).get("name")
+    token_name = access_token_info.get("displayName") or f"oauth-{agent_name or username}"
 
     # Store token locally
     _save_token(token=token, token_name=token_name, refresh_token=refresh_token, expires_at=expires_at)

@@ -227,6 +227,15 @@ If you want to know if you are logged in, you can use `hf auth whoami`. It print
   orgs: huggingface,hf-internal-testing,templates
 ```
 
+When logged in as an agent, the agent name is printed too:
+
+```bash
+>>> hf auth whoami
+✓ Logged in
+  user: Wauplin
+  agent: Wauplin-gentle-shark
+```
+
 Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`) when applicable:
 
 ```bash
