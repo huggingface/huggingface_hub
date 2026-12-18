@@ -377,6 +377,7 @@ def dump_environment_info() -> dict[str, Any]:
     """
     from huggingface_hub import get_token
     from huggingface_hub.utils import is_agent, list_credential_helpers
+    from huggingface_hub.utils._auth import _token_path
 
     token = get_token()
 
@@ -398,7 +399,7 @@ def dump_environment_info() -> dict[str, Any]:
     info["Running in Google Colab ?"] = "Yes" if is_google_colab() else "No"
     info["Running in Google Colab Enterprise ?"] = "Yes" if is_colab_enterprise() else "No"
     # Login info
-    info["Token path ?"] = constants.HF_TOKEN_PATH
+    info["Token path ?"] = str(_token_path())
     info["Has saved token ?"] = token is not None
     if token is not None:
         try:
@@ -426,6 +427,7 @@ def dump_environment_info() -> dict[str, Any]:
 
     # Environment variables
     info["ENDPOINT"] = constants.ENDPOINT
+    info["HF_CONFIG_DIR"] = constants.HF_CONFIG_DIR
     info["HF_HUB_CACHE"] = constants.HF_HUB_CACHE
     info["HF_ASSETS_CACHE"] = constants.HF_ASSETS_CACHE
     info["HF_TOKEN_PATH"] = constants.HF_TOKEN_PATH

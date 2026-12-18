@@ -46,7 +46,8 @@ from .utils._auth import (
     _read_stored_tokens_full,
     _save_stored_tokens_full,
     _save_token,
-    _write_secret,
+    _uses_legacy_credentials,
+    _write_credentials_file,
     get_stored_tokens,
 )
 from .utils._http import get_session, hf_raise_for_status
@@ -140,11 +141,15 @@ def logout(token_name: str | None = None) -> None:
         return
     if not token_name:
         # Delete all saved access tokens and token
-        for file_path in (constants.HF_TOKEN_PATH, constants.HF_STORED_TOKENS_PATH):
-            try:
-                Path(file_path).unlink()
-            except FileNotFoundError:
-                pass
+        # Also delete the legacy files (before v2.6), otherwise they would be read again as a fallback.
+        for file_path in (
+            constants.HF_TOKEN_PATH,
+            constants.HF_STORED_TOKENS_PATH,
+            constants.HF_LEGACY_TOKEN_PATH,
+            constants.HF_LEGACY_STORED_TOKENS_PATH,
+        ):
+            if file_path is not None:
+                Path(file_path).unlink(missing_ok=True)
         logger.info("Successfully logged out from all access tokens.")
     else:
         _logout_from_token(token_name)
@@ -337,7 +342,7 @@ def interpreter_login(*, skip_if_logged_in: bool = True) -> None:
             Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
             the active one. `hf auth login` always logs in again.
     """
-    if skip_if_logged_in and get_token() is not None:
+    if skip_if_logged_in and _is_logged_in():
         logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
@@ -402,7 +407,7 @@ def notebook_login(*, skip_if_logged_in: bool = True) -> None:
             Set to `False` to log in again. The new token is saved alongside the existing ones and becomes
             the active one. `hf auth login` always logs in again.
     """
-    if skip_if_logged_in and get_token() is not None:
+    if skip_if_logged_in and _is_logged_in():
         logger.info("User is already logged in. Pass `skip_if_logged_in=False` to log in with another token.")
         return
 
@@ -561,8 +566,17 @@ def _set_active_token(
         else:
             logger.warning("Token has not been saved to git credential helper.")
     # Write token to HF_TOKEN_PATH
-    _write_secret(Path(constants.HF_TOKEN_PATH), token)
+    _write_credentials_file(constants.HF_TOKEN_PATH, token)
     logger.info(f"Your token has been saved to {constants.HF_TOKEN_PATH}")
+
+
+def _is_logged_in() -> bool:
+    """Whether to skip a login.
+
+    A token found only at the legacy location (`$HF_HOME`, before v2.6) doesn't count: it may belong to another user
+    on a shared `HF_HOME` (e.g. a cluster), so logging in again must save the user's own token to `HF_CONFIG_DIR`.
+    """
+    return get_token() is not None and not _uses_legacy_credentials()
 
 
 def _is_git_credential_helper_configured() -> bool:

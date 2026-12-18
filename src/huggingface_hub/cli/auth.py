@@ -20,6 +20,7 @@ import click
 from huggingface_hub.constants import ENDPOINT
 from huggingface_hub.hf_api import whoami
 
+from .. import constants
 from .._login import (
     _already_logged_in_message,
     _save_oauth_token,
@@ -31,6 +32,7 @@ from .._login import (
 )
 from ..errors import CLIError
 from ..utils import get_stored_tokens, get_token, logging, select_choice
+from ..utils._auth import _migrate_legacy_credentials
 from ..utils._oauth_device import poll_device_token, request_device_code
 from ._cli_utils import TokenOpt, typer_factory
 from ._framework import Argument, Option
@@ -196,6 +198,12 @@ def auth_whoami(
         raise click.exceptions.Exit(code=1)
 
     info = whoami(token)
+    # Valid token: copy credentials saved before v2.6 to the config dir (legacy files are kept untouched).
+    if _migrate_legacy_credentials():
+        out.log(
+            f"Your token has been copied from {constants.HF_HOME} to {constants.HF_CONFIG_DIR} (new location since"
+            " `huggingface_hub` v2.6). The old files are left untouched."
+        )
     if raw:
         out.dict(info)
         return
