@@ -19,6 +19,7 @@ Covers the [`HfApi.copy_files`] method, the [`CommitOperationCopy`] operation, t
 as `hf repos cp` and `hf buckets cp`).
 """
 
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -34,7 +35,7 @@ from huggingface_hub.hf_api import _resolve_copy_target_path
 from huggingface_hub.utils import SoftTemporaryDirectory
 
 from .testing_constants import ENDPOINT_STAGING, TOKEN, USER
-from .testing_utils import repo_name, wait_for_bucket_files
+from .testing_utils import create_xet_v2_repo, repo_name, wait_for_bucket_files
 
 
 pytestmark = pytest.mark.xet
@@ -372,6 +373,32 @@ def test_copy_files_repo_to_repo(api: HfApi, repo_write: str, dataset_write: str
         assert copied_bin_path.read_bytes() == b"binary data"
 
 
+def test_copy_files_from_xet_v2_repo(api: HfApi, bucket_write: str, repo_write: str, tmp_path: Path):
+    """Large files of a Xet V2 repo have no sha256: they are copied by Xet hash, to Xet V2 repos only."""
+    src_repo_id = create_xet_v2_repo(api)
+    dst_repo_id = create_xet_v2_repo(api)
+    try:
+        large = os.urandom(200_000)
+        api.batch_bucket_files(bucket_write, add=[(large, "large.bin")])
+        api.copy_files(f"hf://buckets/{bucket_write}/large.bin", f"hf://{src_repo_id}/large.bin")
+
+        # Same repo
+        api.copy_files(f"hf://{src_repo_id}/large.bin", f"hf://{src_repo_id}/copy.bin")
+        # To another Xet V2 repo
+        api.copy_files(f"hf://{src_repo_id}/large.bin", f"hf://{dst_repo_id}/copy.bin")
+
+        for repo_id in (src_repo_id, dst_repo_id):
+            assert api.get_paths_info(repo_id, ["copy.bin"])[0].xet_hash is not None
+            assert Path(api.hf_hub_download(repo_id, "copy.bin", cache_dir=tmp_path)).read_bytes() == large
+
+        # To a non-V2 repo
+        with pytest.raises(ValueError, match="can only be copied to a Xet V2 repository"):
+            api.copy_files(f"hf://{src_repo_id}/large.bin", f"hf://{repo_write}/copy.bin")
+    finally:
+        api.delete_repo(src_repo_id)
+        api.delete_repo(dst_repo_id)
+
+
 # =============================================================================
 # CLI `hf cp` (against staging)
 # =============================================================================
@@ -619,10 +646,27 @@ def test_cp_remote_repo_to_bucket(api: HfApi, repo_write: str, bucket_write_2: s
     assert "copied.txt" in _remote_files(api, bucket_write_2)
 
 
-def test_cp_error_bucket_to_repo():
-    result = cli("hf cp hf://buckets/username/bucket-name/file.txt hf://username/repo-name/file.txt")
+def test_cp_remote_bucket_to_repo(api: HfApi, bucket_write: str):
+    repo_id = create_xet_v2_repo(api)
+    try:
+        api.batch_bucket_files(bucket_write, add=[(os.urandom(200_000), "logs/large.bin"), (b"aaa", "logs/a.txt")])
+
+        cli(f"hf cp hf://buckets/{bucket_write}/logs hf://{repo_id}/backup/")
+
+        dst_files = api.list_repo_files(repo_id)
+        assert "backup/large.bin" in dst_files
+        assert "backup/a.txt" in dst_files
+    finally:
+        api.delete_repo(repo_id)
+
+
+def test_cp_error_bucket_to_non_v2_repo(api: HfApi, bucket_write: str, repo_write: str):
+    api.batch_bucket_files(bucket_write, add=[(os.urandom(200_000), "large.bin")])
+
+    result = cli(f"hf cp hf://buckets/{bucket_write}/large.bin hf://{repo_write}/large.bin")
+
     assert result.exit_code != 0
-    assert str(result.exception) == "Bucket-to-repo copy is not supported."
+    assert "can only be copied to a Xet V2 repository" in str(result.exception)
 
 
 # -- Validation errors (no network) --
