@@ -347,3 +347,14 @@ def test_local_upload_paths_long_paths(tmp_path: Path):
     assert str(paths.file_path).startswith("\\\\?\\")
     assert str(paths.lock_path).startswith("\\\\?\\")
     assert str(paths.metadata_path).startswith("\\\\?\\")
+
+
+def test_read_download_metadata_with_source(tmp_path: Path):
+    (tmp_path / "file.txt").write_text("content")
+    write_download_metadata(
+        tmp_path, "file.txt", "commit_hash", etag="123456789", source="https://hub model user/repo"
+    )
+    metadata = read_download_metadata(tmp_path, filename="file.txt")
+    assert metadata is not None
+    assert metadata.source == "https://hub model user/repo"
+    assert metadata.etag == "123456789"
