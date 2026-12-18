@@ -14,7 +14,6 @@
 """Git LFS related type definitions and utilities"""
 
 import io
-import re
 from collections.abc import Iterable
 from math import ceil
 from os.path import getsize
@@ -39,8 +38,6 @@ if TYPE_CHECKING:
     from ._commit_api import CommitOperationAdd
 
 logger = logging.get_logger(__name__)
-
-OID_REGEX = re.compile(r"^[0-9a-f]{40}$")
 
 LFS_MULTIPART_UPLOAD_COMMAND = "lfs-multipart-upload"
 

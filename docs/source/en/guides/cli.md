@@ -2279,7 +2279,7 @@ Pass `--network-group <name>` to `hf jobs run` (or `hf jobs uv run`) to let Jobs
 >>> hf jobs run --detach --network-group train --network-alias master python:3.12 python -m http.server 8000
 
 # Start a client in the same group
->>> hf jobs run --detach --network-group train python:3.12 sh -c 'curl --retry 10 --retry-connrefused "http://master:8000/"'
+>>> hf jobs run --detach --network-group train python:3.12 curl --retry 10 --retry-connrefused "http://master:8000/"
 ```
 
 Members are resolvable before they are ready, so connect with retries. Group names and aliases are lowercase alphanumerics and dashes, 46 and 40 characters max, with at most 10 aliases per Job.

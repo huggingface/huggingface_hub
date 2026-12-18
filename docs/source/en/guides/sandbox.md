@@ -55,6 +55,12 @@ Pick any image and hardware [flavor](./jobs#select-the-hardware):
 >>> sbx = Sandbox.create(image="pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel", flavor="a10g-small")
 ```
 
+`create()` blocks until the sandbox is ready, with two separate limits. `scheduling_timeout` caps the time spent waiting in the queue for hardware (useful on GPU flavors or a busy namespace; no limit by default). `start_timeout` (default 2 minutes) caps the server's startup once the job is running, and queue time doesn't count towards it. In the CLI, use `--scheduling-timeout` and `--start-timeout`.
+
+```python
+>>> sbx = Sandbox.create(flavor="a10g-small", scheduling_timeout="30m", start_timeout="5m")
+```
+
 ## Running commands
 
 [`Sandbox.run`] executes a command and waits for it. Pass a shell string or an argv list:
@@ -296,6 +302,9 @@ The `hf sandbox` command mirrors the Python API. A dedicated sandbox:
 ```bash
 >>> hf sandbox create
 ✓ Sandbox ready id=687f911eaea852de79c4a50a image=python:3.12 elapsed=6.0s
+
+# Wait up to 30m for a GPU, then up to 5m for the server to start
+>>> hf sandbox create --flavor a10g-small --scheduling-timeout 30m --start-timeout 5m
 
 # Attach labels to the underlying Job
 >>> hf sandbox create --label controller-run=run-42 --label team=data-infra

@@ -30,7 +30,7 @@ from huggingface_hub import HfApi
 from huggingface_hub._buckets import BucketFile, BucketFolder
 from huggingface_hub._commit_api import CommitOperationCopy
 from huggingface_hub.cli.hf import app
-from huggingface_hub.errors import EntryNotFoundError
+from huggingface_hub.errors import EntryNotFoundError, HfUriError
 from huggingface_hub.hf_api import _resolve_copy_target_path
 from huggingface_hub.utils import SoftTemporaryDirectory
 
@@ -679,6 +679,24 @@ def test_cp_error_both_local(tmp_path: Path):
     result = cli(f"hf cp {src} {dst}")
     assert result.exit_code != 0
     assert "must be a repo" in result.output.lower()
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "hf cp hf://papers/2502.16161/paper.md -",
+        "hf cp https://huggingface.co/papers/2502.16161",
+        "hf cp huggingface.co/papers/2502.16161 -",
+        f"hf cp hf://papers/2502.16161/paper.md hf://{USER}/some-model/paper.md",
+        f"hf cp hf://{USER}/some-model/config.json hf://papers/2502.16161/config.json",
+    ],
+)
+def test_cp_error_unsupported_hf_uri(cmd: str):
+    """Malformed/unsupported HF URIs surface HfUriError instead of being treated as local paths."""
+    result = cli(cmd)
+    assert result.exit_code != 0
+    assert isinstance(result.exception, HfUriError)
+    assert "Unsupported namespace 'papers/'" in str(result.exception)
 
 
 def test_cp_error_missing_destination(tmp_path: Path):

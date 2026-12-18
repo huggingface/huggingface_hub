@@ -10,12 +10,18 @@ from typing import Any
 import httpx2
 
 from .. import constants
-from . import hf_raise_for_status, http_backoff, validate_hf_hub_args
+from . import hf_raise_for_status, http_backoff, logging, validate_hf_hub_args
+
+
+logger = logging.get_logger(__name__)
 
 
 _REGEX_XET_HASH = re.compile(r"^[0-9a-fA-F]{64}$")
 
 XET_CONNECTION_INFO_SAFETY_PERIOD = 60  # seconds
+# Refresh a cached token once it has less than this left, while it is still usable. One worker refreshes it,
+# the others keep using the cached token instead of all waiting for a new one when it actually expires.
+XET_CONNECTION_INFO_REFRESH_PERIOD = 5 * 60  # seconds
 XET_CONNECTION_INFO_CACHE_SIZE = 1_000
 XET_CONNECTION_INFO_CACHE: dict[str, "XetConnectionInfo"] = {}
 _XET_CONNECTION_INFO_LOCK = threading.Lock()  # guards the cache dict and the per-key lock registry
@@ -158,12 +164,25 @@ def _fetch_xet_connection_info_with_url(
         [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError)
             If the Hub API response is improperly formatted.
     """
-    # Check cache first
     cache_key = _cache_key(url, headers)
     cached_info = XET_CONNECTION_INFO_CACHE.get(cache_key)
-    if cached_info is not None:
-        if not _is_expired(cached_info):
+    if cached_info is not None and not _is_expired(cached_info):
+        if not _needs_refresh(cached_info):
             return cached_info
+
+        # Token still valid but close to expiry: refresh it ahead of time. Only one worker does it, without blocking
+        # the others, which keep using the cached token in the meantime. If the refresh fails, keep the cached token:
+        # a new attempt is made on the next call, and the blocking path below takes over once it actually expires.
+        key_lock = _key_lock(cache_key)
+        if not key_lock.acquire(blocking=False):
+            return cached_info
+        try:
+            return _fetch_and_cache_xet_connection_info(url, headers, cache_key)
+        except Exception as e:
+            logger.warning(f"Failed to refresh xet connection info ahead of expiration, using cached one: {e}")
+            return cached_info
+        finally:
+            key_lock.release()
 
     # A per-key lock collapses concurrent workers into a single token request per expired/missing
     # key, without blocking fetches for other keys (e.g. other repos downloaded in parallel).
@@ -171,29 +190,35 @@ def _fetch_xet_connection_info_with_url(
         cached_info = XET_CONNECTION_INFO_CACHE.get(cache_key)
         if cached_info is not None and not _is_expired(cached_info):
             return cached_info
+        return _fetch_and_cache_xet_connection_info(url, headers, cache_key)
 
-        # Fetch from server
-        resp = http_backoff("GET", url, headers=headers)
-        hf_raise_for_status(resp)
 
-        metadata = parse_xet_connection_info_from_headers(resp.headers)
-        if metadata is None:
-            raise ValueError("Xet headers have not been correctly set by the server.")
+def _fetch_and_cache_xet_connection_info(url: str, headers: dict[str, str], cache_key: str) -> XetConnectionInfo:
+    """Fetch the xet connection info from the server and store it in the cache. Caller must hold the key lock."""
+    resp = http_backoff("GET", url, headers=headers, timeout=constants.DEFAULT_REQUEST_TIMEOUT)
+    hf_raise_for_status(resp)
 
-        with _XET_CONNECTION_INFO_LOCK:
-            # Delete expired cache entries
-            for k, v in list(XET_CONNECTION_INFO_CACHE.items()):
-                if _is_expired(v):
-                    XET_CONNECTION_INFO_CACHE.pop(k, None)
+    metadata = parse_xet_connection_info_from_headers(resp.headers)
+    if metadata is None:
+        raise ValueError("Xet headers have not been correctly set by the server.")
 
-            # Enforce cache size limit
-            if len(XET_CONNECTION_INFO_CACHE) >= XET_CONNECTION_INFO_CACHE_SIZE:
-                XET_CONNECTION_INFO_CACHE.pop(next(iter(XET_CONNECTION_INFO_CACHE)))
+    with _XET_CONNECTION_INFO_LOCK:
+        # Delete expired cache entries
+        for k, v in list(XET_CONNECTION_INFO_CACHE.items()):
+            if _is_expired(v):
+                XET_CONNECTION_INFO_CACHE.pop(k, None)
 
-            # Update cache
-            XET_CONNECTION_INFO_CACHE[cache_key] = metadata
+        # Enforce cache size limit
+        if (
+            cache_key not in XET_CONNECTION_INFO_CACHE
+            and len(XET_CONNECTION_INFO_CACHE) >= XET_CONNECTION_INFO_CACHE_SIZE
+        ):
+            XET_CONNECTION_INFO_CACHE.pop(next(iter(XET_CONNECTION_INFO_CACHE)))
 
-        return metadata
+        # Update cache
+        XET_CONNECTION_INFO_CACHE[cache_key] = metadata
+
+    return metadata
 
 
 def _cache_key(url: str, headers: dict[str, str]) -> str:
@@ -212,6 +237,11 @@ def _key_lock(cache_key: str) -> threading.Lock:
 def _is_expired(connection_info: XetConnectionInfo) -> bool:
     """Check if the given XET connection info is expired."""
     return connection_info.expiration_unix_epoch <= int(time.time()) + XET_CONNECTION_INFO_SAFETY_PERIOD
+
+
+def _needs_refresh(connection_info: XetConnectionInfo) -> bool:
+    """Check if the given XET connection info is close enough to expiration to be refreshed ahead of time."""
+    return connection_info.expiration_unix_epoch <= int(time.time()) + XET_CONNECTION_INFO_REFRESH_PERIOD
 
 
 @validate_hf_hub_args
