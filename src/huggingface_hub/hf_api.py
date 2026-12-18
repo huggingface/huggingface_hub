@@ -5749,7 +5749,7 @@ class HfApi:
                 raise
 
         # Filter out regular files
-        new_lfs_additions = [addition for addition in new_additions if addition._upload_mode == "lfs"]
+        new_lfs_additions = [addition for addition in new_additions if addition._upload_mode in ("lfs", "xet")]
 
         # Filter out files listed in .gitignore
         new_lfs_additions_to_upload = []
