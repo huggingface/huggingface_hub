@@ -31,6 +31,7 @@ from .._login import (
 )
 from ..errors import CLIError
 from ..utils import get_stored_tokens, get_token, logging, select_choice
+from ..utils._auth import _OAUTH_TOKEN_PREFIX, _profile_not_found_message
 from ..utils._oauth_device import poll_device_token, request_device_code
 from ._cli_utils import TokenOpt, typer_factory
 from ._framework import Argument, Option
@@ -123,6 +124,13 @@ def auth_revoke(
     out.result(f"Revocation requested for {len(tokens)} token(s)", count=len(tokens))
 
 
+def _profile_token_name(profile: str) -> str:
+    token_name = _OAUTH_TOKEN_PREFIX + profile
+    if token_name not in get_stored_tokens():
+        raise CLIError(_profile_not_found_message(profile))
+    return token_name
+
+
 def _select_token_name() -> str | None:
     token_names = list(get_stored_tokens().keys())
 
@@ -137,13 +145,21 @@ def _select_token_name() -> str | None:
 
 @auth_cli.command(
     "switch",
-    examples=["hf auth switch", "hf auth switch --token-name my-token"],
+    examples=["hf auth switch", "hf auth switch --profile Wauplin", "hf auth switch --token-name my-token"],
 )
 def auth_switch_cmd(
     token_name: Annotated[
         str | None,
         Option(
             help="Name of the token to switch to",
+        ),
+    ] = None,
+    profile: Annotated[
+        str | None,
+        Option(
+            "--profile",
+            help="Profile to switch to, i.e. the stored OAuth token `oauth-<profile>`. Unlike the global `--profile`,"
+            " this makes it the active token for all subsequent commands.",
         ),
     ] = None,
     add_to_git_credential: Annotated[
@@ -154,6 +170,10 @@ def auth_switch_cmd(
     ] = False,
 ) -> None:
     """Switch between access tokens."""
+    if profile is not None:
+        if token_name is not None:
+            raise CLIError("Cannot use both --token-name and --profile.")
+        token_name = _profile_token_name(profile)
     if token_name is None:
         token_name = _select_token_name()
     if token_name is None:

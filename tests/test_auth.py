@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx2
 import pytest
+from click.testing import CliRunner
 
 from huggingface_hub import constants
 from huggingface_hub._login import (
@@ -18,7 +19,9 @@ from huggingface_hub._login import (
     auth_switch,
     logout,
 )
+from huggingface_hub.cli.hf import app
 from huggingface_hub.errors import DeviceCodeError
+from huggingface_hub.utils import _auth
 from huggingface_hub.utils._auth import (
     _get_token_by_name,
     _get_token_from_file,
@@ -501,3 +504,42 @@ class TestDeviceCodeLogin:
         assert fields["hf_token"] == "hf_oauth_123"
         assert fields["refresh_token"] == "rt_123"
         assert int(fields["expires_at"]) == pytest.approx(time.time() + 2592000, abs=60)
+
+
+class TestProfile:
+    @pytest.fixture(autouse=True)
+    def stored_tokens(self, monkeypatch):
+        monkeypatch.setattr(_auth, "_PROFILE", None)
+        monkeypatch.setattr(_auth, "_PROFILE_WARNED", False)
+        monkeypatch.setenv("HF_TOKEN", "hf_env")
+        _save_token("hf_local", "local write token")
+        _save_token("hf_user", "oauth-Wauplin")
+        _save_token("hf_agent", "oauth-Wauplin-keen-shark")
+
+    def test_profile_selects_oauth_token(self):
+        _auth._set_profile("Wauplin-keen-shark")
+        assert get_token() == "hf_agent"  # takes precedence over HF_TOKEN
+
+    def test_unknown_profile_lists_available_ones(self):
+        # Only OAuth tokens are profiles
+        with pytest.raises(ValueError, match=r"Available profiles: Wauplin, Wauplin-keen-shark\.$"):
+            _auth._set_profile("local write token")
+
+    def test_unknown_env_profile_warns_and_uses_no_token(self, monkeypatch):
+        monkeypatch.setattr(_auth, "_PROFILE", "nope")  # as set from HF_PROFILE at import time
+        with pytest.warns(UserWarning, match="Profile 'nope' not found"):
+            assert get_token() is None  # no fallback to HF_TOKEN
+
+    @pytest.mark.parametrize(
+        "args", [["--profile", "Wauplin", "auth", "whoami"], ["auth", "whoami", "--profile=Wauplin"]]
+    )
+    def test_cli_profile_flag(self, args):
+        with patch("huggingface_hub.cli.auth.whoami", side_effect=lambda token: {"name": token, "orgs": []}):
+            result = CliRunner().invoke(app, args)
+        assert result.exit_code == 0, result.output
+        assert "user: hf_user" in result.output
+
+    def test_cli_unknown_profile(self):
+        result = CliRunner().invoke(app, ["auth", "whoami", "--profile", "nope"])
+        assert result.exit_code == 2
+        assert "Profile 'nope' not found. Available profiles: Wauplin, Wauplin-keen-shark." in result.output
