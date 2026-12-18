@@ -7,7 +7,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from huggingface_hub import CommitOperationAdd, HfApi, ResolvedRevision, hf_hub_download, snapshot_download
-from huggingface_hub._tree_cache import read_tree_cache
+from huggingface_hub._local_folder import write_download_metadata
+from huggingface_hub._tree_cache import (
+    TreeCacheEntry,
+    read_tree_cache,
+    tree_cache_folder_for_local_dir,
+    write_tree_cache,
+)
 from huggingface_hub.errors import (
     IncompleteSnapshotError,
     LocalEntryNotFoundError,
@@ -58,6 +64,57 @@ def test_pinned_revision_offline_without_cached_tree(tmp_path: Path):
         for revision in (COMMIT_HASH, ResolvedRevision(COMMIT_HASH, initial="main")):
             assert snapshot_download("user/repo", revision=revision, cache_dir=tmp_path) == str(snapshot_folder)
             assert snapshot_download("user/repo", revision=revision, local_dir=local_dir) == str(local_dir)
+
+
+@pytest.mark.parametrize("local_files_only", [True, False])
+def test_offline_local_dir_after_interrupted_update(tmp_path: Path, local_files_only: bool):
+    # The new tree and ref are cached, but only config.json has been replaced.
+    local_dir = tmp_path / "model"
+    ref = tmp_path / repo_folder_name(repo_id="user/repo", repo_type="model") / "refs" / "main"
+    ref.parent.mkdir(parents=True)
+    ref.write_text(COMMIT_HASH)
+    write_tree_cache(
+        tree_cache_folder_for_local_dir(str(local_dir)),
+        COMMIT_HASH,
+        {
+            "config.json": TreeCacheEntry(size=2, blob_id="config"),
+            "model.bin": TreeCacheEntry(size=3, blob_id="pointer", lfs_sha256="new", lfs_size=3),
+        },
+    )
+    (local_dir / "config.json").write_text("{}")
+    write_download_metadata(local_dir, "config.json", commit_hash=COMMIT_HASH, etag="config")
+    (local_dir / "model.bin").write_bytes(b"old")
+    write_download_metadata(local_dir, "model.bin", commit_hash="a" * 40, etag="old")
+
+    with offline(mode=OfflineSimulationMode.HF_HUB_OFFLINE_SET_TO_1):
+        with pytest.raises(IncompleteSnapshotError, match=r"1 file\(s\) are missing \(model\.bin\)") as exc:
+            snapshot_download("user/repo", cache_dir=tmp_path, local_dir=local_dir, local_files_only=local_files_only)
+        assert exc.value.snapshot_path == str(local_dir)
+        result = snapshot_download("user/repo", cache_dir=tmp_path, local_dir=local_dir, ignore_patterns="*.bin")
+        assert result == str(local_dir)
+
+
+@pytest.mark.parametrize(
+    "commit_hash, etag, lfs_sha256",
+    [
+        (COMMIT_HASH, "blob", None),  # Complete download
+        ("a" * 40, "blob", None),  # Unchanged Git file
+        ("a" * 40, "sha256", "sha256"),  # Unchanged LFS file
+        (None, None, None),  # Copied by hand
+    ],
+)
+def test_offline_local_dir_with_existing_file(tmp_path: Path, commit_hash, etag, lfs_sha256):
+    write_tree_cache(
+        tree_cache_folder_for_local_dir(str(tmp_path)),
+        COMMIT_HASH,
+        {"file": TreeCacheEntry(size=1, blob_id="blob", lfs_sha256=lfs_sha256)},
+    )
+    (tmp_path / "file").write_bytes(b"x")
+    if commit_hash is not None:
+        write_download_metadata(tmp_path, "file", commit_hash=commit_hash, etag=etag)
+
+    result = snapshot_download("user/repo", revision=COMMIT_HASH, local_dir=tmp_path, local_files_only=True)
+    assert result == str(tmp_path)
 
 
 class TestSnapshotDownload:
