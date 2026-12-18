@@ -427,7 +427,7 @@ Pass `network_group="<name>"` to [`run_job`] (or [`run_uv_job`]) to let Jobs in 
 ... )
 >>> client = run_job(
 ...     image="python:3.12",
-...     command=["sh", "-c", 'curl --retry 10 --retry-connrefused "http://master:8000/"'],
+...     command=["curl", "--retry", "10", "--retry-connrefused", "http://master:8000/"],
 ...     network_group="train",
 ... )
 >>> server.network

@@ -1277,6 +1277,8 @@ $ hf datasets card [OPTIONS] DATASET_ID
 
 * `--metadata`: Output only the metadata from the card.
 * `--text`: Output only the text body (no metadata).
+* `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -1287,6 +1289,7 @@ Examples
   $ hf datasets card HuggingFaceFW/fineweb --metadata
   $ hf datasets card HuggingFaceFW/fineweb --metadata --format json
   $ hf datasets card HuggingFaceFW/fineweb --text
+  $ hf datasets card HuggingFaceFW/fineweb --max-chars 0
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -1310,7 +1313,7 @@ $ hf datasets info [OPTIONS] DATASET_ID
 **Options**:
 
 * `--revision TEXT`: Git revision id which can be a branch name, a tag, or a commit hash.
-* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, cardData, citation, createdAt, description, disabled, downloads, downloadsAllTime, gated, lastModified, likes, mainSize, paperswithcode_id, private, resourceGroup, sha, siblings, tags, trendingScore, usedStorage.
+* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, cardData, citation, createdAt, description, disabled, downloads, downloadsAllTime, gated, hashAlgorithm, lastModified, likes, mainSize, paperswithcode_id, private, resourceGroup, sha, siblings, storageVersion, tags, trendingScore, usedStorage.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -1381,7 +1384,7 @@ $ hf datasets list [OPTIONS] [REPO_ID]
 * `--filter TEXT`: Filter by tags (e.g. 'text-classification'). Can be used multiple times.
 * `--sort [created_at|downloads|last_modified|likes|trending_score]`: Sort results.
 * `--limit INTEGER`: Limit the number of results.  [default: 30]
-* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, cardData, citation, createdAt, description, disabled, downloads, downloadsAllTime, gated, lastModified, likes, mainSize, paperswithcode_id, private, resourceGroup, sha, siblings, tags, trendingScore, usedStorage.
+* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, cardData, citation, createdAt, description, disabled, downloads, downloadsAllTime, gated, hashAlgorithm, lastModified, likes, mainSize, paperswithcode_id, private, resourceGroup, sha, siblings, storageVersion, tags, trendingScore, usedStorage.
 * `-h, --human-readable`: Show sizes in human readable format (only for listing files).
 * `--tree`: List files in tree format (only for listing files).
 * `-R, --recursive`: List files recursively (only for listing files).
@@ -1665,8 +1668,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf discussions edit username/my-model 5 abc123 --body "Updated comment."
-  $ hf discussions edit username/my-model 5 abc123 --body-file fixed.md
-  $ hf discussions edit username/my-model 5 abc123 --body "Fixed: ![result](./after.png)" --attach ./after.png
+  $ hf discussions edit username/my-model 5 abc123 --body-file fixed.md --attach ./after.png
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -2772,7 +2774,7 @@ $ hf jobs list | ls | ps [OPTIONS]
 **Options**:
 
 * `-a, --all`: Show all Jobs (default shows running and scheduling). Cannot be combined with --status.
-* `--status [COMPLETED|CANCELED|ERROR|DELETED|SCHEDULING|RUNNING]`: Only show Jobs with the given status. Comma-separated or repeated, e.g. `--status running,scheduling`.
+* `--status [completed|canceled|error|deleted|scheduling|running]`: Only show Jobs with the given status. Comma-separated or repeated, e.g. `--status running,scheduling`.
 * `-l, --label TEXT`: Only show Jobs with the given `key=value` label. Repeat to require several labels, e.g. `--label env=prod --label team=ml`.
 * `--name TEXT`: Only show Jobs with the given name (shortcut for `--label name=NAME`).
 * `--limit INTEGER`: Maximum number of Jobs to display. Set to 0 to show all (no limit).  [default: 100]
@@ -3599,6 +3601,8 @@ $ hf models card [OPTIONS] MODEL_ID
 
 * `--metadata`: Output only the metadata from the card.
 * `--text`: Output only the text body (no metadata).
+* `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -3609,6 +3613,7 @@ Examples
   $ hf models card google/gemma-4-31B-it --metadata
   $ hf models card google/gemma-4-31B-it --metadata --format json
   $ hf models card google/gemma-4-31B-it --text
+  $ hf models card google/gemma-4-31B-it --max-chars 0
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -3632,7 +3637,7 @@ $ hf models info [OPTIONS] MODEL_ID
 **Options**:
 
 * `--revision TEXT`: Git revision id which can be a branch name, a tag, or a commit hash.
-* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, baseModels, cardData, childrenModelCount, config, createdAt, disabled, downloads, downloadsAllTime, evalResults, gated, gguf, inference, inferenceProviderMapping, lastModified, library_name, likes, mask_token, model-index, pipeline_tag, private, resourceGroup, safetensors, sha, siblings, spaces, tags, transformersInfo, trendingScore, usedStorage, widgetData.
+* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, baseModels, cardData, childrenModelCount, config, createdAt, disabled, downloads, downloadsAllTime, evalResults, gated, gguf, hashAlgorithm, inference, inferenceProviderMapping, lastModified, library_name, likes, mask_token, model-index, pipeline_tag, private, resourceGroup, safetensors, sha, siblings, spaces, storageVersion, tags, transformersInfo, trendingScore, usedStorage, widgetData.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -3677,7 +3682,7 @@ $ hf models list [OPTIONS] [REPO_ID]
 * `--warm`: Only list models currently served by at least one inference provider.
 * `--sort [created_at|downloads|last_modified|likes|trending_score]`: Sort results.
 * `--limit INTEGER`: Limit the number of results.  [default: 30]
-* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, baseModels, cardData, childrenModelCount, config, createdAt, disabled, downloads, downloadsAllTime, evalResults, gated, gguf, inference, inferenceProviderMapping, lastModified, library_name, likes, mask_token, model-index, pipeline_tag, private, resourceGroup, safetensors, sha, siblings, spaces, tags, transformersInfo, trendingScore, usedStorage, widgetData.
+* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=downloads,likes,tags'. Valid: author, baseModels, cardData, childrenModelCount, config, createdAt, disabled, downloads, downloadsAllTime, evalResults, gated, gguf, hashAlgorithm, inference, inferenceProviderMapping, lastModified, library_name, likes, mask_token, model-index, pipeline_tag, private, resourceGroup, safetensors, sha, siblings, spaces, storageVersion, tags, transformersInfo, trendingScore, usedStorage, widgetData.
 * `-h, --human-readable`: Show sizes in human readable format (only for listing files).
 * `--tree`: List files in tree format (only for listing files).
 * `-R, --recursive`: List files recursively (only for listing files).
@@ -3807,6 +3812,8 @@ $ hf papers read [OPTIONS] PAPER_ID
 
 **Options**:
 
+* `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -3814,6 +3821,8 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf papers read 2601.15621
+  $ hf papers read 2601.15621 --max-chars 0
+  $ hf papers read 2601.15621 --offset 20000
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -4721,6 +4730,8 @@ $ hf sandbox create [OPTIONS] [IMAGE]
 
 * `--pool TEXT`: Spawn a cheap shared sandbox in this pool (from `hf sandbox pool create`).
 * `--flavor [cpu-basic|cpu-upgrade|cpu-performance|cpu-xl|t4-small|t4-medium|l4x1|l4x4|l40sx1|l40sx4|l40sx8|a10g-small|a10g-large|a10g-largex2|a10g-largex4|a100-large|a100x4|a100x8|h200|h200x2|h200x4|h200x8|rtx-pro-6000|rtx-pro-6000x2|rtx-pro-6000x4|rtx-pro-6000x8]`: Flavor for the hardware. Run 'hf jobs hardware' to check pricing and live availability. Defaults to `cpu-basic`.
+* `--scheduling-timeout TEXT`: Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. No limit by default.
+* `--start-timeout TEXT`: Max time for the sandbox server to answer once the job is running (e.g. '5m'). Queue time doesn't count, see --scheduling-timeout. Defaults to 2m.
 * `--idle-timeout TEXT`: Auto-terminate the sandbox after this much inactivity (e.g. '10m'). Defaults to 10m.
 * `-e, --env TEXT`: Set environment variables. E.g. --env ENV=value
 * `-s, --secrets TEXT`: Set secret environment variables. Prefer `--secrets SECRET` to read the value from your environment (e.g. `--secrets HF_TOKEN` to pass your Hugging Face token); `--secrets SECRET=value` puts the value in your shell history.
@@ -4740,6 +4751,7 @@ Examples
   $ hf sandbox create
   $ hf sandbox create ubuntu:24.04
   $ hf sandbox create --flavor a10g-small
+  $ hf sandbox create --flavor a10g-small --scheduling-timeout 30m --start-timeout 5m
   $ hf sandbox create --label controller-run=run-42
   $ hf sandbox create --network none
   $ hf sandbox create --network 10.0.0.0/8,huggingface.co
@@ -4861,6 +4873,8 @@ $ hf sandbox pool create [OPTIONS] [IMAGE]
 * `--per-host INTEGER RANGE`: Sandboxes packed per host VM (default 50).  [default: 50; x>=1]
 * `--max-hosts INTEGER RANGE`: Optional cap on the number of host VMs.  [x>=1]
 * `--idle-timeout TEXT`: Shut a host down once it has had no sandboxes for this long (e.g. '10m'). Defaults to 10m.
+* `--scheduling-timeout TEXT`: Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. No limit by default.
+* `--start-timeout TEXT`: Max time for the sandbox server to answer once the job is running (e.g. '5m'). Queue time doesn't count, see --scheduling-timeout. Defaults to 2m.
 * `--namespace TEXT`: The namespace where the job will be running. Defaults to the current user's namespace.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
@@ -5239,6 +5253,8 @@ $ hf spaces card [OPTIONS] SPACE_ID
 
 * `--metadata`: Output only the metadata from the card.
 * `--text`: Output only the text body (no metadata).
+* `--offset INTEGER RANGE`: Start printing at this character offset (to read a long text page by page).  [default: 0; x>=0]
+* `--max-chars INTEGER RANGE`: Print at most this many characters, then a hint with the next page's command. Use 0 to print everything.  [default: 20000; x>=0]
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -5249,6 +5265,7 @@ Examples
   $ hf spaces card mteb/leaderboard --metadata
   $ hf spaces card mteb/leaderboard --metadata --format json
   $ hf spaces card mteb/leaderboard --text
+  $ hf spaces card mteb/leaderboard --max-chars 0
 
 Learn more
   Use `hf <command> --help` for more information about a command.
@@ -5381,7 +5398,7 @@ $ hf spaces info [OPTIONS] SPACE_ID
 **Options**:
 
 * `--revision TEXT`: Git revision id which can be a branch name, a tag, or a commit hash.
-* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=likes,tags'. Valid: author, cardData, createdAt, datasets, disabled, lastModified, likes, models, private, region, resourceGroup, runtime, sdk, sha, siblings, subdomain, tags, trendingScore, usedStorage, visibility.
+* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=likes,tags'. Valid: author, cardData, createdAt, datasets, disabled, hashAlgorithm, lastModified, likes, models, private, region, resourceGroup, runtime, sdk, sha, siblings, storageVersion, subdomain, tags, trendingScore, usedStorage, visibility.
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
 * `--help`: Show this message and exit.
 
@@ -5420,7 +5437,7 @@ $ hf spaces list [OPTIONS] [REPO_ID]
 * `--filter TEXT`: Filter by tags (e.g. 'text-classification'). Can be used multiple times.
 * `--sort [created_at|last_modified|likes|trending_score]`: Sort results.
 * `--limit INTEGER`: Limit the number of results.  [default: 30]
-* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=likes,tags'. Valid: author, cardData, createdAt, datasets, disabled, lastModified, likes, models, private, region, resourceGroup, runtime, sdk, sha, siblings, subdomain, tags, trendingScore, usedStorage, visibility.
+* `--expand TEXT`: Comma-separated properties to return. When used, only the listed properties (and id) are returned. Example: '--expand=likes,tags'. Valid: author, cardData, createdAt, datasets, disabled, hashAlgorithm, lastModified, likes, models, private, region, resourceGroup, runtime, sdk, sha, siblings, storageVersion, subdomain, tags, trendingScore, usedStorage, visibility.
 * `-h, --human-readable`: Show sizes in human readable format (only for listing files).
 * `--tree`: List files in tree format (only for listing files).
 * `-R, --recursive`: List files recursively (only for listing files).

@@ -18,7 +18,7 @@ from typing import Annotated, get_args
 
 import click
 
-from huggingface_hub._dataset_viewer import execute_raw_sql_query
+from huggingface_hub._dataset_viewer import _DuckDBError, execute_raw_sql_query
 from huggingface_hub.errors import CLIError, RepositoryNotFoundError, RevisionNotFoundError
 from huggingface_hub.hf_api import DatasetSort_T, ExpandDatasetProperty_T
 from huggingface_hub.repocard import DatasetCard
@@ -28,6 +28,8 @@ from ._cli_utils import (
     AuthorOpt,
     FilterOpt,
     LimitOpt,
+    MaxCharsOpt,
+    OffsetOpt,
     RevisionOpt,
     SearchOpt,
     TokenOpt,
@@ -241,7 +243,7 @@ def datasets_sql(
     """Execute a raw SQL query with DuckDB against dataset parquet URLs."""
     try:
         result = execute_raw_sql_query(sql_query=sql, token=token)
-    except ImportError as e:
+    except (ImportError, ValueError, _DuckDBError) as e:
         raise CLIError(str(e)) from e
     out.table(result)
 
@@ -253,12 +255,15 @@ def datasets_sql(
         "hf datasets card HuggingFaceFW/fineweb --metadata",
         "hf datasets card HuggingFaceFW/fineweb --metadata --format json",
         "hf datasets card HuggingFaceFW/fineweb --text",
+        "hf datasets card HuggingFaceFW/fineweb --max-chars 0",
     ],
 )
 def datasets_card(
     dataset_id: Annotated[str, Argument(help="The dataset ID (e.g. `username/repo-name`).")],
     metadata: Annotated[bool, Option("--metadata", help="Output only the metadata from the card.")] = False,
     text: Annotated[bool, Option("--text", help="Output only the text body (no metadata).")] = False,
+    offset: OffsetOpt = 0,
+    max_chars: MaxCharsOpt = 20000,
     token: TokenOpt = None,
 ) -> None:
     """Get the dataset card (README) for a dataset on the Hub."""
@@ -268,7 +273,7 @@ def datasets_card(
     if metadata:
         out.dict(card.data.to_dict())
     elif text:
-        out.text(card.text)
+        out.text_page(card.text, offset=offset, max_chars=max_chars, command=f"hf datasets card {dataset_id} --text")
     else:
-        out.text(card.content)
+        out.text_page(card.content, offset=offset, max_chars=max_chars, command=f"hf datasets card {dataset_id}")
         out.hint(f"Use `hf datasets card {dataset_id} --metadata` to extract only the card metadata.")

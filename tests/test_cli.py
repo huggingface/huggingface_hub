@@ -2410,6 +2410,16 @@ class TestSpacesCardCommand:
 
 
 class TestPapersCommand:
+    @pytest.mark.production
+    def test_read_paginated(self, runner: CliRunner) -> None:
+        cmd = ["papers", "read", "2502.16161", "--format", "agent"]
+        full = runner.invoke(app, cmd + ["--max-chars", "0"]).stdout
+        first = runner.invoke(app, cmd)  # 20000 characters by default
+        next_offset = len(first.stdout) - 1  # minus the newline added by print
+        assert f"--offset {next_offset} --max-chars 20000" in first.stderr
+        second = runner.invoke(app, cmd + ["--offset", str(next_offset)])
+        assert full.startswith(first.stdout[:-1] + second.stdout[:-1])
+
     def _make_paper(self, **kwargs):
         from huggingface_hub.hf_api import PaperInfo
 
@@ -2538,6 +2548,18 @@ class TestPapersCommand:
         assert output[0]["id"] == "2502.08025"
         _, kwargs = api.list_papers.call_args
         assert kwargs["query"] == "attention"
+
+    def test_search_table_shows_ai_summary(self, runner: CliRunner) -> None:
+        paper = self._make_paper(summary="Full lengthy abstract.", ai_summary="Short AI summary.")
+        with patch("huggingface_hub.cli.papers.get_hf_api") as api_cls:
+            api = api_cls.return_value
+            api.list_papers.return_value = iter([paper])
+            result = runner.invoke(app, ["papers", "search", "attention", "--format", "agent"])
+
+        assert result.exit_code == 0, result.output
+        assert "ai_summary" in result.stdout
+        assert "Short AI summary." in result.stdout
+        assert "Full lengthy abstract." not in result.stdout
 
     def test_search_with_limit(self, runner: CliRunner) -> None:
         with patch("huggingface_hub.cli.papers.get_hf_api") as api_cls:

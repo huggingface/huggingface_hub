@@ -55,6 +55,13 @@ from ._validators import validate_repo_id
 # 'constants.HF_URI_TYPE_PREFIXES' and used to render URIs.
 _TYPE_TO_PREFIX: dict[str, str] = {v: k for k, v in constants.HF_URI_TYPE_PREFIXES.items()}
 
+# Hub routes that can't be repo owners: reject them instead of resolving to a missing model.
+_UNSUPPORTED_NAMESPACES: dict[str, str] = {
+    "papers": " Use 'hf papers read <ID>' to read a paper.",
+    "collections": " Use 'hf collections info <SLUG>' to get a collection.",
+    "docs": "",
+}
+
 # Special revisions that contain a '/'. They take precedence when splitting
 # the part after '@' into '<revision>/<path-in-repo>'. Matches 'refs/pr/N'
 # (Pull Request refs) and 'refs/convert/<name>' (e.g. parquet conversions).
@@ -313,6 +320,7 @@ def parse_hf_uri(uri: str, endpoint: str | None = None) -> HfUri:
         )
 
     type_, location = _split_type(body, raw=raw)
+    _check_unsupported_namespace(location.lstrip("/").split("/", 1)[0], raw=raw)
 
     if type_ == "bucket":
         return _parse_bucket_body(location, type_, raw=raw)
@@ -394,6 +402,9 @@ def _url_to_uri_body(url: str, endpoint: str | None = None) -> str:
     if segments[0] in constants.HF_URI_TYPE_PREFIXES:
         type_prefix = segments[0]
         segments = segments[1:]
+
+    if segments:
+        _check_unsupported_namespace(segments[0], raw=raw)
 
     # Everything in the web UI is namespaced ('<namespace>/<name>'); a single segment is a user or
     # organization page (or a listing page), which we cannot map to a repository -> reject.
@@ -526,6 +537,11 @@ def _split_mount(body: str, *, raw: str) -> tuple[str, str | None, bool | None]:
     if not location:
         raise HfUriError(uri=raw, msg="Missing location before mount path.")
     return location, mount_path, read_only
+
+
+def _check_unsupported_namespace(namespace: str, *, raw: str) -> None:
+    if (hint := _UNSUPPORTED_NAMESPACES.get(namespace)) is not None:
+        raise HfUriError(uri=raw, msg=f"Unsupported namespace '{namespace}/'.{hint}")
 
 
 def _split_type(location: str, *, raw: str) -> tuple[constants.HfUriType, str]:

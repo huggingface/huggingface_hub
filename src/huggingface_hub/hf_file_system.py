@@ -22,7 +22,7 @@ from fsspec.utils import isfilelike
 
 from . import constants
 from ._bucket_live_follow import BUCKET_FOLLOWERS, BUCKET_FOLLOWERS_LOCK, BucketFileChange, BucketFollower
-from ._buckets import BucketFile, BucketFolder
+from ._buckets import BucketFile, BucketFolder, _apply_executable_bit
 from ._commit_api import CommitOperationCopy, CommitOperationDelete
 from ._local_folder import _validate_relative_filename
 from .errors import (
@@ -1517,6 +1517,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
                         displayed_filename=rpath,
                         _tqdm_bar=callback.tqdm if isinstance(callback, TqdmCallback) else None,
                     )
+                    _apply_executable_bit(Path(lpath), info.get("mode"))
                     return None
                 outfile = open(lpath, "wb")
                 close_file = True
@@ -1540,6 +1541,8 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             # Close file only if we opened it ourselves
             if close_file:
                 outfile.close()
+        if close_file and lpath is not None:  # we wrote to `lpath` ourselves
+            _apply_executable_bit(Path(lpath), info.get("mode"))
 
     def __reduce__(self):
         # re-populate the instance cache at HfFileSystem._cache and re-populate the state of every instance
