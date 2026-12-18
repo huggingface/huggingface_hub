@@ -193,7 +193,7 @@ class HFCliTyperGroup(HfGroup):
         # flags (--format / --json / -q / --quiet / --no-truncate) from its args before click parses
         # them.  Group resolution is recursive — leaves (and only leaves) need this.
         if resolved_cmd is not None and not isinstance(resolved_cmd, click.Group):
-            if not _is_pass_through(resolved_cmd):
+            if not _is_pass_through(resolved_cmd) and not _has_local_profile_option(resolved_cmd):
                 _consume_profile_flag(sub_args)
             _consume_format_flags_for_leaf(resolved_cmd, sub_args)
 
@@ -559,6 +559,11 @@ def set_profile(profile: str | None) -> None:
         _set_profile(profile)
     except ValueError as e:
         raise click.UsageError(str(e)) from None
+
+
+def _has_local_profile_option(cmd: click.Command) -> bool:
+    """Return True if the command defines its own --profile (e.g. 'hf auth switch --profile', which switches to it)."""
+    return any(isinstance(param, click.Option) and "--profile" in param.opts for param in cmd.params)
 
 
 def _consume_profile_flag(args: list[str]) -> None:
