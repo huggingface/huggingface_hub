@@ -24,6 +24,7 @@ from huggingface_hub._sandbox import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_IMAGE,
     DEFAULT_SANDBOXES_PER_HOST,
+    DEFAULT_START_TIMEOUT,
     MODE_LABEL,
     MODE_POOL,
     POOL_LABEL,
@@ -65,6 +66,24 @@ sandbox_cli.add_group(pool_cli, name="pool")
 process_cli = typer_factory(help="List and stop background processes running in a sandbox.")
 sandbox_cli.add_group(process_cli, name="process")
 
+SchedulingTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--scheduling-timeout",
+        help="Max time to wait in the queue for hardware (e.g. '30m'). The job fails if it isn't running by then. "
+        "No limit by default.",
+    ),
+]
+StartTimeoutOpt = Annotated[
+    str | None,
+    Option(
+        "--start-timeout",
+        help="Max time for the sandbox server to answer once the job is running (e.g. '5m'). Queue time doesn't "
+        "count, see --scheduling-timeout. Defaults to 2m.",
+    ),
+]
+
+
 SandboxIdArg = Annotated[str, Argument(help="The sandbox id as printed by `hf sandbox create`.")]
 
 
@@ -103,6 +122,7 @@ def _format_network(policy: SandboxNetwork | None) -> str | None:
         "hf sandbox create",
         "hf sandbox create ubuntu:24.04",
         "hf sandbox create --flavor a10g-small",
+        "hf sandbox create --flavor a10g-small --scheduling-timeout 30m --start-timeout 5m",
         "hf sandbox create --label controller-run=run-42",
         "hf sandbox create --network none",
         "hf sandbox create --network 10.0.0.0/8,huggingface.co",
@@ -116,6 +136,8 @@ def sandbox_create(
         Option("--pool", help="Spawn a cheap shared sandbox in this pool (from `hf sandbox pool create`)."),
     ] = None,
     flavor: FlavorOpt = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
+    start_timeout: StartTimeoutOpt = None,
     idle_timeout: Annotated[
         str | None,
         Option(help="Auto-terminate the sandbox after this much inactivity (e.g. '10m'). Defaults to 10m."),
@@ -154,6 +176,11 @@ def sandbox_create(
     if pool is not None:
         if image is not None or flavor is not None or volume:
             raise CLIError("--pool fixes the image/flavor (and volumes aren't supported); drop those options.")
+        if scheduling_timeout is not None or start_timeout is not None:
+            raise CLIError(
+                "--scheduling-timeout/--start-timeout apply to booting hosts and aren't supported with --pool; "
+                "pass them to `hf sandbox pool create`."
+            )
         if secrets or secrets_file:
             raise CLIError(
                 "--pool has no encrypted-secrets channel. Pass the values with --env/--env-file: on a pooled "
@@ -191,6 +218,8 @@ def sandbox_create(
         forward_hf_token=forward_hf_token,
         labels=_parse_labels_map(label),
         network=network_policy,
+        scheduling_timeout=scheduling_timeout,
+        start_timeout=start_timeout if start_timeout is not None else DEFAULT_START_TIMEOUT,
         token=token,
     )
     # Release the HTTP client (the sandbox keeps running)
@@ -406,6 +435,8 @@ def pool_create(
         str | None,
         Option(help="Shut a host down once it has had no sandboxes for this long (e.g. '10m'). Defaults to 10m."),
     ] = None,
+    scheduling_timeout: SchedulingTimeoutOpt = None,
+    start_timeout: StartTimeoutOpt = None,
     namespace: NamespaceOpt = None,
     token: TokenOpt = None,
 ) -> None:
@@ -418,6 +449,8 @@ def pool_create(
         sandboxes_per_host=per_host,
         max_hosts=max_hosts,
         idle_timeout=idle_timeout if idle_timeout is not None else DEFAULT_IDLE_TIMEOUT,
+        scheduling_timeout=scheduling_timeout,
+        start_timeout=start_timeout if start_timeout is not None else DEFAULT_START_TIMEOUT,
         namespace=namespace,
         token=token,
     )
