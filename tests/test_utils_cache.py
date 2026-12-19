@@ -254,6 +254,15 @@ class TestMarkerOnlyRepo:
         assert len(report.repos) == 0
         assert len(report.warnings) == 0
 
+    def test_empty_or_invalid_folders_are_still_reported(self, tmp_path) -> None:
+        (tmp_path / "a_folder_that_should_not_be_there").mkdir()
+        (tmp_path / "not-models--foo--bar").mkdir()
+        (tmp_path / "models--foo--empty").mkdir()
+
+        report = scan_cache_dir(tmp_path)
+
+        assert len(report.warnings) == 3
+
     def test_repo_with_blobs_but_no_snapshots_is_still_reported(self, tmp_path) -> None:
         repo_path = tmp_path / "models--foo--bar"
         (repo_path / "blobs").mkdir(parents=True)

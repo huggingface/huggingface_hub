@@ -841,8 +841,14 @@ def _scan_incomplete_files(cache_dir: Path) -> frozenset[CachedIncompleteFileInf
 
 
 def _is_marker_only_repo(repo_path: Path) -> bool:
-    """Whether a repo folder has no snapshots and no blobs, only `refs/` / `.no_exist/` markers."""
-    if not repo_path.is_dir() or (repo_path / "snapshots").exists():
+    """Whether a validly named repo folder has no snapshots and no blobs, only `refs/` / `.no_exist/` markers (the latter must exist)."""
+    if not repo_path.is_dir() or "--" not in repo_path.name:
+        return False
+    if repo_path.name.split("--", maxsplit=1)[0] not in REPO_TYPES_MAPPING:
+        return False
+    if (repo_path / "snapshots").exists():
+        return False
+    if not (repo_path / ".no_exist").is_dir():
         return False
     blobs_path = repo_path / "blobs"
     return not blobs_path.is_dir() or not any(blobs_path.iterdir())
