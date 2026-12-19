@@ -787,6 +787,10 @@ def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
             continue
         if repo_path.name == _shared_blobs.SHARED_BLOBS_DIR_NAME and _shared_blobs.is_shared_blobs_dir(repo_path):
             continue
+        # A repo folder holding only `refs/` and `.no_exist/` markers (e.g. left by a download of a missing file)
+        # has nothing to report: it is not corrupted.
+        if _is_marker_only_repo(repo_path):
+            continue
         try:
             repos.add(_scan_cached_repo(repo_path))
         except CorruptedCacheException as e:
@@ -834,6 +838,20 @@ def _scan_incomplete_files(cache_dir: Path) -> frozenset[CachedIncompleteFileInf
             continue
         files.add(CachedIncompleteFileInfo(file_path=path, size_on_disk=size_on_disk))
     return frozenset(files)
+
+
+def _is_marker_only_repo(repo_path: Path) -> bool:
+    """Whether a validly named repo folder has no snapshots and no blobs, only `refs/` / `.no_exist/` markers (the latter must exist)."""
+    if not repo_path.is_dir() or "--" not in repo_path.name:
+        return False
+    if repo_path.name.split("--", maxsplit=1)[0] not in REPO_TYPES_MAPPING:
+        return False
+    if (repo_path / "snapshots").exists():
+        return False
+    if not (repo_path / ".no_exist").is_dir():
+        return False
+    blobs_path = repo_path / "blobs"
+    return not blobs_path.is_dir() or not any(blobs_path.iterdir())
 
 
 def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:

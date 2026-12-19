@@ -240,6 +240,39 @@ class TestIgnoredCacheFiles:
         assert len(report.repos) == 1
 
 
+class TestMarkerOnlyRepo:
+    def test_repo_with_only_ref_and_no_exist_markers_is_not_corrupted(self, tmp_path) -> None:
+        """A failed download of a missing file leaves `refs/` and `.no_exist/` but no `snapshots/`."""
+        repo_path = tmp_path / "models--foo--bar"
+        (repo_path / "refs").mkdir(parents=True)
+        (repo_path / "refs" / "main").write_text("123")
+        (repo_path / ".no_exist" / "123").mkdir(parents=True)
+        (repo_path / ".no_exist" / "123" / "missing.bin").touch()
+
+        report = scan_cache_dir(tmp_path)
+
+        assert len(report.repos) == 0
+        assert len(report.warnings) == 0
+
+    def test_empty_or_invalid_folders_are_still_reported(self, tmp_path) -> None:
+        (tmp_path / "a_folder_that_should_not_be_there").mkdir()
+        (tmp_path / "not-models--foo--bar").mkdir()
+        (tmp_path / "models--foo--empty").mkdir()
+
+        report = scan_cache_dir(tmp_path)
+
+        assert len(report.warnings) == 3
+
+    def test_repo_with_blobs_but_no_snapshots_is_still_reported(self, tmp_path) -> None:
+        repo_path = tmp_path / "models--foo--bar"
+        (repo_path / "blobs").mkdir(parents=True)
+        (repo_path / "blobs" / "abc").write_text("data")
+
+        report = scan_cache_dir(tmp_path)
+
+        assert len(report.warnings) == 1
+
+
 @pytest.mark.production
 class TestCorruptedCacheUtils:
     repo_path: Path
