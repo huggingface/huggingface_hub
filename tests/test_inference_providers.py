@@ -1565,6 +1565,27 @@ class TestWavespeedAIProvider:
         assert helper._prepare_payload_as_dict(str(image_path), {}, None) == expected
         assert helper._prepare_payload_as_dict(io.BytesIO(b"dummy_image_data"), {}, None) == expected
 
+    def test_prepare_image_to_image_payload_real_png_preserves_mime_and_pixels(self, tmp_path):
+        """A real PNG must keep its PNG MIME type and pixel content (not be labeled JPEG)."""
+        Image = pytest.importorskip("PIL.Image")
+
+        img = Image.new("RGB", (2, 2), color=(255, 0, 0))
+        png_path = tmp_path / "tiny.png"
+        img.save(png_path, format="PNG")
+
+        helper = WavespeedAIImageToImageTask()
+
+        for image_input in (png_path, str(png_path), img):
+            payload = helper._prepare_payload_as_dict(image_input, {}, None)
+            data_url = payload["image"]
+
+            assert data_url.startswith("data:image/png;base64,")
+
+            decoded = base64.b64decode(data_url.split(",", 1)[1])
+            out = Image.open(io.BytesIO(decoded)).convert("RGB")
+            assert out.size == (2, 2)
+            assert out.tobytes() == img.convert("RGB").tobytes()
+
     def test_prepare_urls(self):
         """Test URL preparation for different tasks."""
         # Text to Image
