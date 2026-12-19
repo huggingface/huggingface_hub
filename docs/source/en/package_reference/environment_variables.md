@@ -172,10 +172,12 @@ If you are using an experimental feature, please let us know! Your feedback can 
 
 ### HF_HUB_DISABLE_TELEMETRY
 
-By default, some data is collected by HF libraries (`transformers`, `datasets`, `gradio`,..) to monitor usage, debug issues and help prioritize features.
-Each library defines its own policy (i.e. which usage to monitor) but the core implementation happens in `huggingface_hub` (see [`send_telemetry`]).
+Some Hugging Face libraries use [`send_telemetry`] to collect usage data for debugging and prioritizing features.
+Each library decides which events to report.
 
-You can set `HF_HUB_DISABLE_TELEMETRY=1` as environment variable to globally disable telemetry. This also disables the transfer performance reports that `hf_xet` sends to the Xet storage service.
+Set `HF_HUB_DISABLE_TELEMETRY=1` to disable telemetry sent through [`send_telemetry`]. This also disables the transfer performance reports that `hf_xet` sends to the Xet storage service.
+
+Some libraries have separate analytics settings. For example, to also disable [Gradio analytics](https://gradio.app/guides/sharing-your-app#analytics) for apps that use the default settings, set `GRADIO_ANALYTICS_ENABLED=False`.
 
 ### HF_HUB_DISABLE_UPDATE_CHECK
 
@@ -231,7 +233,7 @@ Some environment variables are not specific to `huggingface_hub` but are still t
 
 ### DO_NOT_TRACK
 
-Boolean value. Equivalent to `HF_HUB_DISABLE_TELEMETRY`. When set to true, telemetry is globally disabled in the Hugging Face Python ecosystem (`transformers`, `diffusers`, `gradio`, etc.). See https://donottrack.sh/ for more details.
+In `huggingface_hub`, setting [`DO_NOT_TRACK=1`](https://donottrack.sh/) is equivalent to setting `HF_HUB_DISABLE_TELEMETRY=1`. The same library-specific settings apply.
 
 ### NO_COLOR
 
