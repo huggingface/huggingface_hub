@@ -269,6 +269,8 @@ pip install -U "huggingface_hub"
 
 As of `huggingface_hub` 0.32.0, this will also install `hf_xet`.
 
+Regular HTTP downloads are limited to 50 GB per file. A repository can exceed 50 GB as long as each file stays within that limit. To download a larger file, make sure `hf_xet` is installed and unset [`HF_HUB_DISABLE_XET`](../package_reference/environment_variables#hfhubdisablexet) before starting the CLI or importing `huggingface_hub`.
+
 All other `huggingface_hub` APIs will continue to work without any modification. To learn more about the benefits of Xet storage and `hf_xet`, refer to this [section](https://huggingface.co/docs/hub/xet/index).
 
 Note: `hf_transfer` was formerly used with the LFS storage backend and is now deprecated; use `hf_xet` instead.

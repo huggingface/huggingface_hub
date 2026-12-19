@@ -189,7 +189,9 @@ Set `HF_HUB_DISABLE_UPDATE_CHECK=1` to skip these requests and silence all these
 
 ### HF_HUB_DISABLE_XET
 
-Set to disable using `hf-xet`, even if it is available in your Python environment. This is since `hf-xet` will be used automatically if it is found, this allows explicitly disabling its usage. If you are disabling Xet, please consider [filing an issue and including the diagnostics](https://github.com/huggingface/xet-core?tab=readme-ov-file#issues-diagnostics--debugging) information to help us understand why Xet is not working for you.
+Set `HF_HUB_DISABLE_XET=1` to disable `hf-xet` even when it is installed. Downloads then use regular HTTP, which has a [50 GB per-file limit](../guides/download#faster-downloads).
+
+If you are disabling Xet, please consider [filing an issue and including the diagnostics](https://github.com/huggingface/xet-core?tab=readme-ov-file#issues-diagnostics--debugging) information to help us understand why Xet is not working for you.
 
 ### HF_HUB_ENABLE_HF_TRANSFER
 
