@@ -1292,6 +1292,46 @@ class TestDownloadImpl:
             dry_run=False,
         )
 
+    @patch(
+        "huggingface_hub.cli.download.get_cached_repo_tree",
+        return_value=[
+            SimpleNamespace(path="config.json"),
+            SimpleNamespace(path="model.safetensors"),
+            SimpleNamespace(path="onnx/model.onnx"),
+        ],
+    )
+    @patch("huggingface_hub.cli.download.snapshot_download", return_value="folder-path")
+    def test_download_warns_for_missing_explicit_filenames(
+        self, mock_snapshot: Mock, _mock_tree: Mock, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        download(
+            repo_id="author/model",
+            filenames=["config.json", "tokenizer.jsn", "*.bin", "onnx"],
+            repo_type=RepoType.model,
+        )
+
+        assert "File(s) not found in model 'author/model', skipped: tokenizer.jsn, onnx" in capsys.readouterr().err
+        mock_snapshot.assert_called_once()
+
+    @patch("huggingface_hub.cli.download.get_cached_repo_tree")
+    @patch(
+        "huggingface_hub.cli.download.snapshot_download",
+        return_value=[SimpleNamespace(filename="config.json", file_size=10, will_download=True)],
+    )
+    def test_download_dry_run_warns_for_missing_explicit_filenames(
+        self, mock_snapshot: Mock, mock_tree: Mock, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        download(
+            repo_id="author/model",
+            filenames=["config.json", "tokenizer.jsn"],
+            repo_type=RepoType.model,
+            dry_run=True,
+        )
+
+        assert "File(s) not found in model 'author/model', skipped: tokenizer.jsn" in capsys.readouterr().err
+        mock_snapshot.assert_called_once()
+        mock_tree.assert_not_called()
+
     @patch("huggingface_hub.cli.download.snapshot_download")
     def test_download_with_patterns(self, mock_snapshot: Mock) -> None:
         with patch("builtins.print"):
