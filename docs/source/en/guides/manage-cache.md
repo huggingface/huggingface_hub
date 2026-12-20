@@ -108,6 +108,35 @@ Both [`snapshot_download`] and [`hf_hub_download`] read this cache to avoid netw
 
 Because the cached file list describes exactly what a commit should contain, [`snapshot_download`] can also tell whether a local snapshot is complete. If the Hub cannot be reached (you are offline, the connection fails, or you passed `local_files_only=True`) and some expected files are missing from the local snapshot, [`snapshot_download`] raises [`~errors.IncompleteSnapshotError`] instead of returning a partial folder. Before this, an incomplete snapshot was returned silently, which could leave you working with missing files without knowing it. Files excluded by `allow_patterns` or `ignore_patterns` are not counted as missing. The exception exposes the path to the incomplete snapshot via its `snapshot_path` attribute, so you can still locate the partially cached files if needed.
 
+### Inspect the cached file list offline
+
+Use [`get_cached_repo_tree`] to inspect the repository file list saved by a previous
+[`snapshot_download`]. This can help plan a later download when you have no network
+connection. The listing describes the entire commit, even if you downloaded only
+a subset using `allow_patterns` or `ignore_patterns`. File sizes are repository
+metadata, so they don't tell you whether a file is present on disk.
+
+For example, download only the configuration while connected, then inspect the
+expected weight files later without contacting the Hub:
+
+```python
+>>> from huggingface_hub import snapshot_download
+>>> snapshot_download("openai-community/gpt2", allow_patterns="config.json")
+
+>>> from huggingface_hub import get_cached_repo_tree
+>>> files = get_cached_repo_tree("openai-community/gpt2")
+>>> [(file.path, file.size) for file in files if file.path.endswith(".safetensors")]
+```
+
+By default, the listing uses the last locally recorded commit for the default
+branch. To inspect a particular download, pass the same full commit hash as
+`revision` to both calls. If you used a custom `cache_dir` or `local_dir`, pass
+the same directory to the tree lookup. Branch and tag names are resolved using
+refs in the main cache, even when the listing itself is in a `local_dir`.
+
+If the listing isn't cached, [`~errors.CachedRepoTreeNotFoundError`] is raised.
+Rerun [`snapshot_download`] when you're online to populate it.
+
 ### .no_exist (advanced)
 
 In addition to the `blobs`, `refs` and `snapshots` folders, you might also find a `.no_exist` folder
