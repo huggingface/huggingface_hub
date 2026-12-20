@@ -21,6 +21,7 @@ from huggingface_hub.errors import (
     CLIError,
     CLIExtensionInstallError,
     DeviceCodeError,
+    DryRunError,
     EntryNotFoundError,
     GatedRepoError,
     HfHubHTTPError,
@@ -104,6 +105,13 @@ def _format_revision_not_found(error: RevisionNotFoundError) -> str:
     return f"Revision not found in {label}. Check the revision parameter."
 
 
+def _format_dry_run_error(error: DryRunError) -> str:
+    cause = error.__cause__
+    if isinstance(cause, Exception):
+        return format_known_exception(cause) or str(error)
+    return str(error)
+
+
 def _format_cli_error(error: CLIError) -> str:
     """No traceback, just the error message."""
     return str(error)
@@ -133,6 +141,7 @@ CLI_ERROR_MAPPINGS: dict[type[Exception], Callable[..., str]] = {
     RevisionNotFoundError: _format_revision_not_found,
     LocalTokenNotFoundError: lambda _: "Not logged in. Run 'hf auth login' first.",
     OIDCError: lambda error: f"OIDC Exchange failed. {error}",
+    DryRunError: _format_dry_run_error,
     DeviceCodeError: lambda error: f"Login failed: {error}",
     RemoteEntryNotFoundError: _format_entry_not_found,
     # IncompleteSnapshotError must come before LocalEntryNotFoundError (it's a subclass).

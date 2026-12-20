@@ -11,9 +11,11 @@ from huggingface_hub.cli._errors import (
     _format_incomplete_snapshot,
     _format_repo_not_found,
     _format_revision_not_found,
+    format_known_exception,
 )
 from huggingface_hub.errors import (
     BucketNotFoundError,
+    DryRunError,
     GatedRepoError,
     IncompleteSnapshotError,
     OfflineModeIsEnabled,
@@ -137,3 +139,21 @@ class TestFormatIncompleteSnapshot:
             "Local entry not found. The cached snapshot for 'user/repo' is incomplete: 1 file(s) are missing"
             " (config.json).\nIncomplete snapshot available at: /cache/snapshots/abc"
         )
+
+
+class TestFormatDryRunError:
+    def test_repo_not_found(self):
+        err = DryRunError("Cannot perform dry run.")
+        err.__cause__ = _make_error(RepositoryNotFoundError, repo_id="user/repo", repo_type="model")
+        assert format_known_exception(err) == _format_repo_not_found(err.__cause__)
+
+    def test_offline(self):
+        err = DryRunError("Cannot perform dry run.")
+        err.__cause__ = OfflineModeIsEnabled("Offline mode is enabled.")
+        assert format_known_exception(err) == "Offline mode is enabled."
+
+    def test_unknown_or_missing_cause(self):
+        err = DryRunError("Cannot perform dry run.")
+        assert format_known_exception(err) == str(err)
+        err.__cause__ = ConnectionError("Connection failed")
+        assert format_known_exception(err) == str(err)
