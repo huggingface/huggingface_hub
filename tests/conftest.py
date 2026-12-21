@@ -31,6 +31,11 @@ def patch_constants(mocker):
         mocker.patch.object(constants, "HF_ASSETS_CACHE", os.path.join(cache_dir, "assets"))
         mocker.patch.object(constants, "HF_TOKEN_PATH", os.path.join(cache_dir, "token"))
         mocker.patch.object(constants, "HF_STORED_TOKENS_PATH", os.path.join(cache_dir, "stored_tokens"))
+        # Never fall back to the developer's real token in `$HF_HOME`
+        mocker.patch.object(constants, "HF_LEGACY_TOKEN_PATH", os.path.join(cache_dir, "legacy", "token"))
+        mocker.patch.object(
+            constants, "HF_LEGACY_STORED_TOKENS_PATH", os.path.join(cache_dir, "legacy", "stored_tokens")
+        )
         yield
 
 
