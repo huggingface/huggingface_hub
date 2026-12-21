@@ -28,7 +28,7 @@ from huggingface_hub._jobs_api import _derive_job_volume_name
 from huggingface_hub.errors import BucketBatchError, BucketNotFoundError, EntryNotFoundError, HfHubHTTPError
 
 from .testing_constants import ENDPOINT_STAGING, ENTERPRISE_ORG, ENTERPRISE_TOKEN, OTHER_TOKEN, TOKEN, USER
-from .testing_utils import repo_name
+from .testing_utils import create_xet_v2_repo, repo_name
 
 
 pytestmark = pytest.mark.xet
@@ -409,11 +409,29 @@ def test_copy_files_repo_to_bucket_with_revision(api: HfApi, bucket_write: str, 
     assert output_path.read_bytes() == b"branch"
 
 
-def test_copy_files_bucket_to_repo_raises(api: HfApi, bucket_write: str, repo_factory):
+def test_copy_files_bucket_to_xet_v2_repo(api: HfApi, bucket_write: str, tmp_path):
+    repo_id = create_xet_v2_repo(api)
+    try:
+        large = os.urandom(200_000)
+        api.batch_bucket_files(bucket_write, add=[(large, "folder/large.bin"), (b"small", "folder/small.txt")])
+
+        api.copy_files(f"hf://buckets/{bucket_write}/folder/", f"hf://{repo_id}/")
+
+        files = {file.path: file for file in api.get_paths_info(repo_id, ["large.bin", "small.txt"])}
+        assert files["large.bin"].xet_hash is not None  # copied server-side by Xet hash
+        assert files["small.txt"].xet_hash is None  # committed as a regular file
+        for filename, content in [("large.bin", large), ("small.txt", b"small")]:
+            with open(api.hf_hub_download(repo_id, filename, cache_dir=tmp_path), "rb") as f:
+                assert f.read() == content
+    finally:
+        api.delete_repo(repo_id)
+
+
+def test_copy_files_bucket_to_non_v2_repo_raises(api: HfApi, bucket_write: str, repo_factory):
     repo_id = repo_factory().repo_id
-    api.batch_bucket_files(bucket_write, add=[(b"x", "x.txt")])
-    with pytest.raises(ValueError, match="Bucket-to-repo copy is not supported"):
-        api.copy_files(f"hf://buckets/{bucket_write}/x.txt", f"hf://{repo_id}/x.txt")
+    api.batch_bucket_files(bucket_write, add=[(os.urandom(200_000), "large.bin")])
+    with pytest.raises(ValueError, match="can only be copied to a Xet V2 repository"):
+        api.copy_files(f"hf://buckets/{bucket_write}/large.bin", f"hf://{repo_id}/large.bin")
 
 
 def test_copy_files_folder_to_nonexistent_dest(api: HfApi, bucket_write: str, bucket_write_2: str):
