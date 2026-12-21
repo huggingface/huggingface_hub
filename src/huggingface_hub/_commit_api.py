@@ -945,7 +945,7 @@ def _fetch_files_to_copy(
     if without_sha256:
         expand: list["ExpandModelProperty_T"] = ["storageVersion"]
         repo_info = hf_api.repo_info(repo_id=repo_id, repo_type=repo_type, expand=expand)
-        if getattr(repo_info, "storage_version", None) != 2:
+        if (repo_info.storage_version or 1) < 2:
             source = without_sha256[0]
             raise ValueError(
                 f"Cannot copy '{source.path}' from {source.src_repo_type}s/{source.src_repo_id} to"
