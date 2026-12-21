@@ -43,6 +43,16 @@ $ hf extensions | ext list | ls [OPTIONS]
     assert "$ hf extensions | ext list [OPTIONS]" not in normalized
 
 
+def test_epilog_image_syntax_is_escaped() -> None:
+    @click.command(epilog='Examples\n  $ hf discussions edit repo 5 abc --body "Fixed: ![result](./after.png)"')
+    def edit() -> None: ...
+
+    docs = get_docs_for_click(obj=edit, ctx=click.Context(edit, info_name="edit"), name="edit")
+
+    assert r"\![result](./after.png)" in docs
+    assert "![result](./after.png)" not in docs
+
+
 def test_short_help_is_not_truncated() -> None:
     @click.group()
     def cli() -> None: ...

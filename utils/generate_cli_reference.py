@@ -34,6 +34,11 @@ WARNING_HEADER = """<!--
 -->"""
 
 
+def _escape_epilog_markdown(epilog: str) -> str:
+    """Escape image syntax in prose epilogs so examples render literally."""
+    return epilog.replace("![", r"\![")
+
+
 def get_docs_for_click(
     *, obj: click.Command, ctx: click.Context, indent: int = 0, name: str = "", call_prefix: str = ""
 ) -> str:
@@ -77,7 +82,7 @@ def get_docs_for_click(
         docs += "Also accepts the global [formatting options](#formatting-options).\n\n"
 
     if obj.epilog:
-        docs += f"{obj.epilog}\n\n"
+        docs += f"{_escape_epilog_markdown(obj.epilog)}\n\n"
 
     if isinstance(obj, click.Group):
         commands = [(name, sub) for name in obj.list_commands(ctx) if (sub := obj.get_command(ctx, name)) is not None]
