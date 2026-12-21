@@ -263,6 +263,15 @@ class TestMarkerOnlyRepo:
 
         assert len(report.warnings) == 3
 
+    def test_unmarked_blobs_dir_and_repo_without_no_exist_are_still_reported(self, tmp_path) -> None:
+        (tmp_path / "blobs").mkdir()  # not a marked shared blobs store
+        (tmp_path / "models--foo--bar" / "refs").mkdir(parents=True)
+        (tmp_path / "models--foo--bar" / "refs" / "main").write_text("123")
+
+        report = scan_cache_dir(tmp_path)
+
+        assert len(report.warnings) == 2
+
     def test_repo_with_blobs_but_no_snapshots_is_still_reported(self, tmp_path) -> None:
         repo_path = tmp_path / "models--foo--bar"
         (repo_path / "blobs").mkdir(parents=True)
