@@ -21,8 +21,7 @@ from huggingface_hub import constants
 from huggingface_hub._snapshot_download import get_cached_repo_tree, snapshot_download
 from huggingface_hub.errors import CachedRepoTreeNotFoundError, CLIError
 from huggingface_hub.file_download import DryRunFileInfo, hf_hub_download
-from huggingface_hub.utils import _format_size, parse_hf_uri
-from huggingface_hub.utils._paths import filter_repo_objects
+from huggingface_hub.utils import _format_size, filter_repo_objects, parse_hf_uri
 
 from ._cli_utils import RepoIdArg, RepoType, RepoTypeOptionalOpt, RevisionOpt, TokenOpt
 from ._framework import Argument, Option
@@ -39,49 +38,19 @@ DOWNLOAD_EXAMPLES = [
 ]
 
 
-def _warn_for_missing_filenames(
-    *,
-    repo_id: str,
-    repo_type: str,
-    revision: str | None,
-    filenames: list[str],
-    result: str | DryRunFileInfo | list[DryRunFileInfo],
-    cache_dir: str | None,
-    local_dir: str | None,
+def _warn_missing_filenames(
+    filenames: list[str], result: str | DryRunFileInfo | list[DryRunFileInfo], repo_id: str, repo_type: str, **kwargs
 ) -> None:
-    """Warn when explicit file or subfolder arguments match no files in the repository."""
-    patterns = {
-        filename: f"{filename.rstrip('/')}/**" if filename.endswith("/") else filename
-        for filename in filenames
-        if not has_magic(filename)
-    }
-    if not patterns:
-        return
-
+    """Warn about explicit (non-glob) filenames or subfolders that matched no file in the repo."""
     if isinstance(result, list):
         repo_files = [file.filename for file in result]
-    elif isinstance(result, DryRunFileInfo):
-        repo_files = [result.filename]
     else:
-        try:
-            repo_files = [
-                file.path
-                for file in get_cached_repo_tree(
-                    repo_id=repo_id,
-                    repo_type=repo_type,
-                    revision=revision,
-                    cache_dir=cache_dir,
-                    local_dir=local_dir,
-                )
-            ]
+        try:  # tree listing cached by `snapshot_download` (no extra call)
+            repo_files = [file.path for file in get_cached_repo_tree(repo_id, repo_type=repo_type, **kwargs)]
         except CachedRepoTreeNotFoundError:
-            # Older or offline cache entries may not have a tree listing to inspect.
             return
-
     missing = [
-        filename
-        for filename, pattern in patterns.items()
-        if next(filter_repo_objects(repo_files, allow_patterns=[pattern]), None) is None
+        f for f in filenames if not has_magic(f) and not any(filter_repo_objects(repo_files, allow_patterns=[f]))
     ]
     if missing:
         out.warning(f"File(s) not found in {repo_type} '{repo_id}', skipped: {', '.join(missing)}")
@@ -276,14 +245,8 @@ def download(
         out.table(items)
 
     result = run_download()
-    if filenames and (len(filenames) > 1 or filenames[0].endswith("/")):
-        _warn_for_missing_filenames(
-            repo_id=repo_id,
-            repo_type=repo_type_str,
-            revision=revision,
-            filenames=filenames,
-            result=result,
-            cache_dir=cache_dir,
-            local_dir=local_dir,
+    if filenames and len(filenames) > 1:  # single file/folder: already an error or a "No files matched" warning
+        _warn_missing_filenames(
+            filenames, result, repo_id, repo_type_str, revision=revision, cache_dir=cache_dir, local_dir=local_dir
         )
     _print_result(result)
