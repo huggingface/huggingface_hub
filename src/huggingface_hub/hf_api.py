@@ -387,6 +387,7 @@ class TransformersInfo(dict):
 class SafeTensorsInfo(dict):
     parameters: dict[str, int]
     total: int
+    total_file_size: int | None = None
 
     def __post_init__(self):  # hack to make SafeTensorsInfo backward compatible
         self.update(asdict(self))
@@ -1034,6 +1035,7 @@ class ModelInfo:
             SafeTensorsInfo(
                 parameters=safetensors["parameters"],
                 total=safetensors["total"],
+                total_file_size=safetensors.get("totalFileSize"),
             )
             if safetensors
             else None
@@ -1372,6 +1374,8 @@ class KernelInfo:
             Repo SHA at this particular revision.
         hash_algorithm (`Literal["sha1", "sha256"]`, *optional*):
             Object format of the kernel's git repository, which sets the length of its commit and blob OIDs.
+        storage_version (`int`, *optional*):
+            Storage backend version of the kernel repo on the Hub (e.g. `2` for Xet V2 repositories).
     """
 
     id: str
@@ -1383,6 +1387,7 @@ class KernelInfo:
     private: bool | None
     sha: str | None
     hash_algorithm: Literal["sha1", "sha256"] | None
+    storage_version: int | None
 
     def __init__(self, **kwargs):
         self.id = kwargs.pop("id")
@@ -1395,6 +1400,7 @@ class KernelInfo:
         self.private = kwargs.pop("private", None)
         self.sha = kwargs.pop("sha", None)
         self.hash_algorithm = kwargs.pop("hashAlgorithm", None)
+        self.storage_version = kwargs.pop("storageVersion", None)
 
         # future compatibility
         self.__dict__.update(**kwargs)

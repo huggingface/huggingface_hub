@@ -18,6 +18,7 @@ $ hf [OPTIONS] [COMMAND] [ARGS]...
 **Options**:
 
 * `--skills`: Print the `hf-cli` SKILL.md to stdout (alias for `hf skills preview`).
+* `--profile TEXT`: Name of the stored OAuth token to use (`oauth-<profile>`), e.g. an agent's name. Accepted by any command. Defaults to the `HF_PROFILE` environment variable.
 * `--install-completion`: Install completion for the current shell.
 * `--show-completion`: Show completion for the current shell, to copy it or customize the installation.
 * `--help`: Show this message and exit.
@@ -207,6 +208,7 @@ $ hf auth switch [OPTIONS]
 **Options**:
 
 * `--token-name TEXT`: Name of the token to switch to
+* `--profile TEXT`: Profile to switch to, i.e. the stored OAuth token `oauth-<profile>`. Unlike the global `--profile`, this makes it the active token for all subsequent commands.
 * `--add-to-git-credential / --no-add-to-git-credential`: Save to git credential helper. Useful only if you plan to run git commands directly.  [default: no-add-to-git-credential]
 * `--help`: Show this message and exit.
 
@@ -214,6 +216,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf auth switch
+  $ hf auth switch --profile Wauplin
   $ hf auth switch --token-name my-token
 
 Learn more
