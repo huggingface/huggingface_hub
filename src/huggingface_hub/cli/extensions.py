@@ -238,6 +238,7 @@ def extension_exec(
     if not executable_path.is_file():
         raise CLIError(f"Extension '{short_name}' is not installed.")
 
+    _warn_if_profile_flag(short_name, list(ctx.args))
     _check_extension_update(short_name)
     exit_code = _execute_extension_binary(executable_path=executable_path, args=list(ctx.args))
     raise click.exceptions.Exit(code=exit_code)

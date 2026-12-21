@@ -265,6 +265,11 @@ def auth_list() -> None:
         logger.warning(
             "\nNote: Environment variable `HF_TOKEN` is set and is the current active token independently from the stored tokens listed above."
         )
+    elif current_token_name is None and _auth._PROFILE is not None:
+        logger.warning(
+            f"\nNote: {_auth._profile_not_found_message(_auth._PROFILE)} No token is used: `HF_TOKEN` and the active"
+            " token are ignored when a profile is selected."
+        )
     elif current_token_name is None:
         logger.warning(
             "\nNote: No active token is set and no environment variable `HF_TOKEN` is found. Use `hf auth login` to log in."
