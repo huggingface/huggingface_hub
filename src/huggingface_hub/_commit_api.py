@@ -400,25 +400,9 @@ def _upload_files(
     The Xet path does not require any Python-side sha256 computation: hashing happens inside `hf_xet`
     while chunking the files (single read pass) and is backfilled on the operations afterwards.
     """
-    # Large files of Xet V2 repos are always uploaded with Xet (the LFS protocol is not supported)
-    xet_additions = [op for op in additions if op._upload_mode == "xet"]
-    other_additions = [op for op in additions if op._upload_mode != "xet"]
-    if xet_additions:
-        _upload_xet_files(
-            additions=xet_additions,
-            repo_type=repo_type,
-            repo_id=repo_id,
-            headers=headers,
-            endpoint=endpoint,
-            revision=revision,
-            create_pr=create_pr,
-        )
-    if not other_additions:
-        return
-
     if is_xet_available():
         _upload_xet_files(
-            additions=other_additions,
+            additions=additions,
             repo_type=repo_type,
             repo_id=repo_id,
             headers=headers,
@@ -428,12 +412,16 @@ def _upload_files(
         )
         return
 
+    # Large files of Xet V2 repos can only be uploaded with Xet (the LFS protocol is not supported)
+    if any(op._upload_mode == "xet" for op in additions):
+        raise ValueError(f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet.")
+
     # Legacy LFS path: sha256 is required by the LFS batch endpoint => compute missing ones (in parallel).
-    _compute_missing_sha256s(other_additions, num_threads=num_threads)
+    _compute_missing_sha256s(additions, num_threads=num_threads)
 
     lfs_actions: list[dict[str, Any]] = []
     lfs_oid2addop: dict[str, CommitOperationAdd] = {}
-    for chunk in chunk_iterable(other_additions, chunk_size=UPLOAD_BATCH_MAX_NUM_FILES):
+    for chunk in chunk_iterable(additions, chunk_size=UPLOAD_BATCH_MAX_NUM_FILES):
         chunk_list = [op for op in chunk]
         actions_chunk, errors_chunk, _ = post_lfs_batch_info(
             upload_infos=[op.upload_info for op in chunk_list],
