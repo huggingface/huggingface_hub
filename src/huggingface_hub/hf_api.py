@@ -15247,17 +15247,6 @@ class HfApi:
         all_copies: list[tuple[str, str, str, str]] = []
         pending_downloads: list[tuple[str, str]] = []
 
-        def _resolve_target_path(src_file_path: str, src_root_path: str | None, is_single_file: bool) -> str:
-            return _resolve_copy_target_path(
-                src_file_path,
-                src_root_path,
-                is_single_file,
-                destination_path,
-                destination_is_directory,
-                destination_exists_as_directory,
-                merge_contents,
-            )
-
         def _add_repo_file(file: RepoFile, target_path: str) -> None:
             if file.xet_hash is not None:
                 all_copies.append((source.type, source.id, file.xet_hash, target_path))
