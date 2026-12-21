@@ -387,6 +387,7 @@ class TransformersInfo(dict):
 class SafeTensorsInfo(dict):
     parameters: dict[str, int]
     total: int
+    total_file_size: int | None = None
 
     def __post_init__(self):  # hack to make SafeTensorsInfo backward compatible
         self.update(asdict(self))
@@ -1034,6 +1035,7 @@ class ModelInfo:
             SafeTensorsInfo(
                 parameters=safetensors["parameters"],
                 total=safetensors["total"],
+                total_file_size=safetensors.get("totalFileSize"),
             )
             if safetensors
             else None

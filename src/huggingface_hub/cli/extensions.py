@@ -238,6 +238,7 @@ def extension_exec(
     if not executable_path.is_file():
         raise CLIError(f"Extension '{short_name}' is not installed.")
 
+    _warn_if_profile_flag(short_name, list(ctx.args))
     _check_extension_update(short_name)
     exit_code = _execute_extension_binary(executable_path=executable_path, args=list(ctx.args))
     raise click.exceptions.Exit(code=exit_code)
@@ -366,8 +367,25 @@ def dispatch_unknown_top_level_extension(args: list[str], known_commands: set[st
     if executable_path is None or not executable_path.is_file():
         return None
 
+    extension_args = list(args[1:])
+    _warn_if_profile_flag(short_name, extension_args)
     _check_extension_update(short_name)
-    return _execute_extension_binary(executable_path=executable_path, args=list(args[1:]))
+    return _execute_extension_binary(executable_path=executable_path, args=extension_args)
+
+
+def _warn_if_profile_flag(short_name: str, extension_args: list[str]) -> None:
+    """Warn that `--profile` is not applied to extensions: they run in a subprocess, only `HF_PROFILE` reaches them."""
+    ctx = click.get_current_context(silent=True)
+    profile = ctx.find_root().params.get("profile") if ctx is not None else None
+    for i, arg in enumerate(extension_args):
+        if arg == "--profile" and i + 1 < len(extension_args):
+            profile = extension_args[i + 1]
+        elif arg.startswith("--profile="):
+            profile = arg.removeprefix("--profile=")
+    if profile is None:
+        return
+    out.warning(f"`--profile` is not applied to extensions: 'hf {short_name}' does not run with profile '{profile}'.")
+    out.hint(f"Use the `HF_PROFILE` environment variable instead: HF_PROFILE={profile} hf {short_name} ...")
 
 
 def _check_extension_update(short_name: str) -> None:

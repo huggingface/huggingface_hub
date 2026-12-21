@@ -14,13 +14,14 @@
 """Contains command to download files from the Hub with the CLI."""
 
 import warnings
+from glob import has_magic
 from typing import Annotated
 
 from huggingface_hub import constants
-from huggingface_hub._snapshot_download import snapshot_download
-from huggingface_hub.errors import CLIError
+from huggingface_hub._snapshot_download import get_cached_repo_tree, snapshot_download
+from huggingface_hub.errors import CachedRepoTreeNotFoundError, CLIError
 from huggingface_hub.file_download import DryRunFileInfo, hf_hub_download
-from huggingface_hub.utils import _format_size, parse_hf_uri
+from huggingface_hub.utils import _format_size, filter_repo_objects, parse_hf_uri
 
 from ._cli_utils import RepoIdArg, RepoType, RepoTypeOptionalOpt, RevisionOpt, TokenOpt
 from ._framework import Argument, Option
@@ -35,6 +36,24 @@ DOWNLOAD_EXAMPLES = [
     "hf download HuggingFaceM4/FineVision art/ --repo-type dataset",
     "hf download hf://datasets/HuggingFaceH4/ultrachat_200k",
 ]
+
+
+def _warn_missing_filenames(
+    filenames: list[str], result: str | DryRunFileInfo | list[DryRunFileInfo], repo_id: str, repo_type: str, **kwargs
+) -> None:
+    """Warn about explicit (non-glob) filenames or subfolders that matched no file in the repo."""
+    if isinstance(result, list):
+        repo_files = [file.filename for file in result]
+    else:
+        try:  # tree listing cached by `snapshot_download` (no extra call)
+            repo_files = [file.path for file in get_cached_repo_tree(repo_id, repo_type=repo_type, **kwargs)]
+        except CachedRepoTreeNotFoundError:
+            return
+    missing = [
+        f for f in filenames if not has_magic(f) and not any(filter_repo_objects(repo_files, allow_patterns=[f]))
+    ]
+    if missing:
+        out.warning(f"File(s) not found in {repo_type} '{repo_id}', skipped: {', '.join(missing)}")
 
 
 def download(
@@ -225,4 +244,9 @@ def download(
         ]
         out.table(items)
 
-    _print_result(run_download())
+    result = run_download()
+    if filenames and len(filenames) > 1:  # single file/folder: already an error or a "No files matched" warning
+        _warn_missing_filenames(
+            filenames, result, repo_id, repo_type_str, revision=revision, cache_dir=cache_dir, local_dir=local_dir
+        )
+    _print_result(result)
