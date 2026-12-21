@@ -29,7 +29,7 @@ from huggingface_hub.file_download import (
     hf_hub_download,
     hf_hub_url,
 )
-from huggingface_hub.utils import build_hf_headers
+from huggingface_hub.utils import build_hf_headers, get_session, hf_raise_for_status
 
 from .testing_constants import ENDPOINT_STAGING, TOKEN
 from .testing_utils import repo_name
@@ -419,3 +419,65 @@ class TestXetE2E:
         with open(incomplete_path, "rb") as f:
             downloaded_content = f.read()
         assert downloaded_content == self.bin_content
+
+
+@pytest.fixture
+def xet_v2_repo_id(api):
+    # Xet V2 repos (no LFS sha256) are created with the hidden `storageVersion` field
+    name = repo_name(prefix="xet-v2")
+    response = get_session().post(
+        f"{api.endpoint}/api/repos/create",
+        json={"name": name, "type": "model", "storageVersion": 2},
+        headers=build_hf_headers(token=TOKEN),
+    )
+    hf_raise_for_status(response)
+    repo_id = response.json()["name"]
+    yield repo_id
+    api.delete_repo(repo_id=repo_id)
+
+
+class TestXetV2Upload:
+    def test_upload_download_roundtrip(self, api, tmp_path, xet_v2_repo_id):
+        path_content = os.urandom(1024 * 1024)
+        fileobj_content = os.urandom(1024 * 1024)
+        (tmp_path / "from_path.bin").write_bytes(path_content)
+        api.create_commit(
+            repo_id=xet_v2_repo_id,
+            operations=[
+                CommitOperationAdd(path_in_repo="from_path.bin", path_or_fileobj=tmp_path / "from_path.bin"),
+                CommitOperationAdd(path_in_repo="from_fileobj.bin", path_or_fileobj=BytesIO(fileobj_content)),
+            ],
+            commit_message="Upload to Xet V2 repo",
+        )
+
+        # Committed by Xet hash, without LFS sha256
+        for info in api.get_paths_info(xet_v2_repo_id, ["from_path.bin", "from_fileobj.bin"]):
+            assert info.xet_hash is not None
+            assert info.lfs is None
+
+        for filename, content in [("from_path.bin", path_content), ("from_fileobj.bin", fileobj_content)]:
+            path = hf_hub_download(
+                xet_v2_repo_id, filename, cache_dir=tmp_path / "cache", endpoint=api.endpoint, token=TOKEN
+            )
+            assert Path(path).read_bytes() == content
+
+        # Unchanged file is not committed again
+        commit = api.upload_file(
+            path_or_fileobj=tmp_path / "from_path.bin", path_in_repo="from_path.bin", repo_id=xet_v2_repo_id
+        )
+        assert commit.oid == api.repo_info(xet_v2_repo_id).sha
+
+    def test_upload_folder_roundtrip(self, api, tmp_path, xet_v2_repo_id):
+        content = os.urandom(1024 * 1024)
+        (tmp_path / "folder").mkdir()
+        (tmp_path / "folder" / "weights.bin").write_bytes(content)
+        api.upload_folder(folder_path=tmp_path / "folder", repo_id=xet_v2_repo_id)
+
+        [info] = api.get_paths_info(xet_v2_repo_id, ["weights.bin"])
+        assert info.xet_hash is not None
+        assert info.lfs is None
+
+        path = hf_hub_download(
+            xet_v2_repo_id, "weights.bin", cache_dir=tmp_path / "cache", endpoint=api.endpoint, token=TOKEN
+        )
+        assert Path(path).read_bytes() == content

@@ -42,7 +42,8 @@ if TYPE_CHECKING:
 logger = logging.get_logger(__name__)
 
 
-UploadMode = Literal["lfs", "regular"]
+# "xet": large file of a Xet V2 repo, committed by its Xet hash instead of its sha256
+UploadMode = Literal["lfs", "regular", "xet"]
 
 # Max is 1,000 per request on the Hub for HfApi.get_paths_info
 # Otherwise we get:
@@ -179,8 +180,11 @@ class CommitOperationAdd:
 
     # Internal attributes
 
-    # set to "lfs" or "regular" once known
+    # set to "lfs", "regular" or "xet" once known
     _upload_mode: UploadMode | None = field(init=False, repr=False, default=None)
+
+    # set to the Xet hash of the file once uploaded with Xet
+    _xet_hash: str | None = field(init=False, repr=False, default=None)
 
     # set to True if .gitignore rules prevent the file from being uploaded as LFS
     # (server-side check)
@@ -300,6 +304,7 @@ class CommitOperationAdd:
         If the file did not change, we won't upload it again to prevent empty commits.
 
         For LFS files, the OID corresponds to the SHA256 of the file content (used a LFS ref).
+        For large files of a Xet V2 repo, the OID is the Xet hash of the file content (known once uploaded).
         For regular files, the OID corresponds to the git hash of the file content: SHA-1, or SHA-256 when the remote OID
         comes from a SHA-256 repo.
         Note: this is slightly different to git OID computation since the oid of an LFS file is usually the git-SHA1 of the
@@ -310,6 +315,8 @@ class CommitOperationAdd:
             return None
         elif self._upload_mode == "lfs":
             return self.upload_info.sha256.hex()
+        elif self._upload_mode == "xet":
+            return self._xet_hash
         else:
             # Regular file => no need to read by chunk since the file is guaranteed to be <=5MB.
             with self.as_file() as file:
@@ -414,6 +421,10 @@ def _upload_files(
             create_pr=create_pr,
         )
         return
+
+    # Large files of Xet V2 repos can only be uploaded with Xet (the LFS protocol is not supported)
+    if any(op._upload_mode == "xet" for op in additions):
+        raise ValueError(f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet.")
 
     # Legacy LFS path: sha256 is required by the LFS batch endpoint => compute missing ones (in parallel).
     _compute_missing_sha256s(additions, num_threads=num_threads)
@@ -652,7 +663,10 @@ def _upload_xet_files(
     def _sha256_arg(op: CommitOperationAdd):
         # If the sha256 is already known, pass it to avoid recomputation. Otherwise let hf_xet
         # compute it while chunking the file (single read pass) and backfill it afterwards.
-        return op.upload_info.sha256.hex() if op.upload_info.is_hashed else hf_xet.COMPUTE_SHA256
+        # Xet V2 repos commit by Xet hash: no need for a sha256.
+        if op.upload_info.is_hashed:
+            return op.upload_info.sha256.hex()
+        return hf_xet.SKIP_SHA256 if op._upload_mode == "xet" else hf_xet.COMPUTE_SHA256
 
     try:
         from .utils import are_progress_bars_disabled
@@ -689,9 +703,11 @@ def _upload_xet_files(
 
         results.extend((op, handle.result()) for op, handle in handles)
 
-        # Backfill sha256 computed by hf_xet (needed later for the commit payload).
+        # Backfill sha256 and Xet hash computed by hf_xet (needed later for the commit payload).
         for op, result in results:
-            if not op.upload_info.is_hashed:
+            if op._upload_mode == "xet":
+                op._xet_hash = result.xet_info.hash
+            elif not op.upload_info.is_hashed:
                 op.upload_info.sha256 = bytes.fromhex(result.xet_info.sha256)
     except KeyboardInterrupt:
         abort_xet_session()
@@ -710,7 +726,7 @@ def _validate_preupload_info(preupload_info: dict):
             isinstance(file_info, dict)
             and isinstance(file_info.get("path"), str)
             and isinstance(file_info.get("uploadMode"), str)
-            and (file_info["uploadMode"] in ("lfs", "regular"))
+            and (file_info["uploadMode"] in ("lfs", "regular", "xet"))
         ):
             raise ValueError("preupload_info is improperly formatted:")
     return preupload_info
@@ -775,6 +791,8 @@ def _fetch_upload_modes(
         }
         if gitignore_content is not None:
             payload["gitIgnore"] = gitignore_content
+        # Always sent, so that uploads to Xet V2 repos fail early (see below) when Xet is not available
+        payload["supportsXetUploadMode"] = True
 
         resp = http_backoff(
             "POST",
@@ -787,7 +805,25 @@ def _fetch_upload_modes(
         preupload_info = _validate_preupload_info(resp.json())
         upload_modes.update(**{file["path"]: file["uploadMode"] for file in preupload_info["files"]})
         should_ignore_info.update(**{file["path"]: file["shouldIgnore"] for file in preupload_info["files"]})
-        oid_info.update(**{file["path"]: file.get("oid") for file in preupload_info["files"]})
+        # Xet V2 repos return the Xet hash of existing large files instead of their oid
+        oid_info.update(
+            **{
+                file["path"]: file.get("xetHash") if file["uploadMode"] == "xet" else file.get("oid")
+                for file in preupload_info["files"]
+            }
+        )
+
+        # Large files of Xet V2 repos can only be uploaded with Xet: fail before hashing or uploading anything
+        if not is_xet_available() and any(
+            file["uploadMode"] == "xet" and not file["shouldIgnore"] for file in preupload_info["files"]
+        ):
+            if constants.HF_HUB_DISABLE_XET:
+                hint = "Unset the `HF_HUB_DISABLE_XET` environment variable to upload to this repository."
+            else:
+                hint = "Install `hf_xet` to upload to this repository: `pip install -U hf_xet`."
+            raise ValueError(
+                f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet. {hint}"
+            )
 
     # Set upload mode for each addition operation
     for addition in additions:
@@ -1009,6 +1045,19 @@ def _prepare_commit_payload(
                     "path": operation.path_in_repo,
                     "algo": "sha256",
                     "oid": operation.upload_info.sha256.hex(),
+                    "size": operation.upload_info.size,
+                },
+            }
+        # 2.b. Case adding a large file to a Xet V2 repo (committed by Xet hash)
+        elif isinstance(operation, CommitOperationAdd) and operation._upload_mode == "xet":
+            if operation._xet_hash is None:
+                raise ValueError(f"Missing Xet hash for '{operation.path_in_repo}'. Was the file uploaded?")
+            yield {
+                "key": "lfsFile",
+                "value": {
+                    "path": operation.path_in_repo,
+                    "algo": "xet",
+                    "oid": operation._xet_hash,
                     "size": operation.upload_info.size,
                 },
             }
