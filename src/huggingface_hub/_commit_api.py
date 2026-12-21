@@ -781,8 +781,8 @@ def _fetch_upload_modes(
         }
         if gitignore_content is not None:
             payload["gitIgnore"] = gitignore_content
-        if is_xet_available():
-            payload["supportsXetUploadMode"] = True
+        # Always sent, so that uploads to Xet V2 repos fail early (see below) when Xet is not available
+        payload["supportsXetUploadMode"] = True
 
         resp = http_backoff(
             "POST",
@@ -802,6 +802,18 @@ def _fetch_upload_modes(
                 for file in preupload_info["files"]
             }
         )
+
+        # Large files of Xet V2 repos can only be uploaded with Xet: fail before hashing or uploading anything
+        if not is_xet_available() and any(
+            file["uploadMode"] == "xet" and not file["shouldIgnore"] for file in preupload_info["files"]
+        ):
+            if constants.HF_HUB_DISABLE_XET:
+                hint = "Unset the `HF_HUB_DISABLE_XET` environment variable to upload to this repository."
+            else:
+                hint = "Install `hf_xet` to upload to this repository: `pip install -U hf_xet`."
+            raise ValueError(
+                f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet. {hint}"
+            )
 
     # Set upload mode for each addition operation
     for addition in additions:
