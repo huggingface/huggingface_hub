@@ -819,15 +819,17 @@ def _fetch_upload_modes(
             }
         )
 
-    # Large files of Xet V2 repos can only be uploaded with Xet: fail before hashing or uploading anything
-    if not is_xet_available() and any(mode == "xet" for mode in upload_modes.values()):
-        if constants.HF_HUB_DISABLE_XET:
-            hint = "Unset the `HF_HUB_DISABLE_XET` environment variable to upload to this repository."
-        else:
-            hint = "Install `hf_xet` to upload to this repository: `pip install -U hf_xet`."
-        raise ValueError(
-            f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet. {hint}"
-        )
+        # Large files of Xet V2 repos can only be uploaded with Xet: fail before hashing or uploading anything
+        if not is_xet_available() and any(
+            file["uploadMode"] == "xet" and not file["shouldIgnore"] for file in preupload_info["files"]
+        ):
+            if constants.HF_HUB_DISABLE_XET:
+                hint = "Unset the `HF_HUB_DISABLE_XET` environment variable to upload to this repository."
+            else:
+                hint = "Install `hf_xet` to upload to this repository: `pip install -U hf_xet`."
+            raise ValueError(
+                f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet. {hint}"
+            )
 
     # Set upload mode for each addition operation
     for addition in additions:
