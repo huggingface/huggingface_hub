@@ -62,10 +62,10 @@ pip install huggingface_hub
 
 Wenn Sie möchten, können Sie es auch mit [conda](https://huggingface.co/docs/huggingface_hub/en/installation#install-with-conda) installieren.
 
-Um das Paket standardmäßig minimal zu halten, kommt `huggingface_hub` mit optionalen Abhängigkeiten, die für einige Anwendungsfälle nützlich sind. Zum Beispiel, wenn Sie ein vollständiges Erlebnis für Inferenz möchten, führen Sie den folgenden Befehl aus:
+Um das Paket standardmäßig minimal zu halten, kommt `huggingface_hub` mit optionalen Abhängigkeiten, die für einige Anwendungsfälle nützlich sind. Zum Beispiel, wenn Sie das MCP-Modul verwenden möchten, führen Sie den folgenden Befehl aus:
 
 ```bash
-pip install huggingface_hub[inference]
+pip install "huggingface_hub[mcp]"
 ```
 
 Um mehr über die Installation und optionale Abhängigkeiten zu erfahren, sehen Sie sich bitte den [Installationsleitfaden](https://huggingface.co/docs/huggingface_hub/en/installation) an.
