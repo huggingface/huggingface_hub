@@ -10,7 +10,7 @@ from threading import Lock, Thread
 from typing import Optional
 
 from ._commit_api import CommitOperationAdd
-from .hf_api import DEFAULT_IGNORE_PATTERNS, CommitInfo, HfApi
+from .hf_api import DEFAULT_IGNORE_PATTERNS, CommitInfo, HfApi, _precompose_unicode
 from .utils import filter_repo_objects
 
 
@@ -222,7 +222,7 @@ class CommitScheduler:
 
             # List files from folder (taken from `_prepare_upload_folder_additions`)
             relpath_to_abspath = {
-                path.relative_to(self.folder_path).as_posix(): path
+                _precompose_unicode(path.relative_to(self.folder_path).as_posix()): path
                 for path in sorted(self.folder_path.glob("**/*"))  # sorted to be deterministic
                 if path.is_file()
             }
