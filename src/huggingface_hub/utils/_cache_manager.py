@@ -787,14 +787,12 @@ def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
             continue
         if repo_path.name == _shared_blobs.SHARED_BLOBS_DIR_NAME and _shared_blobs.is_shared_blobs_dir(repo_path):
             continue
-        # A repo folder holding only `refs/` and `.no_exist/` markers (e.g. left by a download of a missing file)
-        # has nothing to report: it is not corrupted.
-        if _is_marker_only_repo(repo_path):
-            continue
         try:
             repos.add(_scan_cached_repo(repo_path))
         except CorruptedCacheException as e:
-            warnings.append(e)
+            # Nothing cached yet (e.g. after downloading a missing file): not corrupted, nothing to report.
+            if not _is_marker_only_repo(repo_path):
+                warnings.append(e)
 
     # Per-repo sizes stay logical. The cache-wide total counts each shared payload once, including
     # store-only payloads no repo references anymore.
@@ -841,17 +839,13 @@ def _scan_incomplete_files(cache_dir: Path) -> frozenset[CachedIncompleteFileInf
 
 
 def _is_marker_only_repo(repo_path: Path) -> bool:
-    """Whether a validly named repo folder has no snapshots and no blobs, only `refs/` / `.no_exist/` markers (the latter must exist)."""
-    if not repo_path.is_dir() or "--" not in repo_path.name:
+    """Whether a repo folder holds nothing but `refs/`, `.no_exist/` and an empty `snapshots/` (all optional)."""
+    prefix, sep, _ = repo_path.name.partition("--")
+    if not repo_path.is_dir() or not sep or prefix not in REPO_TYPES_MAPPING:
         return False
-    if repo_path.name.split("--", maxsplit=1)[0] not in REPO_TYPES_MAPPING:
+    if any(p.name not in ("refs", "snapshots", ".no_exist", *FILES_TO_IGNORE) for p in repo_path.iterdir()):
         return False
-    if (repo_path / "snapshots").exists():
-        return False
-    if not (repo_path / ".no_exist").is_dir():
-        return False
-    blobs_path = repo_path / "blobs"
-    return not blobs_path.is_dir() or not any(blobs_path.iterdir())
+    return not any((repo_path / "snapshots").glob("*"))
 
 
 def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
