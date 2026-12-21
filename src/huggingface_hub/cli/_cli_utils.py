@@ -193,6 +193,8 @@ class HFCliTyperGroup(HfGroup):
         # flags (--format / --json / -q / --quiet / --no-truncate) from its args before click parses
         # them.  Group resolution is recursive — leaves (and only leaves) need this.
         if resolved_cmd is not None and not isinstance(resolved_cmd, click.Group):
+            if not _is_pass_through(resolved_cmd) and not _has_local_profile_option(resolved_cmd):
+                _consume_profile_flag(sub_args)
             _consume_format_flags_for_leaf(resolved_cmd, sub_args)
 
         return name, resolved_cmd, sub_args
@@ -545,6 +547,43 @@ def _consume_no_truncate_flags(args: list[str]) -> bool:
             raise click.UsageError("Option '--no-truncate' does not take a value.")
         i += 1
     return no_truncate
+
+
+def set_profile(profile: str | None) -> None:
+    """Use the stored OAuth token `oauth-<profile>` for this command (global `--profile` flag)."""
+    if profile is None:
+        return
+    from huggingface_hub.utils._auth import _set_profile
+
+    try:
+        _set_profile(profile)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+
+
+def _has_local_profile_option(cmd: click.Command) -> bool:
+    """Return True if the command defines its own --profile (e.g. 'hf auth switch --profile', which switches to it)."""
+    return any(isinstance(param, click.Option) and "--profile" in param.opts for param in cmd.params)
+
+
+def _consume_profile_flag(args: list[str]) -> None:
+    """Strip the global '--profile <name>' flag from a leaf command's args and apply it."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            break  # everything after '--' is a positional literal
+        if arg == "--profile":
+            if i + 1 >= len(args):
+                raise click.UsageError("Option '--profile' requires a value.")
+            set_profile(args[i + 1])
+            del args[i : i + 2]
+            continue
+        if arg.startswith("--profile="):
+            set_profile(arg[len("--profile=") :])
+            del args[i : i + 1]
+            continue
+        i += 1
 
 
 def _rewrite_legacy_shorthands(args: list[str], *, rewrite_json: bool, rewrite_quiet: bool) -> None:

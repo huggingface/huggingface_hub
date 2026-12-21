@@ -25,6 +25,7 @@ from huggingface_hub.cli._cli_utils import (
     LazyHfGroup,
     check_cli_update,
     fallback_typer_group_factory,
+    set_profile,
     typer_factory,
 )
 from huggingface_hub.cli._output import out
@@ -89,10 +90,18 @@ def app_callback(
             help="Print the `hf-cli` SKILL.md to stdout (alias for `hf skills preview`).",
         ),
     ] = False,
+    profile: Annotated[
+        str | None,
+        Option(
+            "--profile",
+            help="Name of the stored OAuth token to use (`oauth-<profile>`), e.g. an agent's name. Accepted by any"
+            " command. Defaults to the `HF_PROFILE` environment variable.",
+        ),
+    ] = None,
     install_completion: InstallCompletionOpt = False,
     show_completion: ShowCompletionOpt = False,
 ) -> None:
-    pass
+    set_profile(profile)
 
 
 _LAZY_COMMANDS: list[tuple[str, str, str, dict[str, Any]]] = [
