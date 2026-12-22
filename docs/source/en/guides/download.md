@@ -115,12 +115,24 @@ following example ignores the `.msgpack` and `.h5` file extensions:
 >>> snapshot_download(repo_id="lysandre/arxiv-nlp", ignore_patterns=["*.msgpack", "*.h5"])
 ```
 
-Finally, you can combine both to precisely filter your download. Here is an example to download all json and markdown
-files except `vocab.json`.
+You can combine both filters to download JSON and Markdown files while skipping vocabulary files.
+Patterns match paths relative to the repository root. For example, `"vocab.json"` excludes the file at the root
+but still downloads `onnx/vocab.json`. Add `"*/vocab.json"` to exclude copies in subfolders too.
 
 ```python
 >>> from huggingface_hub import snapshot_download
->>> snapshot_download(repo_id="gpt2", allow_patterns=["*.md", "*.json"], ignore_patterns="vocab.json")
+>>> snapshot_download(
+...     repo_id="openai-community/gpt2",
+...     allow_patterns=["*.md", "*.json"],
+...     ignore_patterns=["vocab.json", "*/vocab.json"],
+... )
+```
+
+On the command line, repeat `--include` and `--exclude` for each pattern. Quote the patterns so your shell
+doesn't expand them against local files. Use `--dry-run` to preview the selection before downloading:
+
+```bash
+hf download openai-community/gpt2 --include "*.md" --include "*.json" --exclude "vocab.json" --exclude "*/vocab.json" --dry-run
 ```
 
 ## Download file(s) to a local folder
