@@ -41,7 +41,7 @@ from ._sandbox_cache import (
 from ._space_api import Volume
 from .errors import HfHubHTTPError, JobNotFoundError, SandboxCommandError, SandboxError
 from .hf_api import HfApi, JobInfo
-from .utils import get_token, logging
+from .utils import get_session, get_token, hf_raise_for_status, logging
 from .utils._parsing import parse_duration
 
 
@@ -2582,9 +2582,15 @@ def _bootstrap_job_spec(
     # The digest-named object, not the mutable `sbx-server` alias: a fetch that names the
     # content it wants cannot be answered with different content, and the bootstrap re-checks
     # the digest anyway so a rewritten object is caught rather than executed.
-    server_object = f"sbx-server-{SANDBOX_SERVER_SHA256}"
-    job_env["SBX_SERVER_URL"] = f"{api.endpoint}/buckets/{constants.SANDBOX_SERVER_BUCKET}/resolve/{server_object}"
-    job_env["SBX_SERVER_SHA256"] = SANDBOX_SERVER_SHA256
+    # TODO: do not merge. Testing https://github.com/huggingface/sandbox-server/pull/38: its latest
+    # build, whose digest is published under the PR number. Pin the released digest instead.
+    bucket_url = f"{api.endpoint}/buckets/{constants.SANDBOX_SERVER_BUCKET}/resolve"
+    response = get_session().get(f"{bucket_url}/sbx-server-pr-38.sha256", follow_redirects=True)
+    hf_raise_for_status(response)
+    server_sha256 = response.text.strip()
+    server_object = f"sbx-server-{server_sha256}"
+    job_env["SBX_SERVER_URL"] = f"{bucket_url}/{server_object}"
+    job_env["SBX_SERVER_SHA256"] = server_sha256
     # Always mount the server bucket as a transparent fallback for images without wget/curl.
     # It's only read (paying the ~2-3s FUSE cost) when the bootstrap script can't download.
     job_env["SBX_SERVER_MOUNT"] = _SERVER_MOUNT_PATH
