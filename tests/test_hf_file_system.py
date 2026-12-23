@@ -467,6 +467,11 @@ class _HfFileSystemBaseRWTests(_HfFileSystemBaseTests):
         self.hffs.rm_file(self.text_file)
         assert self.hffs.glob(self.hf_path + "/data/*") == [self.hf_path + "/data/binary_data.bin"]
 
+    def test_remove_list_of_files(self):
+        self.hffs.rm([self.text_file, self.hf_path + "/data/binary_data.bin"])
+        assert not self.hffs.exists(self.text_file)
+        assert not self.hffs.exists(self.hf_path + "/data/binary_data.bin")
+
     def test_remove_directory(self):
         self.hffs.rm(self.hf_path + "/data", recursive=True)
         assert self.hf_path + "/data" not in self.hffs.ls(self.hf_path)
@@ -983,6 +988,48 @@ def test_open_exclusive_create_missing_file_uploads():
         with fs.open("hf://datasets/username/my_dataset/file.txt", "xb") as f:
             f.write(b"first")
         upload_mock.assert_called_once()
+
+
+def test_rm_list_groups_by_target():
+    fs = HfFileSystem(skip_instance_cache=True)
+    with (
+        mock_bucket_info(fs),
+        mock_repo_info(fs),
+        patch.object(fs, "info", return_value={"type": "file"}),
+        patch.object(fs._api, "batch_bucket_files") as batch_mock,
+        patch.object(fs._api, "create_commit") as commit_mock,
+    ):
+        fs.rm([])
+        with fs.transaction:
+            with pytest.raises(NotImplementedError):
+                fs.rm(["hf://buckets/username/my_bucket/a.txt", "hf://datasets/username/my_dataset/b.txt"])
+        batch_mock.assert_not_called()
+        commit_mock.assert_not_called()
+
+        fs.rm(
+            [
+                "hf://buckets/username/my_bucket/a.txt",
+                "buckets/username/my_bucket/a.txt",
+                "hf://datasets/username/my_dataset/b.txt",
+            ]
+        )
+    batch_mock.assert_called_once_with("username/my_bucket", delete=["a.txt"])
+    commit_mock.assert_called_once()
+    assert [op.path_in_repo for op in commit_mock.call_args.kwargs["operations"]] == ["b.txt"]
+    assert commit_mock.call_args.kwargs["commit_message"] == "Delete 1 file"
+
+    # Partial failure across targets still invalidates cache for already-deleted bucket path
+    fs.dircache["buckets/username/my_bucket"] = [{"name": "buckets/username/my_bucket/a.txt", "type": "file"}]
+    with (
+        mock_bucket_info(fs),
+        mock_repo_info(fs),
+        patch.object(fs, "info", return_value={"type": "file"}),
+        patch.object(fs._api, "batch_bucket_files"),
+        patch.object(fs._api, "create_commit", side_effect=RuntimeError("commit failed")),
+    ):
+        with pytest.raises(RuntimeError, match="commit failed"):
+            fs.rm(["hf://buckets/username/my_bucket/a.txt", "hf://datasets/username/my_dataset/b.txt"])
+    assert "buckets/username/my_bucket" not in fs.dircache
 
 
 @pytest.mark.parametrize(
