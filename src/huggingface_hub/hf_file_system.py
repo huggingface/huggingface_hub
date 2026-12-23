@@ -742,14 +742,14 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
 
     def rm(
         self,
-        path: str,
+        path: str | list[str],
         recursive: bool = False,
         maxdepth: int | None = None,
         revision: str | None = None,
         **kwargs,
     ) -> None:
         """
-        Delete files from a repository.
+        Delete files from a repository or bucket.
 
         For more details, refer to [fsspec documentation](https://filesystem-spec.readthedocs.io/en/latest/api.html#fsspec.spec.AbstractFileSystem.rm).
 
@@ -757,8 +757,8 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
         > Note: When possible, use `HfApi.delete_file()` for better performance.
 
         Args:
-            path (`str`):
-                Path to delete.
+            path (`str` or `list[str]`):
+                Path or list of paths to delete.
             recursive (`bool`, *optional*):
                 If True, delete directory and all its contents. Defaults to False.
             maxdepth (`int`, *optional*):
@@ -767,31 +767,57 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
                 The git revision to delete from.
 
         """
-        resolved_path = self.resolve_path(path, revision=revision)
-        if self._intrans and isinstance(resolved_path, HfFileSystemResolvedRepositoryPath):
+        input_paths = [path] if isinstance(path, str) else list(path)
+        if not input_paths:
+            return
+        resolved_inputs = [self.resolve_path(p, revision=revision) for p in input_paths]
+        if self._intrans and any(isinstance(rp, HfFileSystemResolvedRepositoryPath) for rp in resolved_inputs):
             # See https://github.com/huggingface/huggingface_hub/issues/1733
             raise NotImplementedError("Transactional commits are only supported for buckets.")
-        paths = self.expand_path(path, recursive=recursive, maxdepth=maxdepth, revision=revision)
-        if isinstance(resolved_path, HfFileSystemResolvedBucketPath):
-            delete = [self.resolve_path(path).path for path in paths if not self.isdir(path)]
-            self._api.batch_bucket_files(resolved_path.bucket_id, delete=delete)
-        else:
-            paths_in_repo = [self.resolve_path(path).path for path in paths if not self.isdir(path)]
-            operations = [CommitOperationDelete(path_in_repo=path_in_repo) for path_in_repo in paths_in_repo]
-            commit_message = f"Delete {path} "
-            commit_message += "recursively " if recursive else ""
-            commit_message += f"up to depth {maxdepth} " if maxdepth is not None else ""
-            # TODO: use `commit_description` to list all the deleted paths?
-            self._api.create_commit(
-                repo_id=resolved_path.repo_id,
-                repo_type=resolved_path.repo_type,
-                token=self.token,
-                operations=operations,
-                revision=resolved_path.revision,
-                commit_message=kwargs.get("commit_message", commit_message),
-                commit_description=kwargs.get("commit_description"),
+
+        paths = self.expand_path(input_paths, recursive=recursive, maxdepth=maxdepth, revision=revision)
+        buckets: dict[str, list[str]] = {}
+        repos: dict[tuple[str, str, str], list[str]] = {}
+        for expanded_path in paths:
+            try:
+                if self.info(expanded_path, revision=revision)["type"] == "directory":
+                    continue
+            except OSError:
+                pass
+            rp = self.resolve_path(expanded_path, revision=revision)
+            if isinstance(rp, HfFileSystemResolvedBucketPath):
+                buckets.setdefault(rp.bucket_id, []).append(rp.path)
+            else:
+                repos.setdefault((rp.repo_type, rp.repo_id, rp.revision), []).append(rp.path_in_repo)
+
+        try:
+            for bucket_id, delete in buckets.items():
+                self._api.batch_bucket_files(bucket_id, delete=list(dict.fromkeys(delete)))
+
+            suffix = ("recursively " if recursive else "") + (
+                f"up to depth {maxdepth} " if maxdepth is not None else ""
             )
-        self.invalidate_cache(path=resolved_path.unresolve())
+            for (repo_type, repo_id, rev), paths_in_repo in repos.items():
+                unique_paths = list(dict.fromkeys(paths_in_repo))
+                operations = [CommitOperationDelete(path_in_repo=p) for p in unique_paths]
+                default_message = (
+                    f"Delete {path} {suffix}"
+                    if isinstance(path, str)
+                    else f"Delete {len(unique_paths)} {'file' if len(unique_paths) == 1 else 'files'} {suffix}".rstrip()
+                )
+                # TODO: use `commit_description` to list all the deleted paths?
+                self._api.create_commit(
+                    repo_id=repo_id,
+                    repo_type=repo_type,
+                    token=self.token,
+                    operations=operations,
+                    revision=rev,
+                    commit_message=kwargs.get("commit_message", default_message),
+                    commit_description=kwargs.get("commit_description"),
+                )
+        finally:
+            for rp in resolved_inputs:
+                self.invalidate_cache(path=rp.unresolve())
 
     def ls(
         self, path: str, detail: bool = True, refresh: bool = False, revision: str | None = None, **kwargs
