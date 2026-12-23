@@ -471,6 +471,14 @@ class _HfFileSystemBaseRWTests(_HfFileSystemBaseTests):
         self.hffs.rm(self.hf_path + "/data", recursive=True)
         assert self.hf_path + "/data" not in self.hffs.ls(self.hf_path)
 
+    def test_remove_directory_invalidates_nested_dircache(self):
+        nested = self.hf_path + "/data/nested/file.txt"
+        with self.hffs.open(nested, "wb") as f:
+            f.write(b"hello")
+        assert self.hffs.exists(nested)
+        self.hffs.rm(self.hf_path + "/data", recursive=True)
+        assert not self.hffs.exists(nested)
+
     def test_write_file(self):
         data = "new text data"
         with self.hffs.open(self.hf_path + "/data/new_text_data.txt", "w") as f:
