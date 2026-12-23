@@ -201,6 +201,10 @@ function New-VirtualEnvironment {
         if ($Force) {
             Write-Log "Virtual environment already exists; removing it since --force was passed" "WARNING"
             Remove-Item -Path $VENV_DIR -Recurse -Force
+        } elseif (-not (Test-Path (Join-Path $VENV_DIR ".hf_installer_marker"))) {
+            # A previous run failed partway through venv creation and left a broken directory behind
+            Write-Log "Virtual environment at $VENV_DIR is incomplete (missing .hf_installer_marker); recreating it" "WARNING"
+            Remove-Item -Path $VENV_DIR -Recurse -Force
         } else {
             Write-Log "Virtual environment already exists. Use -Force to recreate." "WARNING"
             Write-Log "Skipping virtual environment creation..."
@@ -229,7 +233,12 @@ function New-VirtualEnvironment {
     } else {
         & $PythonCmd -m venv $VENV_DIR
     }
-    if (-not $?) { throw "Failed to create virtual environment" }
+    if (-not $?) {
+        # venv creation can leave a partially created directory behind (e.g. when ensurepip is missing).
+        # Remove it so that a retry does not silently reuse a broken environment.
+        if (Test-Path $VENV_DIR) { Remove-Item -Path $VENV_DIR -Recurse -Force }
+        throw "Failed to create virtual environment"
+    }
 
     # Mark this installation as installer-managed
     $markerFile = Join-Path $VENV_DIR ".hf_installer_marker"
