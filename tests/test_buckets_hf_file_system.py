@@ -58,6 +58,13 @@ class TestHfFileSystemBucketRO(_HfFileSystemBucketChecks, _HfFileSystemBaseROTes
         with pytest.raises(FileNotFoundError):
             self.hffs.ls(colliding_path)
 
+    def test_info_under_file_raises_file_not_found(self):
+        child_of_file = f"{self.text_file}/child.txt"
+
+        assert not self.hffs.exists(child_of_file)
+        with pytest.raises(FileNotFoundError):
+            self.hffs.info(child_of_file)
+
     def test_list_empty_bucket(self):
         bucket_id = self.api.create_bucket(repo_name()).bucket_id
         try:

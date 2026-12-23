@@ -623,7 +623,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
                 self._bucket_exists_cache = {k: v for k, v in self._bucket_exists_cache.items() if v[0]}
                 return
             path = resolved_path.unresolve()
-            self._invalidate_dircache_ancestors(path)
+            self._invalidate_dircache_subtree(path)
 
             # Only clear repo cache if path is to repo root
             if not resolved_path.path:
@@ -643,6 +643,13 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             self.dircache.pop(path, None)
             path = self._parent(path)
 
+    def _invalidate_dircache_subtree(self, path: str) -> None:
+        """Drop the cached listing of a path (unresolved), its ancestors, and any cached descendants."""
+        prefix = path + "/"
+        for cached_path in [cached for cached in self.dircache if cached.startswith(prefix)]:
+            self.dircache.pop(cached_path, None)
+        self._invalidate_dircache_ancestors(path)
+
     def _invalidate_bucket_tree(self, bucket_id: str) -> None:
         """Drop every cached listing belonging to a bucket."""
         root = f"buckets/{bucket_id}"
@@ -661,10 +668,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
         """
         root = f"buckets/{bucket_id}"
         for change in changes:
-            path = f"{root}/{change.path}"
-            for cached_path in [cached for cached in self.dircache if cached.startswith(path + "/")]:
-                self.dircache.pop(cached_path, None)
-            self._invalidate_dircache_ancestors(path)
+            self._invalidate_dircache_subtree(f"{root}/{change.path}")
 
     def _ensure_bucket_follower(self, bucket_id: str) -> None:
         """Subscribe to the live-follow thread of a bucket, shared by all instances with the same endpoint and token."""
@@ -1307,7 +1311,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             parent_path = self._parent(path)
             # Fill the cache with cheap call
             self.ls(parent_path, refresh=refresh)
-            out1 = [o for o in self.dircache[parent_path] if o["name"] == path]
+            out1 = [o for o in self.dircache.get(parent_path, []) if o["name"] == path]
             if not out1:
                 # A parent listing can miss a file that exists: writes from other threads, processes or machines
                 # cannot invalidate the listings cached by this instance, and a fresh listing can briefly lag
