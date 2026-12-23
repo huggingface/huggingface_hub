@@ -15,9 +15,8 @@
 
 This single command backs three identical CLI entry points: ``hf cp`` (top-level),
 ``hf repos cp`` and ``hf buckets cp``. It supports any source/destination combination
-of local file, repo/bucket ``hf://`` URI, and ``-`` (stdin/stdout), with two exceptions:
-- bucket-to-repo copies are not supported (server limitation), and
-- local-to-local copies (use a regular ``cp`` for that).
+of local file, repo/bucket ``hf://`` URI, and ``-`` (stdin/stdout), except local-to-local copies
+(use a regular ``cp`` for that). Bucket-to-repo copies require a Xet V2 destination repository.
 """
 
 import os
@@ -79,8 +78,8 @@ def make_cp(context: CpContext | None = None):
         """Copy files between local paths, repositories, and buckets.
 
         Handles uploads (local/stdin -> repo/bucket), downloads (repo/bucket -> local/stdout) and
-        remote-to-remote copies (repo/bucket -> repo/bucket). Bucket-to-repo and local-to-local
-        copies are not supported. For directories, use `hf upload`/`hf download` (repos) or
+        remote-to-remote copies (repo/bucket -> repo/bucket). Local-to-local copies are not supported
+        and bucket-to-repo copies require a Xet V2 repository. For directories, use `hf upload`/`hf download` (repos) or
         `hf buckets sync` (buckets). Remote-to-remote copies only work within the same storage
         region (https://huggingface.co/docs/hub/storage-regions).
         """

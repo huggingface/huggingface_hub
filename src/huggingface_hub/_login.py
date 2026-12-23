@@ -26,6 +26,7 @@ from . import constants
 from .errors import DeviceCodeError
 from .utils import (
     ANSI,
+    _auth,
     build_hf_headers,
     get_token,
     is_google_colab,
@@ -234,9 +235,11 @@ def auth_list() -> None:
     # token and rewrite the stored tokens on the way.
     current_token = get_token()
     stored_tokens = _read_stored_tokens_full()
+    # A selected profile (`HF_PROFILE` / `hf --profile`) takes precedence over `HF_TOKEN`.
+    env_token_is_active = _get_token_from_environment() is not None and _auth._PROFILE is None
 
     if not stored_tokens:
-        if _get_token_from_environment():
+        if env_token_is_active:
             logger.info("No stored access tokens found.")
             logger.warning("Note: Environment variable `HF_TOKEN` is set and is the current active token.")
         else:
@@ -258,9 +261,14 @@ def auth_list() -> None:
         rows.append(row)
     print(tabulate(rows, headers=headers))
 
-    if _get_token_from_environment():
+    if env_token_is_active:
         logger.warning(
             "\nNote: Environment variable `HF_TOKEN` is set and is the current active token independently from the stored tokens listed above."
+        )
+    elif current_token_name is None and _auth._PROFILE is not None:
+        logger.warning(
+            f"\nNote: {_auth._profile_not_found_message(_auth._PROFILE)} No token is used: `HF_TOKEN` and the active"
+            " token are ignored when a profile is selected."
         )
     elif current_token_name is None:
         logger.warning(

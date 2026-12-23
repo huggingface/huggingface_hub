@@ -790,7 +790,9 @@ def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
         try:
             repos.add(_scan_cached_repo(repo_path))
         except CorruptedCacheException as e:
-            warnings.append(e)
+            # Nothing cached yet (e.g. after downloading a missing file): not corrupted, nothing to report.
+            if not _is_marker_only_repo(repo_path):
+                warnings.append(e)
 
     # Per-repo sizes stay logical. The cache-wide total counts each shared payload once, including
     # store-only payloads no repo references anymore.
@@ -834,6 +836,16 @@ def _scan_incomplete_files(cache_dir: Path) -> frozenset[CachedIncompleteFileInf
             continue
         files.add(CachedIncompleteFileInfo(file_path=path, size_on_disk=size_on_disk))
     return frozenset(files)
+
+
+def _is_marker_only_repo(repo_path: Path) -> bool:
+    """Whether a repo folder holds nothing but `refs/`, `.no_exist/` and an empty `snapshots/` (all optional)."""
+    prefix, sep, _ = repo_path.name.partition("--")
+    if not repo_path.is_dir() or not sep or prefix not in REPO_TYPES_MAPPING:
+        return False
+    if any(p.name not in ("refs", "snapshots", ".no_exist", *FILES_TO_IGNORE) for p in repo_path.iterdir()):
+        return False
+    return not any((repo_path / "snapshots").glob("*"))
 
 
 def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:

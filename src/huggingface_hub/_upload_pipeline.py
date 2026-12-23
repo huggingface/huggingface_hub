@@ -528,8 +528,11 @@ class _UploadPipeline:
                         with self._inflight_lock:
                             self._inflight_batches.add(batch)
                     # Upload starts immediately in the background. sha256 is computed by hf_xet
-                    # while chunking, unless already known (e.g. resumed operations).
-                    sha_arg = op.upload_info.sha256.hex() if op.upload_info.is_hashed else hf_xet.COMPUTE_SHA256
+                    # while chunking, unless already known (e.g. resumed operations) or not needed (Xet V2 repos).
+                    if op.upload_info.is_hashed:
+                        sha_arg = op.upload_info.sha256.hex()
+                    else:
+                        sha_arg = hf_xet.SKIP_SHA256 if op._upload_mode == "xet" else hf_xet.COMPUTE_SHA256
                     if isinstance(op.path_or_fileobj, bytes):
                         handle = batch.xet_commit.start_upload_bytes(
                             op.path_or_fileobj, sha256=sha_arg, name=op.path_in_repo
@@ -600,8 +603,11 @@ class _UploadPipeline:
             with self._inflight_lock:
                 self._inflight_batches.discard(batch)
             for op, handle in batch.handles:
-                if not op.upload_info.is_hashed:
-                    op.upload_info.sha256 = bytes.fromhex(handle.result().xet_info.sha256)
+                xet_info = handle.result().xet_info
+                if op._upload_mode == "xet":
+                    op._xet_hash = xet_info.hash
+                elif not op.upload_info.is_hashed:
+                    op.upload_info.sha256 = bytes.fromhex(xet_info.sha256)
                 op._is_uploaded = True
             # Files whose last progress tick was missed are still done at this point.
             self.display.notify_xet_uploaded(

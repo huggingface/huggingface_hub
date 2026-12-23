@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from itertools import groupby
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NamedTuple, Union
+from urllib.parse import quote
 
 from . import constants
 from .errors import EntryNotFoundError
@@ -34,13 +35,15 @@ from .utils._runtime import is_xet_available
 
 
 if TYPE_CHECKING:
-    from .hf_api import CommitInfo, RepoFile
+    from ._buckets import BucketFile
+    from .hf_api import CommitInfo, ExpandModelProperty_T, RepoFile
 
 
 logger = logging.get_logger(__name__)
 
 
-UploadMode = Literal["lfs", "regular"]
+# "xet": large file of a Xet V2 repo, committed by its Xet hash instead of its sha256
+UploadMode = Literal["lfs", "regular", "xet"]
 
 # Max is 1,000 per request on the Hub for HfApi.get_paths_info
 # Otherwise we get:
@@ -51,6 +54,9 @@ DUPLICATE_LFS_BATCH_SIZE = 500
 
 UPLOAD_BATCH_MAX_NUM_FILES = 256
 UPLOAD_STREAM_CHUNK_SIZE = 8 * 1024 * 1024
+
+# Bucket files up to this size are committed as regular git files (same limit as the Hub for binary files)
+MAX_BUCKET_FILE_SIZE_AS_REGULAR = 100_000
 
 
 @dataclass
@@ -97,6 +103,9 @@ class CommitOperationCopy:
     automatically by [`create_commit`]. Note that cross-repository copies only work within the same
     [storage region](https://huggingface.co/docs/hub/storage-regions); copying across regions is not supported.
 
+    Files can also be copied from a bucket (`src_repo_type="bucket"`) to a Xet V2 repository. Copying files from a
+    bucket or a Xet V2 repository to a non-V2 repository is not supported.
+
     Note: you can combine a [`CommitOperationCopy`] and a [`CommitOperationDelete`] to rename an LFS file on the Hub.
 
     Args:
@@ -111,7 +120,7 @@ class CommitOperationCopy:
             The source repository to copy from (e.g. `"username/source-model"`).
             Default to the destination repository (intra-repo copy).
         src_repo_type (`str`, *optional*):
-            The type of the source repository (`"model"`, `"dataset"` or `"space"`).
+            The type of the source repository (`"model"`, `"dataset"`, `"space"` or `"bucket"`).
             Required when `src_repo_id` is set.
     """
 
@@ -136,6 +145,8 @@ class CommitOperationCopy:
             raise ValueError("`src_repo_type` is required when `src_repo_id` is set.")
         if self.src_repo_type is not None and self.src_repo_id is None:
             raise ValueError("`src_repo_id` is required when `src_repo_type` is set.")
+        if self.src_repo_type == "bucket" and self.src_revision is not None:
+            raise ValueError("`src_revision` is not supported when copying from a bucket.")
 
 
 @dataclass
@@ -169,8 +180,11 @@ class CommitOperationAdd:
 
     # Internal attributes
 
-    # set to "lfs" or "regular" once known
+    # set to "lfs", "regular" or "xet" once known
     _upload_mode: UploadMode | None = field(init=False, repr=False, default=None)
+
+    # set to the Xet hash of the file once uploaded with Xet
+    _xet_hash: str | None = field(init=False, repr=False, default=None)
 
     # set to True if .gitignore rules prevent the file from being uploaded as LFS
     # (server-side check)
@@ -290,6 +304,7 @@ class CommitOperationAdd:
         If the file did not change, we won't upload it again to prevent empty commits.
 
         For LFS files, the OID corresponds to the SHA256 of the file content (used a LFS ref).
+        For large files of a Xet V2 repo, the OID is the Xet hash of the file content (known once uploaded).
         For regular files, the OID corresponds to the git hash of the file content: SHA-1, or SHA-256 when the remote OID
         comes from a SHA-256 repo.
         Note: this is slightly different to git OID computation since the oid of an LFS file is usually the git-SHA1 of the
@@ -300,6 +315,8 @@ class CommitOperationAdd:
             return None
         elif self._upload_mode == "lfs":
             return self.upload_info.sha256.hex()
+        elif self._upload_mode == "xet":
+            return self._xet_hash
         else:
             # Regular file => no need to read by chunk since the file is guaranteed to be <=5MB.
             with self.as_file() as file:
@@ -404,6 +421,10 @@ def _upload_files(
             create_pr=create_pr,
         )
         return
+
+    # Large files of Xet V2 repos can only be uploaded with Xet (the LFS protocol is not supported)
+    if any(op._upload_mode == "xet" for op in additions):
+        raise ValueError(f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet.")
 
     # Legacy LFS path: sha256 is required by the LFS batch endpoint => compute missing ones (in parallel).
     _compute_missing_sha256s(additions, num_threads=num_threads)
@@ -642,7 +663,10 @@ def _upload_xet_files(
     def _sha256_arg(op: CommitOperationAdd):
         # If the sha256 is already known, pass it to avoid recomputation. Otherwise let hf_xet
         # compute it while chunking the file (single read pass) and backfill it afterwards.
-        return op.upload_info.sha256.hex() if op.upload_info.is_hashed else hf_xet.COMPUTE_SHA256
+        # Xet V2 repos commit by Xet hash: no need for a sha256.
+        if op.upload_info.is_hashed:
+            return op.upload_info.sha256.hex()
+        return hf_xet.SKIP_SHA256 if op._upload_mode == "xet" else hf_xet.COMPUTE_SHA256
 
     try:
         from .utils import are_progress_bars_disabled
@@ -679,9 +703,11 @@ def _upload_xet_files(
 
         results.extend((op, handle.result()) for op, handle in handles)
 
-        # Backfill sha256 computed by hf_xet (needed later for the commit payload).
+        # Backfill sha256 and Xet hash computed by hf_xet (needed later for the commit payload).
         for op, result in results:
-            if not op.upload_info.is_hashed:
+            if op._upload_mode == "xet":
+                op._xet_hash = result.xet_info.hash
+            elif not op.upload_info.is_hashed:
                 op.upload_info.sha256 = bytes.fromhex(result.xet_info.sha256)
     except KeyboardInterrupt:
         abort_xet_session()
@@ -700,7 +726,7 @@ def _validate_preupload_info(preupload_info: dict):
             isinstance(file_info, dict)
             and isinstance(file_info.get("path"), str)
             and isinstance(file_info.get("uploadMode"), str)
-            and (file_info["uploadMode"] in ("lfs", "regular"))
+            and (file_info["uploadMode"] in ("lfs", "regular", "xet"))
         ):
             raise ValueError("preupload_info is improperly formatted:")
     return preupload_info
@@ -765,6 +791,8 @@ def _fetch_upload_modes(
         }
         if gitignore_content is not None:
             payload["gitIgnore"] = gitignore_content
+        # Always sent, so that uploads to Xet V2 repos fail early (see below) when Xet is not available
+        payload["supportsXetUploadMode"] = True
 
         resp = http_backoff(
             "POST",
@@ -777,7 +805,25 @@ def _fetch_upload_modes(
         preupload_info = _validate_preupload_info(resp.json())
         upload_modes.update(**{file["path"]: file["uploadMode"] for file in preupload_info["files"]})
         should_ignore_info.update(**{file["path"]: file["shouldIgnore"] for file in preupload_info["files"]})
-        oid_info.update(**{file["path"]: file.get("oid") for file in preupload_info["files"]})
+        # Xet V2 repos return the Xet hash of existing large files instead of their oid
+        oid_info.update(
+            **{
+                file["path"]: file.get("xetHash") if file["uploadMode"] == "xet" else file.get("oid")
+                for file in preupload_info["files"]
+            }
+        )
+
+        # Large files of Xet V2 repos can only be uploaded with Xet: fail before hashing or uploading anything
+        if not is_xet_available() and any(
+            file["uploadMode"] == "xet" and not file["shouldIgnore"] for file in preupload_info["files"]
+        ):
+            if constants.HF_HUB_DISABLE_XET:
+                hint = "Unset the `HF_HUB_DISABLE_XET` environment variable to upload to this repository."
+            else:
+                hint = "Install `hf_xet` to upload to this repository: `pip install -U hf_xet`."
+            raise ValueError(
+                f"{repo_type}s/{repo_id} is a Xet V2 repository: large files can only be uploaded with Xet. {hint}"
+            )
 
     # Set upload mode for each addition operation
     for addition in additions:
@@ -807,12 +853,12 @@ def _fetch_files_to_copy(
     headers: dict[str, str],
     revision: str,
     endpoint: str | None = None,
-) -> dict[_CopySource, Union["RepoFile", bytes]]:
+) -> dict[_CopySource, Union["RepoFile", "BucketFile", bytes]]:
     """
     Fetch information about the files to copy.
 
-    For LFS files, we only need their metadata (file size and sha256) while for regular files
-    we need to download the raw content from the Hub.
+    For large files (LFS, Xet V2 or bucket files), we only need their metadata (file size, sha256 and/or Xet hash)
+    while for regular files we need to download the raw content from the Hub.
 
     Args:
         copies (`Iterable` of :class:`CommitOperationCopy`):
@@ -828,22 +874,24 @@ def _fetch_files_to_copy(
         revision (`str`):
             The git revision to upload the files to. Can be any valid git revision.
 
-    Returns: `dict[_CopySource, Union[RepoFile, bytes]]]`
+    Returns: `dict[_CopySource, Union[RepoFile, BucketFile, bytes]]]`
         Key is `(src_repo_id, src_repo_type, path, revision)`. For intra-repo copies,
         `src_repo_id` and `src_repo_type` are `None`.
-        Value is the raw content as bytes (for regular files) or the file information as a RepoFile (for LFS files).
+        Value is the raw content as bytes (for regular files) or the file information as a RepoFile or BucketFile
+        (for large files).
 
     Raises:
         [`~utils.HfHubHTTPError`]
             If the Hub API returned an error.
         [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError)
-            If the Hub API response is improperly formatted.
+            If the Hub API response is improperly formatted, or if copying files without sha256 (bucket or Xet V2
+            repo files) to a non-V2 repository.
     """
-    from .hf_api import HfApi, RepoFolder
+    from .hf_api import HfApi, RepoFile, RepoFolder
 
     hf_api = HfApi(endpoint=endpoint, headers=headers)
     copies = list(copies)
-    files_to_copy: dict[_CopySource, Union["RepoFile", bytes]] = {}
+    files_to_copy: dict[_CopySource, Union["RepoFile", "BucketFile", bytes]] = {}
     oid_info: dict[tuple[str, str | None], str | None] = {}
 
     # 1. Fetch OIDs for destination paths in batches.
@@ -870,33 +918,46 @@ def _fetch_files_to_copy(
         eff_repo_type = src_repo_type_key or repo_type
         eff_revision = src_revision_key or ("main" if is_cross_repo else revision)
 
+        is_bucket = eff_repo_type == "bucket"
         src_paths = [op.src_path_in_repo for op in operations]
         for paths_batch in chunk_iterable(src_paths, FETCH_LFS_BATCH_SIZE):
-            src_repo_files = hf_api.get_paths_info(
-                repo_id=eff_repo_id,
-                paths=list(paths_batch),
-                revision=eff_revision,
-                repo_type=eff_repo_type,
-            )
+            src_repo_files: Iterable[Union["RepoFile", "RepoFolder", "BucketFile"]]
+            if is_bucket:
+                src_repo_files = hf_api.get_bucket_paths_info(eff_repo_id, list(paths_batch))
+            else:
+                src_repo_files = hf_api.get_paths_info(
+                    repo_id=eff_repo_id,
+                    paths=list(paths_batch),
+                    revision=eff_revision,
+                    repo_type=eff_repo_type,
+                )
             for src_repo_file in src_repo_files:
                 if isinstance(src_repo_file, RepoFolder):
                     raise NotImplementedError("Copying a folder is not implemented.")
                 source = _CopySource(src_repo_id_key, src_repo_type_key, src_repo_file.path, src_revision_key)
-                if src_repo_file.lfs:
+                if isinstance(src_repo_file, RepoFile):
+                    # In Xet V2 repos, large files have a Xet hash but no LFS info
+                    is_large = src_repo_file.lfs is not None or src_repo_file.xet_hash is not None
+                    if not is_cross_repo:
+                        oid_info[(src_repo_file.path, src_revision_key)] = src_repo_file.blob_id
+                else:
+                    is_large = src_repo_file.size > MAX_BUCKET_FILE_SIZE_AS_REGULAR
+                if is_large:
                     files_to_copy[source] = src_repo_file
                 else:
-                    url = hf_hub_url(
-                        endpoint=endpoint,
-                        repo_type=eff_repo_type,
-                        repo_id=eff_repo_id,
-                        revision=eff_revision,
-                        filename=src_repo_file.path,
-                    )
+                    if is_bucket:
+                        url = f"{hf_api.endpoint}/buckets/{eff_repo_id}/resolve/{quote(src_repo_file.path)}"
+                    else:
+                        url = hf_hub_url(
+                            endpoint=endpoint,
+                            repo_type=eff_repo_type,
+                            repo_id=eff_repo_id,
+                            revision=eff_revision,
+                            filename=src_repo_file.path,
+                        )
                     response = get_session().get(url, headers=headers)
                     hf_raise_for_status(response)
                     files_to_copy[source] = response.content
-                if not is_cross_repo:
-                    oid_info[(src_repo_file.path, src_revision_key)] = src_repo_file.blob_id
 
         for operation in operations:
             key = _CopySource(src_repo_id_key, src_repo_type_key, operation.src_path_in_repo, src_revision_key)
@@ -910,12 +971,30 @@ def _fetch_files_to_copy(
             if not is_cross_repo:
                 operation._src_oid = oid_info.get((operation.src_path_in_repo, operation.src_revision))
 
+    # 3. Large files of buckets and Xet V2 repos have no sha256: they can only be committed to a Xet V2 repo.
+    #    Copying them to another repo would require re-hashing the entire files.
+    without_sha256 = [
+        source
+        for source, file in files_to_copy.items()
+        if source.src_repo_id is not None and not isinstance(file, bytes) and getattr(file, "lfs", None) is None
+    ]
+    if without_sha256:
+        expand: list["ExpandModelProperty_T"] = ["storageVersion"]
+        repo_info = hf_api.repo_info(repo_id=repo_id, repo_type=repo_type, expand=expand)
+        if (repo_info.storage_version or 1) < 2:
+            source = without_sha256[0]
+            raise ValueError(
+                f"Cannot copy '{source.path}' from {source.src_repo_type}s/{source.src_repo_id} to"
+                f" {repo_type}s/{repo_id}: files from buckets and Xet V2 repositories can only be copied to a Xet V2"
+                " repository."
+            )
+
     return files_to_copy
 
 
 def _prepare_commit_payload(
     operations: Iterable[CommitOperation],
-    files_to_copy: dict[_CopySource, Union["RepoFile", bytes]],
+    files_to_copy: dict[_CopySource, Union["RepoFile", "BucketFile", bytes]],
     commit_message: str,
     commit_description: str | None = None,
     parent_commit: str | None = None,
@@ -969,6 +1048,19 @@ def _prepare_commit_payload(
                     "size": operation.upload_info.size,
                 },
             }
+        # 2.b. Case adding a large file to a Xet V2 repo (committed by Xet hash)
+        elif isinstance(operation, CommitOperationAdd) and operation._upload_mode == "xet":
+            if operation._xet_hash is None:
+                raise ValueError(f"Missing Xet hash for '{operation.path_in_repo}'. Was the file uploaded?")
+            yield {
+                "key": "lfsFile",
+                "value": {
+                    "path": operation.path_in_repo,
+                    "algo": "xet",
+                    "oid": operation._xet_hash,
+                    "size": operation.upload_info.size,
+                },
+            }
         # 2.c. Case deleting a file or folder
         elif isinstance(operation, CommitOperationDelete):
             yield {
@@ -993,18 +1085,29 @@ def _prepare_commit_payload(
                         "encoding": "base64",
                     },
                 }
-            elif file_to_copy.lfs:
+            elif (lfs := getattr(file_to_copy, "lfs", None)) is not None:
                 yield {
                     "key": "lfsFile",
                     "value": {
                         "path": operation.path_in_repo,
                         "algo": "sha256",
-                        "oid": file_to_copy.lfs.sha256,
+                        "oid": lfs.sha256,
+                    },
+                }
+            elif file_to_copy.xet_hash is not None:
+                # Large file of a bucket or a Xet V2 repo => copied by Xet hash
+                yield {
+                    "key": "lfsFile",
+                    "value": {
+                        "path": operation.path_in_repo,
+                        "algo": "xet",
+                        "oid": file_to_copy.xet_hash,
+                        "size": file_to_copy.size,
                     },
                 }
             else:
                 raise ValueError(
-                    "Malformed files_to_copy (should be raw file content as bytes or RepoFile objects with LFS info."
+                    "Malformed files_to_copy (should be raw file content as bytes or file objects with LFS or Xet info."
                 )
         # 2.e. Never expected to happen
         else:
@@ -1020,7 +1123,7 @@ def _prepare_commit_payload(
 def _send_commit(
     *,
     operations: Iterable[CommitOperation],
-    files_to_copy: dict[_CopySource, Union["RepoFile", bytes]],
+    files_to_copy: dict[_CopySource, Union["RepoFile", "BucketFile", bytes]],
     commit_message: str,
     commit_description: str,
     repo_type: str,

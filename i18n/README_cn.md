@@ -63,10 +63,10 @@ pip install huggingface_hub
 
 如果您更喜欢，也可以使用 conda 进行安装
 
-为了默认保持包的最小化，huggingface_hub 带有一些可选的依赖项，适用于某些用例。例如，如果您想要完整的推断体验，请运行：
+为了默认保持包的最小化，huggingface_hub 带有一些可选的依赖项，适用于某些用例。例如，如果您想使用 MCP 模块，请运行：
 
 ```bash
-pip install huggingface_hub[inference]
+pip install "huggingface_hub[mcp]"
 ```
 
 要了解更多安装和可选依赖项，请查看[安装指南](https://huggingface.co/docs/huggingface_hub/en/installation)
