@@ -73,7 +73,7 @@ Pick any image and hardware [flavor](./jobs#select-the-hardware):
 >>> sbx.run("make -j4", cwd="/app", env={"CC": "gcc"}, timeout=600, on_stdout=print, on_stderr=print)
 ```
 
-In a dedicated sandbox, commands run as an unprivileged user, not as root. `HOME` is `/sbx/home`, and commands start in the image's `WORKDIR` (or in `HOME` if the image has none). `pip install` falls back to a user install, which is on `PATH`. Writing to root-owned paths (`/usr`, `/opt`, `/root`), `apt-get install` and `sudo` fail: install system packages in the image instead.
+Commands run as root, in dedicated and pooled sandboxes. `apt-get install`, `sudo`, `su`, `useradd` and `chown` work as on a normal machine. The sandbox has a kernel of its own ([gVisor](https://gvisor.dev)), so root in the sandbox is not root of the job. Commands start in the image's `WORKDIR` (or in `HOME` if the image has none). Images that run as another user than root are not supported yet.
 
 By default the mode is inferred from the type (a string runs through `/bin/sh -c`, a list is exec'd directly as argv). Pass `shell=` to make it explicit — handy to avoid the classic footgun where a one-element list like `["echo hi"]` is exec'd as a single program named `"echo hi"`:
 
@@ -151,7 +151,7 @@ are an error; upgrade and recycle the host instead of using its management token
 How the inner server must listen depends on the sandbox kind:
 
 - **Dedicated** ([`Sandbox.create`]): bind a normal TCP port on `127.0.0.1:<port>`.
-- **Pool / shared** ([`SandboxPool`]): pooled sandboxes can't bind a TCP port (Landlock), so listen on a **unix socket** at `$SBX_PROXY_DIR/<port>.sock` (that env var is set in every sandbox), e.g. `uvicorn app:app --uds $SBX_PROXY_DIR/8000.sock`. The client side (`proxy_url_for` / `proxy_headers`) is identical either way.
+- **Pool / shared** ([`SandboxPool`]): same. A **unix socket** at `$SBX_PROXY_DIR/<port>.sock` also works.
 
 ## Sandboxes without internet access
 
