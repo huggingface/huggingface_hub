@@ -269,6 +269,10 @@ create_venv() {
         if [ "$FORCE_REINSTALL" = "true" ]; then
             log_warning "Virtual environment already exists; removing it since --force was passed"
             rm -rf "$VENV_DIR"
+        elif [ ! -f "$VENV_DIR/.hf_installer_marker" ]; then
+            # A previous run failed partway through "python -m venv" and left a broken directory behind
+            log_warning "Virtual environment at $VENV_DIR is incomplete (missing .hf_installer_marker); recreating it"
+            rm -rf "$VENV_DIR"
         else
             log_info "Virtual environment already exists; reusing (pass --force to recreate)"
             return
@@ -290,7 +294,20 @@ create_venv() {
         exit 1
     fi
 
-    run_command "Failed to create virtual environment at $VENV_DIR" "$PYTHON_CMD" -m venv "$VENV_DIR"
+    # Not run_command: it exits immediately on failure, before the partial directory can be cleaned up.
+    set +e
+    "$PYTHON_CMD" -m venv "$VENV_DIR"
+    venv_status=$?
+    set -e
+    if [ $venv_status -ne 0 ]; then
+        log_error "Failed to create virtual environment at $VENV_DIR"
+        log_error "Command: $PYTHON_CMD -m venv $VENV_DIR"
+        log_error "Re-run with --verbose for detailed output."
+        # "python -m venv" can leave a partially created directory behind (e.g. when ensurepip is missing).
+        # Remove it so that a retry does not silently reuse a broken environment.
+        rm -rf "$VENV_DIR"
+        exit 1
+    fi
 
     # Mark this installation as installer-managed
     touch "$VENV_DIR/.hf_installer_marker"
