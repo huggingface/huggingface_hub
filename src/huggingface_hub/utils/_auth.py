@@ -19,6 +19,7 @@ import logging
 import os
 import time
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from threading import Lock
 from typing import TypedDict
@@ -64,7 +65,9 @@ def get_token() -> str | None:
     Note: in most cases, you should use [`huggingface_hub.utils.build_hf_headers`] instead. This method is only useful
           if you want to retrieve the token for other purposes than sending an HTTP request.
 
-    If `HF_OIDC_RESOURCE` is set (Trusted Publishers, typically in CI), a short-lived token obtained via OIDC token
+    If a profile is selected (`HF_PROFILE` environment variable or `hf --profile`), the stored OAuth token
+    `oauth-<profile>` is returned, or `None` if it doesn't exist: other sources are not used. Otherwise, if
+    `HF_OIDC_RESOURCE` is set (Trusted Publishers, typically in CI), a short-lived token obtained via OIDC token
     exchange takes precedence. Otherwise the token is retrieved from the `HF_TOKEN` environment variable, then from the
     token file in the Hugging Face home folder. Returns None if user is not logged in. To log in, use [`login`] or
     `hf auth login`.
@@ -78,12 +81,56 @@ def get_token() -> str | None:
     Returns:
         `str` or `None`: The token, `None` if it doesn't exist.
     """
+    if _PROFILE is not None:
+        return _get_token_from_profile(_PROFILE)
     return (
         _get_token_from_oidc()
         or _get_token_from_environment()
         or _get_token_from_file_refreshed()
         or _get_token_from_google_colab()
     )
+
+
+_OAUTH_TOKEN_PREFIX = "oauth-"
+_PROFILE: str | None = constants.HF_PROFILE
+_PROFILE_WARNED = False
+
+
+def _list_profiles() -> list[str]:
+    """List the profiles available to `HF_PROFILE` / `hf --profile`: the stored OAuth tokens, without `oauth-`."""
+    return sorted(
+        name.removeprefix(_OAUTH_TOKEN_PREFIX) for name in get_stored_tokens() if name.startswith(_OAUTH_TOKEN_PREFIX)
+    )
+
+
+def _profile_not_found_message(profile: str) -> str:
+    profiles = _list_profiles()
+    available = ", ".join(profiles) if profiles else "none (log in with `hf auth login` to add one)"
+    return f"Profile '{profile}' not found. Available profiles: {available}."
+
+
+def _set_profile(profile: str) -> None:
+    """Select the stored OAuth token `oauth-<profile>` for all subsequent calls (`hf --profile`).
+
+    Raises:
+        [`ValueError`]: If no OAuth token is stored under that name.
+    """
+    if _get_token_by_name(_OAUTH_TOKEN_PREFIX + profile) is None:
+        raise ValueError(_profile_not_found_message(profile))
+    global _PROFILE
+    _PROFILE = profile
+
+
+def _get_token_from_profile(profile: str) -> str | None:
+    token_name = _OAUTH_TOKEN_PREFIX + profile
+    token = _get_token_by_name(token_name)
+    if token is None:
+        global _PROFILE_WARNED
+        if not _PROFILE_WARNED:
+            warnings.warn(f"HF_PROFILE: {_profile_not_found_message(profile)} Continuing without a token.")
+            _PROFILE_WARNED = True
+        return None
+    return _refresh_oauth_token_if_needed(token, get_current_token=lambda: _get_token_by_name(token_name))
 
 
 def _get_token_from_google_colab() -> str | None:
@@ -243,13 +290,16 @@ def _get_token_from_file_refreshed() -> str | None:
     return _refresh_oauth_token_if_needed(token)
 
 
-def _refresh_oauth_token_if_needed(token: str) -> str:
+def _refresh_oauth_token_if_needed(
+    token: str, get_current_token: Callable[[], str | None] = _get_token_from_file
+) -> str:
     """Refresh an OAuth access token if it is close to expiry. Best-effort: never raises.
 
     OAuth tokens obtained with the browser-based login are stored with a `refresh_token` and an
     `expires_at` timestamp (see `_save_token`). When the active token is one of them and about to
     expire, exchange the refresh token for a new access token and persist it. Any other token is
-    returned unchanged.
+    returned unchanged. `get_current_token` re-reads the token from where it came from (the active
+    token file, or a profile).
     """
     global _OAUTH_REFRESH_CACHE
     with _OAUTH_REFRESH_LOCK:
@@ -267,9 +317,9 @@ def _refresh_oauth_token_if_needed(token: str) -> str:
         if token_name is None or refresh_token is None or expires_at is None:
             # `token` may have just been replaced by a concurrent refresh (in which case it no
             # longer appears in the stored tokens): serve the fresh file token without caching.
-            current_file_token = _get_token_from_file()
-            if current_file_token is not None and current_file_token != token:
-                return current_file_token
+            current_token = get_current_token()
+            if current_token is not None and current_token != token:
+                return current_token
             # Not a refreshable OAuth token (or its metadata was lost): nothing to do.
             _OAUTH_REFRESH_CACHE = {
                 "file_token": token,

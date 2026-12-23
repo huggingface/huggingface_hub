@@ -1122,7 +1122,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
 
     def cp_file(self, path1: str, path2: str, revision: str | None = None, **kwargs) -> None:
         """
-        Copy a file within or between repositories, or into a bucket.
+        Copy a file within or between repositories, from a bucket to a (Xet V2) repository, or into a bucket.
 
         > [!WARNING]
         > Note: When possible, use `HfApi.upload_file()` for better performance.
@@ -1165,13 +1165,32 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             self.invalidate_cache(path=resolved_path2.unresolve())
             return
 
-        # --- Source is a bucket, destination is a repository (unsupported) ---
-        if isinstance(resolved_path1, HfFileSystemResolvedBucketPath):
-            raise NotImplementedError("Copy from buckets to repositories is not available yet")
-
         if self._intrans:
             # See https://github.com/huggingface/huggingface_hub/issues/1733
             raise NotImplementedError("Transactional commits are only supported for buckets.")
+
+        # --- Source is a bucket, destination is a repository (server-side copy, Xet V2 repos only) ---
+        if isinstance(resolved_path1, HfFileSystemResolvedBucketPath):
+            if self.info(path1)["type"] == "directory":
+                return  # Folders are implicit in buckets (fsspec's recursive copy calls cp_file on them too)
+            commit_message = f"Copy {path1} to {path2}"
+            self._api.create_commit(
+                repo_id=resolved_path2.repo_id,
+                repo_type=resolved_path2.repo_type,
+                revision=resolved_path2.revision,
+                commit_message=kwargs.get("commit_message", commit_message),
+                commit_description=kwargs.get("commit_description", ""),
+                operations=[
+                    CommitOperationCopy(
+                        src_path_in_repo=resolved_path1.path,
+                        path_in_repo=resolved_path2.path_in_repo,
+                        src_repo_id=resolved_path1.bucket_id,
+                        src_repo_type="bucket",
+                    )
+                ],
+            )
+            self.invalidate_cache(path=resolved_path2.unresolve())
+            return
 
         same_repo = (
             resolved_path1.repo_type == resolved_path2.repo_type and resolved_path1.repo_id == resolved_path2.repo_id

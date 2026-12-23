@@ -259,6 +259,10 @@ HF_TOKEN_PATH = os.path.expandvars(
 )
 HF_STORED_TOKENS_PATH = os.path.join(os.path.dirname(HF_TOKEN_PATH), "stored_tokens")
 
+# Name of the stored OAuth token to use (`oauth-<profile>`), e.g. `HF_PROFILE=Wauplin-keen-shark`.
+# Takes precedence over `HF_TOKEN` and the active token. Can be overridden with `hf --profile`.
+HF_PROFILE: str | None = os.environ.get("HF_PROFILE") or None
+
 if _staging_mode:
     # In staging mode, we use a different cache to ensure we don't mix up production and staging data or tokens
     # In practice in `huggingface_hub` tests, we monkeypatch these values with temporary directories. The following
