@@ -115,17 +115,22 @@ expand_path() {
     fi
 
     case "$input" in
-        ~)
+        \~)
             printf '%s\n' "$HOME"
             ;;
-        ~/*)
-            printf '%s/%s\n' "$HOME" "${input#~/}"
+        \~/*)
+            local rest="${input#\~/}"
+            if [ -n "$rest" ]; then
+                printf '%s/%s\n' "${HOME%/}" "$rest"
+            else
+                printf '%s\n' "$HOME"
+            fi
             ;;
         /*)
             printf '%s\n' "$input"
             ;;
         *)
-            printf '%s/%s\n' "$PWD" "$input"
+            printf '%s/%s\n' "${PWD%/}" "$input"
             ;;
     esac
 }
