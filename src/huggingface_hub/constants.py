@@ -355,4 +355,5 @@ HF_HUB_DISABLE_XET: bool = _is_true(os.environ.get("HF_HUB_DISABLE_XET"))
 HF_HUB_DISABLE_SHARED_BLOBS: bool = _is_true(os.environ.get("HF_HUB_DISABLE_SHARED_BLOBS"))
 
 # Bucket hosting the static sandbox server binary (see huggingface_hub.Sandbox)
-SANDBOX_SERVER_BUCKET: str = "huggingface/sbx-server"
+# TODO: do not merge. Testing https://github.com/Wauplin/sandbox-server-v2: move its builds to `huggingface/sbx-server`.
+SANDBOX_SERVER_BUCKET: str = "Wauplin/sandbox-server-v2"
