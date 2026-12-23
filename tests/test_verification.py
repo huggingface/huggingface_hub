@@ -129,6 +129,24 @@ def test_verify_maps_success_local_dir(tmp_path: Path) -> None:
     assert res.verified_path == loc
 
 
+def test_verify_maps_ignores_os_helper_files(tmp_path: Path) -> None:
+    for path in ("a.txt", "._a.txt", "sub/._b.bin", "sub/.DS_Store", "_kept.txt", "._in_repo"):
+        _write(tmp_path / path, b"aa")
+
+    remote_by_path = {
+        path: SimpleNamespace(path=path, blob_id=git_hash(b"aa"), lfs=None) for path in ("a.txt", "._in_repo")
+    }
+    res = verify_maps(
+        remote_by_path=remote_by_path,
+        local_by_path=collect_local_files(tmp_path),
+        revision="abc",
+        verified_path=tmp_path,
+    )
+    assert res.extra_paths == ["_kept.txt"]
+    assert res.missing_paths == []
+    assert res.checked_count == 2
+
+
 def test_verify_maps_reports_mismatch(tmp_path: Path) -> None:
     loc = tmp_path / "loc2"
     loc.mkdir()

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 
 from .. import constants
 from ..file_download import REGEX_COMMIT_HASH, repo_folder_name
+from ._cache_manager import FILES_TO_IGNORE
 from ._paths import DEFAULT_IGNORE_PATTERNS, filter_repo_objects
 from .sha import git_hash, sha_fileobj
 
@@ -92,6 +93,11 @@ def compute_file_hash(path: Path, algorithm: HashAlgo) -> str:
         raise ValueError(f"Unsupported hash algorithm: {algorithm}")
 
 
+def _is_os_helper_file(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return name in FILES_TO_IGNORE or name.startswith("._")
+
+
 def verify_maps(
     *,
     remote_by_path: dict[str, "RepoFile"],
@@ -104,7 +110,8 @@ def verify_maps(
     local_paths = set(local_by_path)
 
     missing = sorted(remote_paths - local_paths)
-    extra = sorted(local_paths - remote_paths)
+    # OS helper files (e.g. the `._*` files macOS writes on exFAT volumes) are only checked if the repo has them.
+    extra = sorted(path for path in local_paths - remote_paths if not _is_os_helper_file(path))
     both = sorted(remote_paths & local_paths)
 
     mismatches: list[Mismatch] = []
