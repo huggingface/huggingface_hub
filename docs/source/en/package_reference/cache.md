@@ -22,6 +22,10 @@ for a detailed presentation of caching at HF.
 
 [[autodoc]] huggingface_hub.scan_cache_dir
 
+### list_cached_files
+
+[[autodoc]] huggingface_hub.list_cached_files
+
 ## Data structures
 
 All structures are built and returned by [`scan_cache_dir`] and are immutable.

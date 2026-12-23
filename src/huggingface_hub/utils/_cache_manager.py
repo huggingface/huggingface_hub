@@ -18,6 +18,7 @@ import shutil
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISDIR
 from typing import Literal
 
 from huggingface_hub.errors import CacheNotFound, CorruptedCacheException
@@ -677,6 +678,84 @@ class HFCacheInfo:
             )
 
 
+def list_cached_files(cache_dir: str | Path | None = None) -> dict[str, dict[str, dict[str, list[str]]]]:
+    """List snapshot entries without resolving file symlinks or reading blob metadata.
+
+    This lightweight inventory is grouped by repository type, repository ID and
+    commit hash. File paths are relative to their snapshot, use forward slashes,
+    and are sorted. Empty revisions are included.
+
+    Unlike [`scan_cache_dir`], this does not report sizes, timestamps, refs or
+    corruption warnings. A listed symlink may have a missing target, and a listed
+    repository is not necessarily a complete downloaded model. Directory symlinks
+    below the cache root are not traversed; inside a snapshot they are listed as
+    symlink entries. Filesystem errors are propagated rather than returning an
+    incomplete inventory silently. The cache may change while it is being listed.
+
+    Args:
+        cache_dir (`str` or `Path`, *optional*):
+            Cache directory to list. Defaults to the Hugging Face Hub cache.
+
+    Returns:
+        `dict[str, dict[str, dict[str, list[str]]]]`:
+            Snapshot entries indexed by repository type, repository ID and commit hash.
+
+    Raises:
+        [`CacheNotFound`]: If the cache directory does not exist.
+        `ValueError`: If the cache path is not a directory.
+
+    Example:
+        ```python
+        >>> from huggingface_hub import list_cached_files
+        >>> inventory = list_cached_files()
+        >>> for repo_id, revisions in inventory.get("model", {}).items():
+        ...     for commit_hash, files in revisions.items():
+        ...         print(repo_id, commit_hash, files)
+        ```
+    """
+    cache_dir = Path(HF_HUB_CACHE if cache_dir is None else cache_dir).expanduser()
+    if not cache_dir.exists():
+        raise CacheNotFound(f"Cache directory not found: {cache_dir}.", cache_dir=cache_dir)
+    if not cache_dir.is_dir():
+        raise ValueError(f"Listing cache expects a directory but found a file: {cache_dir}.")
+
+    inventory: dict[str, dict[str, dict[str, list[str]]]] = {}
+    with os.scandir(cache_dir) as repos:
+        for repo in repos:
+            prefix, separator, repo_id = repo.name.partition("--")
+            if not separator or not repo_id or prefix not in REPO_TYPES_MAPPING:
+                continue
+            if not repo.is_dir(follow_symlinks=False):
+                continue
+
+            snapshots_path = Path(repo.path) / "snapshots"
+            try:
+                if not S_ISDIR(snapshots_path.lstat().st_mode):
+                    continue
+            except FileNotFoundError:
+                continue
+
+            revisions: dict[str, list[str]] = {}
+            with os.scandir(snapshots_path) as snapshots:
+                for snapshot in snapshots:
+                    if not snapshot.is_dir(follow_symlinks=False):
+                        continue
+                    files: list[str] = []
+                    pending = [(snapshot.path, "")]
+                    while pending:
+                        directory, relative = pending.pop()
+                        with os.scandir(directory) as entries:
+                            for entry in entries:
+                                name = f"{relative}/{entry.name}" if relative else entry.name
+                                if entry.is_dir(follow_symlinks=False):
+                                    pending.append((entry.path, name))
+                                elif entry.is_file(follow_symlinks=False) or entry.is_symlink():
+                                    files.append(name)
+                    revisions[snapshot.name] = sorted(files)
+            inventory.setdefault(REPO_TYPES_MAPPING[prefix], {})[repo_id.replace("--", "/")] = revisions
+    return inventory
+
+
 def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
     """Scan the entire HF cache-system and return a [`~HFCacheInfo`] structure.
 
@@ -797,16 +876,15 @@ def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
     # Per-repo sizes stay logical. The cache-wide total counts each shared payload once, including
     # store-only payloads no repo references anymore.
     store_marked = _shared_blobs.is_shared_blobs_dir(_shared_blobs.shared_blobs_dir(cache_dir))
-    repo_blob_paths = {
-        file.blob_path
+    repo_blob_sizes = {
+        file.blob_path: file.size_on_disk
         for repo in repos
         for revision in repo.revisions
         for file in revision.files
         if not store_marked or _shared_blobs.shared_blob_target(file.blob_path, cache_dir) is None
     }
-    physical_blob_paths = repo_blob_paths | _shared_blobs.shared_store_blob_paths(cache_dir)
-    physical_size = 0
-    for blob_path in physical_blob_paths:
+    physical_size = sum(repo_blob_sizes.values())
+    for blob_path in _shared_blobs.shared_store_blob_paths(cache_dir) - repo_blob_sizes.keys():
         try:
             physical_size += blob_path.stat().st_size
         except OSError:
@@ -922,10 +1000,9 @@ def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
                 blob_path = Path(os.path.abspath(file_path.parent / os.readlink(file_path)))
             else:
                 blob_path = file_path
-            if not blob_path.exists():
-                raise CorruptedCacheException(f"Blob missing (broken symlink): {blob_path}")
-
             if blob_path not in blob_stats:
+                if not blob_path.exists():
+                    raise CorruptedCacheException(f"Blob missing (broken symlink): {blob_path}")
                 blob_stats[blob_path] = blob_path.stat()
 
             cached_files.add(
