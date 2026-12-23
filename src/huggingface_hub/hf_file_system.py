@@ -646,8 +646,9 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
     def _invalidate_dircache_subtree(self, path: str) -> None:
         """Drop the cached listing of a path (unresolved), its ancestors, and any cached descendants."""
         prefix = path + "/"
-        for cached_path in [cached for cached in self.dircache if cached.startswith(prefix)]:
-            self.dircache.pop(cached_path, None)
+        for cached_path in list(self.dircache):
+            if cached_path.startswith(prefix):
+                self.dircache.pop(cached_path, None)
         self._invalidate_dircache_ancestors(path)
 
     def _invalidate_bucket_tree(self, bucket_id: str) -> None:
