@@ -645,6 +645,7 @@ _SUBMOD_ATTRS = {
         "get_session",
         "get_token",
         "hf_raise_for_status",
+        "list_cached_files",
         "logging",
         "parse_hf_uri",
         "scan_cache_dir",
@@ -1083,6 +1084,7 @@ __all__ = [
     "list_accepted_access_requests",
     "list_bucket_tree",
     "list_buckets",
+    "list_cached_files",
     "list_collections",
     "list_daily_papers",
     "list_dataset_parquet_files",
@@ -1883,6 +1885,7 @@ if TYPE_CHECKING:  # pragma: no cover
         get_session,  # noqa: F401
         get_token,  # noqa: F401
         hf_raise_for_status,  # noqa: F401
+        list_cached_files,  # noqa: F401
         logging,  # noqa: F401
         parse_hf_uri,  # noqa: F401
         scan_cache_dir,  # noqa: F401

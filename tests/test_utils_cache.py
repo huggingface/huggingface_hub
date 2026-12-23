@@ -1,12 +1,14 @@
 import logging
 import os
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from huggingface_hub import list_cached_files
 from huggingface_hub._snapshot_download import snapshot_download
-from huggingface_hub.utils import DeleteCacheStrategy, HFCacheInfo, _format_size, scan_cache_dir
+from huggingface_hub.utils import DeleteCacheStrategy, HFCacheInfo, _cache_manager, _format_size, scan_cache_dir
 from huggingface_hub.utils._cache_manager import CacheNotFound, _try_delete_path
 
 from .testing_utils import rmtree_with_retry
@@ -29,17 +31,125 @@ REF_1_NAME = "refs/pr/1"
 
 
 class TestMissingCacheUtils:
-    def test_cache_dir_is_missing(self, tmp_path) -> None:
+    @pytest.mark.parametrize("scan", [scan_cache_dir, list_cached_files])
+    def test_cache_dir_is_missing(self, tmp_path, scan) -> None:
         """Directory to scan does not exist raises CacheNotFound."""
         with pytest.raises(CacheNotFound):
-            scan_cache_dir(tmp_path / "does_not_exist")
+            scan(tmp_path / "does_not_exist")
 
-    def test_cache_dir_is_a_file(self, tmp_path) -> None:
+    @pytest.mark.parametrize("scan", [scan_cache_dir, list_cached_files])
+    def test_cache_dir_is_a_file(self, tmp_path, scan) -> None:
         """Directory to scan is a file raises ValueError."""
         file_path = tmp_path / "file.txt"
         file_path.touch()
         with pytest.raises(ValueError):
-            scan_cache_dir(file_path)
+            scan(file_path)
+
+
+class TestListCachedFiles:
+    @pytest.mark.parametrize("use_default_cache", [False, True])
+    def test_inventory_without_blob_metadata(self, tmp_path, monkeypatch, use_default_cache) -> None:
+        for prefix in ("models", "datasets"):
+            repo = tmp_path / f"{prefix}--org--repo"
+            snapshot = repo / "snapshots" / "aaa"
+            (snapshot / "nested" / "empty").mkdir(parents=True)
+            (snapshot / "nested" / "config.json").write_text("{}")
+            (snapshot / ".gitattributes").touch()
+            (repo / "snapshots" / "bbb").mkdir()
+            (repo / "blobs").mkdir()
+            (repo / "blobs" / "unreferenced").touch()
+        (tmp_path / "models--marker-only").mkdir()
+        (tmp_path / "unrelated--directory").mkdir()
+        (tmp_path / "models--not-a-directory").touch()
+        original_stat = os.stat
+        original_scandir = os.scandir
+
+        def checked_stat(path, *args, **kwargs):
+            path = Path(path)
+            assert "blobs" not in path.parts
+            assert path.name not in {"config.json", ".gitattributes"}
+            return original_stat(path, *args, **kwargs)
+
+        def checked_scandir(path):
+            assert "blobs" not in Path(path).parts
+            assert Path(path).name != "unrelated--directory"
+            return original_scandir(path)
+
+        monkeypatch.setattr(os, "stat", checked_stat)
+        monkeypatch.setattr(os, "scandir", checked_scandir)
+        readlink = Mock(side_effect=AssertionError("File symlinks must not be resolved"))
+        monkeypatch.setattr(os, "readlink", readlink)
+        monkeypatch.setattr(_cache_manager, "HF_HUB_CACHE", str(tmp_path))
+
+        inventory = list_cached_files() if use_default_cache else list_cached_files(str(tmp_path))
+
+        assert inventory == {
+            repo_type: {"org/repo": {"aaa": [".gitattributes", "nested/config.json"], "bbb": []}}
+            for repo_type in ("model", "dataset")
+        }
+        readlink.assert_not_called()
+
+    def test_symlink_entries_are_not_followed(self, tmp_path, monkeypatch) -> None:
+        snapshot = tmp_path / "models--org--repo" / "snapshots" / "aaa"
+        snapshot.mkdir(parents=True)
+        entries = []
+        for name in ("dangling.bin", "directory-link"):
+            entry = Mock()
+            entry.name = name
+            entry.path = str(snapshot / name)
+            entry.is_dir.return_value = False
+            entry.is_file.return_value = False
+            entry.is_symlink.return_value = True
+            entries.append(entry)
+        original_scandir = os.scandir
+
+        def scandir(path):
+            if Path(path) == snapshot:
+                return nullcontext(iter(entries))
+            return original_scandir(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+        readlink = Mock(side_effect=AssertionError("Symlink targets must not be read"))
+        monkeypatch.setattr(os, "readlink", readlink)
+        assert list_cached_files(tmp_path) == {"model": {"org/repo": {"aaa": ["dangling.bin", "directory-link"]}}}
+        for entry in entries:
+            entry.is_dir.assert_called_once_with(follow_symlinks=False)
+            entry.is_file.assert_called_once_with(follow_symlinks=False)
+        readlink.assert_not_called()
+
+    def test_unreadable_snapshot_is_not_silently_omitted(self, tmp_path, monkeypatch) -> None:
+        snapshot = tmp_path / "models--org--repo" / "snapshots" / "aaa"
+        snapshot.mkdir(parents=True)
+        original_scandir = os.scandir
+
+        def scandir(path):
+            if Path(path) == snapshot:
+                raise PermissionError("unreadable snapshot")
+            return original_scandir(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+        with pytest.raises(PermissionError, match="unreadable snapshot"):
+            list_cached_files(tmp_path)
+
+    def test_real_symlinks_are_listed_without_traversing_targets(self, tmp_path) -> None:
+        repo = tmp_path / "models--org--repo"
+        snapshot = repo / "snapshots" / "aaa"
+        snapshot.mkdir(parents=True)
+        blobs = repo / "blobs"
+        blobs.mkdir()
+        (blobs / "weights").write_bytes(b"weights")
+        try:
+            (snapshot / "model.bin").symlink_to(Path("../../blobs/weights"))
+            (snapshot / "missing.bin").symlink_to(Path("../../blobs/missing"))
+            (snapshot / "directory-link").symlink_to(Path("../../blobs"), target_is_directory=True)
+        except OSError as error:
+            if os.name == "nt" and error.winerror == 1314:
+                pytest.skip("Creating symlinks requires privileges on Windows")
+            raise
+
+        assert list_cached_files(tmp_path) == {
+            "model": {"org/repo": {"aaa": ["directory-link", "missing.bin", "model.bin"]}}
+        }
 
 
 @pytest.mark.production
@@ -238,6 +348,94 @@ class TestIgnoredCacheFiles:
 
         assert len(report.warnings) == 0
         assert len(report.repos) == 1
+
+
+class TestCacheBlobMetadata:
+    @pytest.mark.parametrize("with_shared_store", [False, True])
+    def test_cache_total_reuses_scanned_file_sizes(self, tmp_path, monkeypatch, with_shared_store) -> None:
+        repo_path = tmp_path / "models--foo--bar"
+        revision_path = repo_path / "snapshots" / "aaa"
+        revision_path.mkdir(parents=True)
+        file_path = revision_path / "model.bin"
+        file_path.write_bytes(b"weights")
+        if with_shared_store:
+            store = tmp_path / "blobs"
+            payload = store / "aa" / ("aa" * 32)
+            payload.parent.mkdir(parents=True)
+            payload.write_bytes(b"orphaned weights")
+            (store / ".huggingface-shared-blobs").write_text("1\n")
+        original_scan = _cache_manager._scan_cached_repo
+        original_stat = Path.stat
+        scanned = False
+
+        def scan_repo(path):
+            nonlocal scanned
+            repo = original_scan(path)
+            scanned = True
+            return repo
+
+        def checked_stat(path, *args, **kwargs):
+            if scanned and path == file_path:
+                pytest.fail("Cache total must reuse the size collected during the repo scan")
+            return original_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(_cache_manager, "_scan_cached_repo", scan_repo)
+        monkeypatch.setattr(Path, "stat", checked_stat)
+        report = scan_cache_dir(tmp_path)
+
+        assert report.warnings == []
+        assert report.size_on_disk == len(b"weights") + (len(b"orphaned weights") if with_shared_store else 0)
+        assert next(iter(report.repos)).size_on_disk == len(b"weights")
+
+    def test_shared_blob_metadata_is_reused_across_revisions(self, tmp_path, monkeypatch) -> None:
+        repo_path = tmp_path / "models--foo--bar"
+        blob_path = repo_path / "blobs" / "shared"
+        blob_path.parent.mkdir(parents=True)
+        blob_path.write_bytes(b"shared weights")
+        blob_stat = blob_path.stat()
+        for commit in ("aaa", "bbb", "ccc"):
+            revision_path = repo_path / "snapshots" / commit / "nested"
+            revision_path.mkdir(parents=True)
+            try:
+                (revision_path / "model.bin").symlink_to(Path("../../../blobs/shared"))
+            except OSError as error:
+                if os.name == "nt" and error.winerror == 1314:
+                    pytest.skip("Creating symlinks requires privileges on Windows")
+                raise
+
+        stat_calls = 0
+        original_stat = Path.stat
+
+        def counted_stat(path, *args, **kwargs):
+            nonlocal stat_calls
+            if path == blob_path:
+                stat_calls += 1
+            return original_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", counted_stat)
+        report = scan_cache_dir(tmp_path)
+
+        # One existence check and one metadata read,
+        # regardless of how many revisions reference the blob.
+        assert stat_calls == 2
+        assert report.warnings == []
+        assert report.size_on_disk == blob_stat.st_size
+        repo = next(iter(report.repos))
+        assert repo.nb_files == 1
+        assert repo.size_on_disk == blob_stat.st_size
+        assert len(repo.revisions) == 3
+        for revision in repo.revisions:
+            assert revision.size_on_disk == blob_stat.st_size
+            file = next(iter(revision.files))
+            assert file.blob_path == blob_path
+            assert file.blob_last_accessed == blob_stat.st_atime
+            assert file.blob_last_modified == blob_stat.st_mtime
+
+        blob_path.unlink()
+        report = scan_cache_dir(tmp_path)
+        assert not report.repos
+        assert len(report.warnings) == 1
+        assert str(report.warnings[0]) == f"Blob missing (broken symlink): {blob_path}"
 
 
 @pytest.mark.production

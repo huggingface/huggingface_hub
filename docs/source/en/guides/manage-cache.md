@@ -543,6 +543,24 @@ HFCacheInfo(
 )
 ```
 
+**List filenames without metadata**
+
+If you only need a list of snapshot filenames, use [`list_cached_files`] instead of a full scan:
+
+```py
+>>> from huggingface_hub import list_cached_files
+>>> inventory = list_cached_files()
+>>> for repo_id, revisions in inventory.get("model", {}).items():
+...     for commit_hash, files in revisions.items():
+...         print(repo_id, commit_hash, files)
+```
+
+The inventory is grouped by repository type, repository ID, and commit hash. Paths are relative to
+each snapshot and use forward slashes. It does not resolve file symlinks or read blob sizes and
+timestamps, so it avoids those metadata operations on slow filesystems. Broken symlinks can appear
+in the result, and directory symlinks are not traversed. A listed repository is not necessarily a
+complete model. Use [`scan_cache_dir`] for sizes, timestamps, refs, and corruption warnings.
+
 ### Verify your cache
 
 `huggingface_hub` can verify that your cached files match the checksums on the Hub. Use `hf cache verify` CLI to validate file consistency for a specific revision of a specific repository:
