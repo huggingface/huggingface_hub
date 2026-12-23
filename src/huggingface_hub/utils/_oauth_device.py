@@ -187,6 +187,20 @@ def refresh_access_token(refresh_token: str) -> OAuthTokenResponse:
     )
 
 
+def revoke_oauth_token(token: str) -> None:
+    """Revoke a browser-login token (RFC 7009). The access and refresh tokens of that login are revoked together.
+
+    Raises:
+        `httpx2.HTTPError`: If the request fails.
+    """
+    response = get_session().post(
+        f"{constants.ENDPOINT}/oauth/revoke",
+        data={"token": token, "client_id": constants.DEVICE_CODE_OAUTH_CLIENT_ID},
+        timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT,
+    )
+    hf_raise_for_status(response)
+
+
 def _parse_token_response(response: httpx2.Response) -> dict:
     try:
         return response.json()
