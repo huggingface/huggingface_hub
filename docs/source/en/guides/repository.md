@@ -179,6 +179,27 @@ The Hub provides a semantic search API for discovering Spaces. You can search us
 
 For more details and filtering options, see the [Manage your Spaces](./manage-spaces#search-for-spaces) guide.
 
+## List files in a folder
+
+Use [`list_repo_tree`] to inspect a folder without downloading its contents. It lists the folder's immediate children
+by default. Select the [`RepoFile`] entries to get file paths (relative to the repository root) and sizes in bytes:
+
+```py
+>>> from huggingface_hub import RepoFile, list_repo_tree
+>>> entries = list_repo_tree(
+...     "HuggingFaceVLA/libero",
+...     repo_type="dataset",
+...     path_in_repo="meta",
+...     revision="86958911c0f959db2bbbdb107eb3e17c5f9c798e",
+... )
+>>> sizes = {entry.path: entry.size for entry in entries if isinstance(entry, RepoFile)}
+>>> sizes["meta/info.json"]
+2409
+```
+
+If you already use [`dataset_info`] and need sizes for the whole repository, pass `files_metadata=True`.
+Without it, the entries in `siblings` contain file names but not sizes.
+
 ## Upload and download files
 
 Now that you have created your repository, you are interested in pushing changes to it and downloading files from it.
