@@ -123,6 +123,33 @@ files except `vocab.json`.
 >>> snapshot_download(repo_id="gpt2", allow_patterns=["*.md", "*.json"], ignore_patterns="vocab.json")
 ```
 
+### Reuse a filtered snapshot offline
+
+Suppose you want to check Whisper's expected sampling rate offline without downloading the model weights.
+While online, cache just the preprocessing configuration and pin the revision so you can request the same files later:
+
+```python
+>>> from huggingface_hub import snapshot_download
+>>> repo_id = "openai/whisper-tiny"
+>>> revision = "169d4a4341b33bc18d8881c4b69c2e104e1cc0af"
+>>> files = "preprocessor_config.json"
+>>> path = snapshot_download(repo_id, revision=revision, allow_patterns=files)
+```
+
+When you switch to `local_files_only=True`, **keep the same filters**. Without them, [`snapshot_download`] requests the
+entire snapshot. If the [cached file list](./manage-cache#trees) shows that files are missing, this raises
+[`~errors.IncompleteSnapshotError`] even if the file you need is already cached.
+
+```python
+>>> import json
+>>> from pathlib import Path
+>>> path = snapshot_download(repo_id, revision=revision, allow_patterns=files, local_files_only=True)
+>>> json.loads((Path(path) / files).read_text())["sampling_rate"]
+16000
+```
+
+If you need additional files, expand the filters and run the download again while online.
+
 ## Download file(s) to a local folder
 
 By default, we recommend using the [cache system](./manage-cache) to download files from the Hub. You can specify a custom cache location using the `cache_dir` parameter in [`hf_hub_download`] and [`snapshot_download`], or by setting the [`HF_HOME`](../package_reference/environment_variables#hf_home) environment variable.
