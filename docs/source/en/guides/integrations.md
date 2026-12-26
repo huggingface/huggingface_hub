@@ -203,6 +203,19 @@ Here is how any user can load/save a PyTorch model from/to the Hub:
 "keras-nlp"
 ```
 
+By default, [`PyTorchModelHubMixin`] saves weights as `model.safetensors` and splits large checkpoints into
+5GB shards using [`save_torch_model`]. Pass `max_shard_size` to change the limit. A tensor larger than the
+limit gets its own shard. [`~ModelHubMixin.from_pretrained`] reads `model.safetensors.index.json` when present
+and loads only the shards listed in it, one at a time.
+
+```python
+>>> model.save_pretrained("path/to/my-awesome-model", max_shard_size="1GB")
+>>> model.push_to_hub("my-awesome-model", max_shard_size="1GB")
+```
+
+When switching back to a single file, an unfiltered push removes the old index so it won't hide the new
+weights. If you set `allow_patterns`, `ignore_patterns` or `delete_patterns`, manage the old index explicitly.
+
 #### Implementation
 
 The implementation is actually very straightforward, and the full implementation can be found [here](https://github.com/huggingface/huggingface_hub/blob/main/src/huggingface_hub/hub_mixin.py).
@@ -219,19 +232,18 @@ class PyTorchModelHubMixin(ModelHubMixin):
 2. Implement the `_save_pretrained` method:
 
 ```py
-from huggingface_hub import ModelHubMixin
+from huggingface_hub import ModelHubMixin, save_torch_model
 
 class PyTorchModelHubMixin(ModelHubMixin):
     (...)
 
-    def _save_pretrained(self, save_directory: Path) -> None:
-        """Save weights from a Pytorch model to a local directory."""
+    def _save_pretrained(self, save_directory: Path, *, max_shard_size: int | str = "5GB") -> None:
         model_to_save = self.module if hasattr(self, "module") else self
-        save_model_as_safetensor(model_to_save, str(save_directory / SAFETENSORS_SINGLE_FILE))
+        save_torch_model(model_to_save, save_directory, max_shard_size=max_shard_size)
 
 ```
 
-3. Implement the `_from_pretrained` method:
+3. Implement the `_from_pretrained` method. This simplified example shows only the single-file case:
 
 ```python
 class PyTorchModelHubMixin(ModelHubMixin):

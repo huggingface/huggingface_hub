@@ -1041,7 +1041,9 @@ class TestCheckpointLoadingSecurity:
 
         assert not result.missing_keys
 
-    @pytest.mark.parametrize("index", [None, [1, 2], {"foo": "bar"}, {"weight_map": [1, 2]}, {"weight_map": {"a": 1}}])
+    @pytest.mark.parametrize(
+        "index", [None, [1, 2], {"foo": "bar"}, {"weight_map": {}}, {"weight_map": [1, 2]}, {"weight_map": {"a": 1}}]
+    )
     def test_malformed_index_is_rejected(self, tmp_path, index):
         """A malformed index raises a clear `ValueError` instead of a raw traceback."""
         (tmp_path / "model.safetensors.index.json").write_text(json.dumps(index))

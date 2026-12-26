@@ -19,7 +19,7 @@ import json
 import os
 import re
 from collections import defaultdict, namedtuple
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, NamedTuple, Union
@@ -471,6 +471,7 @@ def load_torch_model(
             model=model,
             save_directory=checkpoint_path,
             strict=strict,
+            map_location=map_location,
             weights_only=weights_only,
             safe=safe,
             filename_pattern=filename_pattern,
@@ -509,6 +510,8 @@ def _load_sharded_checkpoint(
     weights_only: bool = True,
     safe: bool = True,
     filename_pattern: str = constants.SAFETENSORS_WEIGHTS_FILE_PATTERN,
+    map_location: Union[str, "torch.device"] | None = None,
+    download_shard: Callable[[str], str] | None = None,
 ) -> NamedTuple:
     """
     Loads a sharded checkpoint into a model. This is the same as
@@ -536,6 +539,10 @@ def _load_sharded_checkpoint(
             The pattern to look for the index file. Pattern must be a string that
             can be formatted with `filename_pattern.format(suffix=...)` and must contain the keyword `suffix`
             Defaults to `"model{suffix}.safetensors"`.
+        map_location (`str` or `torch.device`, *optional*):
+            Device on which to load each shard.
+        download_shard (`Callable`, *optional*):
+            For Hub checkpoints, download a validated shard filename and return its local path.
 
     Returns:
         `NamedTuple`: A named tuple with `missing_keys` and `unexpected_keys` fields,
@@ -557,8 +564,10 @@ def _load_sharded_checkpoint(
         index = json.load(f)
     # Validate the structure before touching it: a malformed index would otherwise surface as a raw `KeyError` /
     # `AttributeError` / `TypeError` traceback from attacker-controlled input.
-    if not isinstance(index, dict) or not isinstance(index.get("weight_map"), dict):
-        raise ValueError(f"Invalid index file '{index_file}': expected a JSON object with a 'weight_map' object.")
+    if not isinstance(index, dict) or not isinstance(index.get("weight_map"), dict) or not index["weight_map"]:
+        raise ValueError(
+            f"Invalid index file '{index_file}': expected a JSON object with a non-empty 'weight_map' object."
+        )
     if not all(isinstance(shard_file, str) for shard_file in index["weight_map"].values()):
         raise ValueError(f"Invalid index file '{index_file}': all 'weight_map' values must be strings.")
 
@@ -601,10 +610,10 @@ def _load_sharded_checkpoint(
     loaded_keys: set[str] = set()
     for shard_file in shard_files:
         # Load shard into memory
-        shard_path = os.path.join(save_directory, shard_file)
+        shard_path = download_shard(shard_file) if download_shard else os.path.join(save_directory, shard_file)
         state_dict = load_state_dict_from_file(
             shard_path,
-            map_location="cpu",
+            map_location=map_location if map_location is not None else "cpu",
             weights_only=weights_only,
             safe=safe,
         )
@@ -622,9 +631,15 @@ def _load_sharded_checkpoint(
     # hiding a tensor it did declare, nor by failing `strict=True` over a tensor no shard ever held.
     if unexpected := loaded_keys - set(index["weight_map"]):
         logger.warning(f"Shard files contain tensors absent from the index: {sorted(unexpected)}")
+    model_state = model.state_dict()
+    model_keys = set(model_state)
+    if expected_extension == SAFETENSORS_EXTENSION and model_keys - loaded_keys:
+        # Safetensors saves shared weights only once. Infer aliases from the model, not from index metadata.
+        for shared in _find_shared_tensors(model_state):
+            if len(shared) > 1 and any(_is_complete(model_state[key]) for key in shared & loaded_keys):
+                loaded_keys.update(shared)
     if strict:
         _validate_keys_for_strict_loading(model, loaded_keys)
-    model_keys = set(model.state_dict().keys())
     return _IncompatibleKeys(
         missing_keys=list(model_keys - loaded_keys), unexpected_keys=list(loaded_keys - model_keys)
     )

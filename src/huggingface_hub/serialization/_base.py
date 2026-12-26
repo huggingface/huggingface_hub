@@ -135,8 +135,8 @@ def split_state_dict_into_shards_factory(
         current_shard_size += tensor_size
         total_size += tensor_size
 
-    # Add the last shard
-    if len(current_shard) > 0:
+    # Even a model without parameters needs a single checkpoint to load back.
+    if current_shard or not shard_list:
         shard_list.append(current_shard)
     nb_shards = len(shard_list)
 

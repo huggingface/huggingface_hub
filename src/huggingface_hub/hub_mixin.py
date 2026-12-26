@@ -3,16 +3,19 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import Field, asdict, dataclass, is_dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar, Protocol, TypeVar, cast
 
 import packaging.version
 
 from . import constants
-from .errors import EntryNotFoundError, HfHubHTTPError
-from .file_download import hf_hub_download
+from .errors import EntryNotFoundError, HfHubHTTPError, LocalEntryNotFoundError
+from .file_download import REGEX_COMMIT_HASH, hf_hub_download
 from .hf_api import HfApi
 from .repocard import ModelCard, ModelCardData
+from .serialization._base import MAX_SHARD_SIZE
+from .serialization._torch import _load_sharded_checkpoint, save_torch_model
 from .utils import (
     SoftTemporaryDirectory,
     is_jsonable,
@@ -377,6 +380,7 @@ class ModelHubMixin:
         repo_id: str | None = None,
         push_to_hub: bool = False,
         model_card_kwargs: dict[str, Any] | None = None,
+        max_shard_size: int | str | None = None,
         **push_to_hub_kwargs,
     ) -> str | None:
         """
@@ -394,6 +398,9 @@ class ModelHubMixin:
                 not provided.
             model_card_kwargs (`dict[str, Any]`, *optional*):
                 Additional arguments passed to the model card template to customize the model card.
+            max_shard_size (`int` or `str`, *optional*):
+                Maximum shard size in bytes or as a string (e.g. `"2GB"`) for mixins that support sharding.
+                [`PyTorchModelHubMixin`] defaults to 5GB. A larger tensor is saved in its own shard.
             push_to_hub_kwargs:
                 Additional key word arguments passed along to the [`~ModelHubMixin.push_to_hub`] method.
         Returns:
@@ -409,7 +416,9 @@ class ModelHubMixin:
         config_path.unlink(missing_ok=True)
 
         # save model weights/files (framework-specific)
-        self._save_pretrained(save_directory)
+        # Don't pass a new keyword to existing framework hooks unless explicitly requested.
+        save_kwargs: dict[str, Any] = {"max_shard_size": max_shard_size} if max_shard_size is not None else {}
+        self._save_pretrained(save_directory, **save_kwargs)
 
         # save config (if provided and if not serialized yet in `_save_pretrained`)
         if config is None:
@@ -429,7 +438,7 @@ class ModelHubMixin:
 
         # push to the Hub if required
         if push_to_hub:
-            kwargs = push_to_hub_kwargs.copy()  # soft-copy to avoid mutating input
+            kwargs: dict[str, Any] = {**push_to_hub_kwargs, **save_kwargs}
             if config is not None:  # kwarg for `push_to_hub`
                 kwargs["config"] = config
             if repo_id is None:
@@ -503,6 +512,10 @@ class ModelHubMixin:
                     token=token,
                     local_files_only=local_files_only,
                 )
+            except LocalEntryNotFoundError:
+                # A cached checkpoint, like a local directory, need not have a config.
+                if not local_files_only and not constants.is_offline_mode():
+                    raise
             except HfHubHTTPError as e:
                 logger.info(f"{constants.CONFIG_NAME} not found on the HuggingFace Hub: {str(e)}")
 
@@ -621,6 +634,7 @@ class ModelHubMixin:
         ignore_patterns: list[str] | str | None = None,
         delete_patterns: list[str] | str | None = None,
         model_card_kwargs: dict[str, Any] | None = None,
+        max_shard_size: int | str | None = None,
     ) -> str:
         """
         Upload model checkpoint to the Hub.
@@ -652,6 +666,8 @@ class ModelHubMixin:
                 If provided, files matching any of the patterns are not pushed.
             delete_patterns (`list[str]` or `str`, *optional*):
                 If provided, remote files matching any of the patterns will be deleted from the repo.
+            max_shard_size (`int` or `str`, *optional*):
+                Maximum shard size passed to [`~ModelHubMixin.save_pretrained`] for mixins that support sharding.
             model_card_kwargs (`dict[str, Any]`, *optional*):
                 Additional arguments passed to the model card template to customize the model card.
 
@@ -664,7 +680,17 @@ class ModelHubMixin:
         # Push the files to the repo in a single commit
         with SoftTemporaryDirectory() as tmp:
             saved_path = Path(tmp) / repo_id
-            self.save_pretrained(saved_path, config=config, model_card_kwargs=model_card_kwargs)
+            save_kwargs: dict[str, Any] = {"max_shard_size": max_shard_size} if max_shard_size is not None else {}
+            self.save_pretrained(saved_path, config=config, model_card_kwargs=model_card_kwargs, **save_kwargs)
+            # A stale index would take precedence over the new single file. Leave filtered pushes under user control.
+            if (
+                isinstance(self, PyTorchModelHubMixin)
+                and allow_patterns is None
+                and ignore_patterns is None
+                and delete_patterns is None
+                and (saved_path / constants.SAFETENSORS_SINGLE_FILE).is_file()
+            ):
+                delete_patterns = constants.SAFETENSORS_INDEX_FILE
             return api.upload_folder(
                 repo_id=repo_id,
                 repo_type="model",
@@ -741,12 +767,10 @@ class PyTorchModelHubMixin(ModelHubMixin):
         kwargs["tags"] = tags
         return super().__init_subclass__(*args, **kwargs)
 
-    def _save_pretrained(self, save_directory: Path) -> None:
+    def _save_pretrained(self, save_directory: Path, *, max_shard_size: int | str = MAX_SHARD_SIZE) -> None:
         """Save weights from a Pytorch model to a local directory."""
-        from safetensors.torch import save_model as save_model_as_safetensor
-
         model_to_save = self.module if hasattr(self, "module") else self  # type: ignore
-        save_model_as_safetensor(cast(Any, model_to_save), str(save_directory / constants.SAFETENSORS_SINGLE_FILE))
+        save_torch_model(cast(Any, model_to_save), save_directory, max_shard_size=max_shard_size)
 
     @classmethod
     def _from_pretrained(
@@ -764,37 +788,48 @@ class PyTorchModelHubMixin(ModelHubMixin):
     ):
         """Load Pytorch pretrained weights and return the loaded model."""
         model = cls(**model_kwargs)
+        download_shard = None
         if os.path.isdir(model_id):
             print("Loading weights from local directory")
-            model_file = os.path.join(model_id, constants.SAFETENSORS_SINGLE_FILE)
-            pickle_file = os.path.join(model_id, constants.PYTORCH_WEIGHTS_NAME)
-            # Same fallback as for Hub repos: folders saved before safetensors became the default only have pickle weights
-            if not os.path.isfile(model_file) and os.path.isfile(pickle_file):
-                return cls._load_as_pickle(model, pickle_file, map_location, strict)
-            return cls._load_as_safetensor(model, model_file, map_location, strict)
+            checkpoint_dir = Path(model_id)
+            if not (checkpoint_dir / constants.SAFETENSORS_INDEX_FILE).is_file():
+                model_file = checkpoint_dir / constants.SAFETENSORS_SINGLE_FILE
+                pickle_file = checkpoint_dir / constants.PYTORCH_WEIGHTS_NAME
+                if not model_file.is_file() and pickle_file.is_file():
+                    return cls._load_as_pickle(model, str(pickle_file), map_location, strict)
+                return cls._load_as_safetensor(model, str(model_file), map_location, strict)
         else:
+            download = partial(
+                hf_hub_download,
+                repo_id=model_id,
+                revision=revision,
+                cache_dir=cache_dir,
+                force_download=force_download,
+                token=token,
+                local_files_only=local_files_only,
+            )
             try:
-                model_file = hf_hub_download(
-                    repo_id=model_id,
-                    filename=constants.SAFETENSORS_SINGLE_FILE,
-                    revision=revision,
-                    cache_dir=cache_dir,
-                    force_download=force_download,
-                    token=token,
-                    local_files_only=local_files_only,
-                )
-                return cls._load_as_safetensor(model, model_file, map_location, strict)
+                checkpoint_dir = Path(download(filename=constants.SAFETENSORS_INDEX_FILE)).parent
             except EntryNotFoundError:
-                model_file = hf_hub_download(
-                    repo_id=model_id,
-                    filename=constants.PYTORCH_WEIGHTS_NAME,
-                    revision=revision,
-                    cache_dir=cache_dir,
-                    force_download=force_download,
-                    token=token,
-                    local_files_only=local_files_only,
-                )
-                return cls._load_as_pickle(model, model_file, map_location, strict)
+                try:
+                    single_file = download(filename=constants.SAFETENSORS_SINGLE_FILE)
+                except EntryNotFoundError:
+                    return cls._load_as_pickle(
+                        model, download(filename=constants.PYTORCH_WEIGHTS_NAME), map_location, strict
+                    )
+                return cls._load_as_safetensor(model, single_file, map_location, strict)
+
+            # Pin all shards to the index's cached snapshot even if a branch moves during the download.
+            shard_revision = checkpoint_dir.name if REGEX_COMMIT_HASH.fullmatch(checkpoint_dir.name) else revision
+
+            def download_shard(filename: str) -> str:
+                return download(filename=filename, revision=shard_revision)
+
+        _load_sharded_checkpoint(
+            cast(Any, model), checkpoint_dir, strict=strict, map_location=map_location, download_shard=download_shard
+        )
+        model.eval()  # type: ignore[attr-defined]
+        return model
 
     @classmethod
     def _load_as_pickle(cls, model: T, model_file: str, map_location: str, strict: bool) -> T:

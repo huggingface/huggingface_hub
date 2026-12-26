@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import struct
 from argparse import Namespace
 from pathlib import Path
@@ -9,8 +10,8 @@ from unittest.mock import Mock
 import pytest
 from pytest_mock import MockerFixture
 
-from huggingface_hub import HfApi, ModelCard, constants, hf_hub_download
-from huggingface_hub.errors import RemoteEntryNotFoundError
+from huggingface_hub import HfApi, ModelCard, constants, hf_hub_download, save_torch_model
+from huggingface_hub.errors import LocalEntryNotFoundError, RemoteEntryNotFoundError
 from huggingface_hub.hub_mixin import ModelHubMixin, PyTorchModelHubMixin
 from huggingface_hub.serialization._torch import storage_ptr
 from huggingface_hub.utils import SoftTemporaryDirectory, is_torch_available
@@ -146,6 +147,126 @@ class TestPytorchHubMixin:
         files = os.listdir(tmp_path)
         assert set(files) == {"README.md", "config.json", "model.safetensors"}
 
+    def test_sharded_round_trip(self, tmp_path):
+        model = DummyModel()
+        x = torch.randn(3, 2)
+        # Switch formats in the same directory without leaving stale checkpoints behind.
+        model.save_pretrained(tmp_path)
+        with torch.no_grad():
+            model.l1.weight.add_(1)
+        model.save_pretrained(tmp_path, max_shard_size=16, config=CONFIG)
+        index = tmp_path / constants.SAFETENSORS_INDEX_FILE
+        shards = set(json.loads(index.read_text())["weight_map"].values())
+        assert len(shards) == 2
+        assert {p.name for p in tmp_path.glob("*.safetensors")} == shards
+
+        loaded = DummyModel.from_pretrained(tmp_path, strict=True)
+        assert not loaded.training
+        assert loaded._hub_mixin_config == CONFIG
+        torch.testing.assert_close(loaded.state_dict(), model.state_dict())
+        torch.testing.assert_close(loaded(x), model(x))
+
+        model.save_pretrained(tmp_path, max_shard_size="1KB")
+        assert not index.exists()
+        assert list(tmp_path.glob("*.safetensors")) == [tmp_path / constants.SAFETENSORS_SINGLE_FILE]
+        torch.testing.assert_close(DummyModel.from_pretrained(tmp_path)(x), model(x))
+
+    def test_push_sharded_checkpoint(self, tmp_path, mocker):
+        api = mocker.patch("huggingface_hub.hub_mixin.HfApi").return_value
+        api.create_repo.return_value.repo_id = "namespace/repo_name"
+        remote = tmp_path / "remote"
+
+        def upload_folder(folder_path, delete_patterns, **kwargs):
+            if delete_patterns is not None:
+                assert delete_patterns == constants.SAFETENSORS_INDEX_FILE
+                (remote / delete_patterns).unlink()
+            shutil.copytree(folder_path, remote, dirs_exist_ok=True)
+
+        api.upload_folder.side_effect = upload_folder
+        model = DummyModel()
+        model.save_pretrained(tmp_path / "local", push_to_hub=True, max_shard_size=16)
+        assert (remote / constants.SAFETENSORS_INDEX_FILE).is_file()
+        assert len(list(remote.glob("*.safetensors"))) == 2
+
+        # A later single-file push must not reload the old shards.
+        new_model = DummyModel()
+        new_model.push_to_hub("namespace/repo_name")
+        torch.testing.assert_close(DummyModel.from_pretrained(remote).state_dict(), new_model.state_dict())
+
+    def test_load_shards_from_hub(self, tmp_path, mocker):
+        from huggingface_hub.serialization import _torch
+
+        model = DummyModel()
+        commit = "a" * 40
+        snapshot = tmp_path / "snapshots" / commit
+        snapshot.mkdir(parents=True)
+        save_torch_model(model, snapshot, max_shard_size=16)
+        shards = {p.name for p in snapshot.glob("*.safetensors")}
+
+        def download(filename, **kwargs):
+            if filename == constants.CONFIG_NAME:
+                raise LocalEntryNotFoundError("not cached")
+            return str(snapshot / filename)
+
+        mock_download = mocker.patch("huggingface_hub.hub_mixin.hf_hub_download", side_effect=download)
+        load_shard = mocker.spy(_torch, "load_state_dict_from_file")
+        options = dict(repo_id="namespace/repo_name", cache_dir=tmp_path, token=False, local_files_only=True)
+        device = torch.device("cpu")
+        loaded = DummyModel.from_pretrained(
+            "namespace/repo_name",
+            revision="branch",
+            cache_dir=tmp_path,
+            token=False,
+            local_files_only=True,
+            strict=True,
+            map_location=device,
+        )
+        torch.testing.assert_close(loaded.state_dict(), model.state_dict())
+        assert not loaded.training
+        assert load_shard.call_count == len(shards)
+        assert all(call.kwargs["map_location"] == device for call in load_shard.call_args_list)
+        assert mock_download.call_count == 2 + len(shards)
+        for filename in [constants.CONFIG_NAME, constants.SAFETENSORS_INDEX_FILE]:
+            mock_download.assert_any_call(filename=filename, revision="branch", force_download=False, **options)
+        for filename in shards:
+            mock_download.assert_any_call(filename=filename, revision=commit, force_download=False, **options)
+
+    def test_sharded_strict_loading(self, tmp_path):
+        model = DummyModel()
+        model.register_buffer("extra", torch.ones(1))
+        model.save_pretrained(tmp_path, max_shard_size=16)
+        with pytest.raises(RuntimeError, match="Unexpected key.*extra"):
+            DummyModel.from_pretrained(tmp_path, strict=True)
+        loaded = DummyModel.from_pretrained(tmp_path)
+        torch.testing.assert_close(loaded.l1.weight, model.l1.weight)
+
+    def test_missing_hub_shard_does_not_fall_back_to_pickle(self, tmp_path, mocker):
+        save_torch_model(DummyModel(), tmp_path, max_shard_size=16)
+
+        def download(filename, **kwargs):
+            if filename == constants.SAFETENSORS_INDEX_FILE:
+                return str(tmp_path / filename)
+            assert filename != constants.PYTORCH_WEIGHTS_NAME
+            raise RemoteEntryNotFoundError(filename, response=Mock())
+
+        mocker.patch("huggingface_hub.hub_mixin.hf_hub_download", side_effect=download)
+        with pytest.raises(RemoteEntryNotFoundError, match="model-"):
+            DummyModel.from_pretrained("namespace/repo_name")
+
+    def test_validate_index_before_downloading_shards(self, tmp_path, mocker):
+        index = tmp_path / constants.SAFETENSORS_INDEX_FILE
+        index.write_text(json.dumps({"weight_map": {"weight": "../other.safetensors"}}))
+
+        def download(filename, **kwargs):
+            if filename == constants.CONFIG_NAME:
+                raise RemoteEntryNotFoundError(filename, response=Mock())
+            assert filename == constants.SAFETENSORS_INDEX_FILE
+            return str(index)
+
+        mocker.patch("huggingface_hub.hub_mixin.hf_hub_download", side_effect=download)
+        with pytest.raises(ValueError, match="Invalid shard filename"):
+            DummyModel.from_pretrained("namespace/repo_name")
+
     def test_save_as_safetensors(self, tmp_path):
         DummyModel().save_pretrained(tmp_path, config=TOKEN)
         modelFile = tmp_path / "model.safetensors"
@@ -154,7 +275,9 @@ class TestPytorchHubMixin:
         # https://github.com/huggingface/safetensors?tab=readme-ov-file#format
         with open(modelFile, "rb") as f:
             header_size = struct.unpack("<Q", f.read(8))[0]
-            assert header_size == 128
+            header = json.loads(f.read(header_size))
+            assert header["__metadata__"]["format"] == "pt"
+            assert header["l1.weight"]["shape"] == [2, 2]
 
     def test_save_pretrained_with_push_to_hub(self, tmp_path):
         repo_id = repo_name("save")
@@ -184,8 +307,8 @@ class TestPytorchHubMixin:
         assert model is from_pretrained_mock.return_value
 
     def pretend_file_download(self, tmp_dir: Path, **kwargs):
-        if kwargs.get("filename") == "config.json":
-            raise RemoteEntryNotFoundError("no config", response=Mock())
+        if kwargs.get("filename") != constants.SAFETENSORS_SINGLE_FILE:
+            raise RemoteEntryNotFoundError("not found", response=Mock())
         DummyModel().save_pretrained(tmp_dir)
         return tmp_dir / "model.safetensors"
 
@@ -206,7 +329,7 @@ class TestPytorchHubMixin:
 
     def pretend_file_download_fallback(self, tmp_dir: Path, **kwargs):
         filename = kwargs.get("filename")
-        if filename == "model.safetensors" or filename == "config.json":
+        if filename != constants.PYTORCH_WEIGHTS_NAME:
             raise RemoteEntryNotFoundError("not found", response=Mock())
 
         class TestMixin(ModelHubMixin):
@@ -373,7 +496,8 @@ class TestPytorchHubMixin:
         assert reloaded_new_model.not_jsonable == 123
         assert reloaded_new_model._hub_mixin_config["not_jsonable"] == 123
 
-    def test_save_model_with_shared_tensors(self, tmp_path):
+    @pytest.mark.parametrize("max_shard_size", [None, 40000])
+    def test_save_model_with_shared_tensors(self, tmp_path, max_shard_size):
         """
         Regression test for #2086. Shared tensors should be saved correctly.
 
@@ -391,8 +515,9 @@ class TestPytorchHubMixin:
 
         # Save and reload model
         model = ModelWithSharedTensors()
-        model.save_pretrained(tmp_path)
-        reloaded = ModelWithSharedTensors.from_pretrained(tmp_path)
+        model.save_pretrained(tmp_path, max_shard_size=max_shard_size)
+        reloaded = ModelWithSharedTensors.from_pretrained(tmp_path, strict=True)
+        torch.testing.assert_close(reloaded.state_dict(), model.state_dict())
 
         # Linear layers should share weights and biases in memory
         state_dict = reloaded.state_dict()
