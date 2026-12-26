@@ -253,6 +253,39 @@ class TestPytorchHubMixin:
         with pytest.raises(RemoteEntryNotFoundError, match="model-"):
             DummyModel.from_pretrained("namespace/repo_name")
 
+    @pytest.mark.parametrize("failed_lookup", [constants.SAFETENSORS_INDEX_FILE, constants.SAFETENSORS_SINGLE_FILE])
+    def test_online_checkpoint_lookup_failure_stops_fallback(self, mocker, failed_lookup):
+        mocker.patch.object(constants, "HF_HUB_OFFLINE", False)
+
+        def download(filename, **kwargs):
+            if filename == failed_lookup:
+                raise LocalEntryNotFoundError("could not check the Hub")
+            raise RemoteEntryNotFoundError(filename, response=Mock())
+
+        download_mock = mocker.patch("huggingface_hub.hub_mixin.hf_hub_download", side_effect=download)
+        with pytest.raises(LocalEntryNotFoundError, match="could not check the Hub"):
+            DummyModel.from_pretrained("namespace/repo_name")
+        assert download_mock.call_args.kwargs["filename"] == failed_lookup
+
+    @pytest.mark.parametrize("local_files_only, offline", [(True, False), (False, True)])
+    @pytest.mark.parametrize("filename", [constants.SAFETENSORS_SINGLE_FILE, constants.PYTORCH_WEIGHTS_NAME])
+    def test_cached_checkpoint_fallback(self, tmp_path, mocker, local_files_only, offline, filename):
+        mocker.patch.object(constants, "HF_HUB_OFFLINE", offline)
+        model = DummyModel()
+        if filename == constants.SAFETENSORS_SINGLE_FILE:
+            model.save_pretrained(tmp_path)
+        else:
+            torch.save(model.state_dict(), tmp_path / filename)
+
+        def download(filename, **kwargs):
+            if not (tmp_path / filename).is_file():
+                raise LocalEntryNotFoundError("not cached")
+            return str(tmp_path / filename)
+
+        mocker.patch("huggingface_hub.hub_mixin.hf_hub_download", side_effect=download)
+        loaded = DummyModel.from_pretrained("namespace/repo_name", local_files_only=local_files_only)
+        torch.testing.assert_close(loaded.state_dict(), model.state_dict())
+
     def test_validate_index_before_downloading_shards(self, tmp_path, mocker):
         index = tmp_path / constants.SAFETENSORS_INDEX_FILE
         index.write_text(json.dumps({"weight_map": {"weight": "../other.safetensors"}}))

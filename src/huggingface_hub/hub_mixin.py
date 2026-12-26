@@ -10,7 +10,7 @@ from typing import Any, ClassVar, Protocol, TypeVar, cast
 import packaging.version
 
 from . import constants
-from .errors import EntryNotFoundError, HfHubHTTPError, LocalEntryNotFoundError
+from .errors import EntryNotFoundError, HfHubHTTPError, LocalEntryNotFoundError, RemoteEntryNotFoundError
 from .file_download import REGEX_COMMIT_HASH, hf_hub_download
 from .hf_api import HfApi
 from .repocard import ModelCard, ModelCardData
@@ -808,12 +808,16 @@ class PyTorchModelHubMixin(ModelHubMixin):
                 token=token,
                 local_files_only=local_files_only,
             )
+            # Online, a cache miss can mean the Hub was unreachable. Only fall back on confirmed absence.
+            not_found = (
+                EntryNotFoundError if local_files_only or constants.is_offline_mode() else RemoteEntryNotFoundError
+            )
             try:
                 checkpoint_dir = Path(download(filename=constants.SAFETENSORS_INDEX_FILE)).parent
-            except EntryNotFoundError:
+            except not_found:
                 try:
                     single_file = download(filename=constants.SAFETENSORS_SINGLE_FILE)
-                except EntryNotFoundError:
+                except not_found:
                     return cls._load_as_pickle(
                         model, download(filename=constants.PYTORCH_WEIGHTS_NAME), map_location, strict
                     )
