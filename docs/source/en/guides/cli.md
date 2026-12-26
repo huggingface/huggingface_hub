@@ -357,7 +357,7 @@ The examples above show how to download from a model repository. To download a d
 The examples above show how to download from the latest commit on the main branch. To download from a specific revision (commit hash, branch name or tag), use the `--revision` option:
 
 ```bash
->>> hf download bigcode/the-stack --repo-type dataset --revision v1.1
+>>> hf download lhoestq/demo1 --repo-type dataset --revision test-tag
 ...
 ```
 
@@ -366,14 +366,14 @@ The examples above show how to download from the latest commit on the main branc
 Instead of passing the repo type, revision and file path as separate arguments and options, you can provide a single `hf://` URI. The URI encodes everything at once, following the grammar `hf://[<TYPE>/]<ID>[@<REVISION>][/<PATH>]` (see the [HF URIs reference](../package_reference/hf_uris) for the full syntax):
 
 ```bash
-# Equivalent to: hf download bigcode/the-stack --repo-type dataset --revision v1.1
->>> hf download hf://datasets/bigcode/the-stack@v1.1
+# Equivalent to: hf download lhoestq/demo1 --repo-type dataset --revision test-tag
+>>> hf download hf://datasets/lhoestq/demo1@test-tag
 
 # Download a single file from a specific revision
->>> hf download hf://datasets/HuggingFaceM4/FineVision@refs/pr/1/data/train.parquet
+>>> hf download hf://datasets/lhoestq/demo1@refs/pr/1/data/train.csv
 
 # Download a subfolder (note the trailing slash)
->>> hf download hf://datasets/HuggingFaceM4/FineVision/art/
+>>> hf download hf://datasets/lhoestq/demo1/data/
 
 # A bare id still works and defaults to a model repo
 >>> hf download hf://openai-community/gpt2/config.json
