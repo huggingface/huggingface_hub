@@ -33,7 +33,7 @@ from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_user
 from huggingface_hub.cli.skills import build_skill_md
 from huggingface_hub.cli.upload import _resolve_upload_paths, upload
 from huggingface_hub.errors import CLIError, DeviceCodeError, HfUriError, RevisionNotFoundError
-from huggingface_hub.hf_api import ModelInfo
+from huggingface_hub.hf_api import DatasetInfo, ModelInfo, SpaceInfo
 from huggingface_hub.utils import (
     CachedFileInfo,
     CachedRepoInfo,
@@ -2223,7 +2223,29 @@ class TestAuthTokenCommand:
         assert "hf auth login" in result.output
 
 
+@pytest.mark.parametrize(
+    "command, info_cls", [("models", ModelInfo), ("datasets", DatasetInfo), ("spaces", SpaceInfo)]
+)
+def test_ls_expand_excludes_implicit_sort_column(runner: CliRunner, command: str, info_cls: type) -> None:
+    repo = info_cls(id="user/repo", likes=5, trendingScore=10)
+    with patch(f"huggingface_hub.cli.{command}.get_hf_api") as api_cls:
+        getattr(api_cls.return_value, f"list_{command}").return_value = [repo]
+        result = runner.invoke(app, [command, "ls", "--expand", "likes", "--json"])
+        assert result.exit_code == 0
+        assert json.loads(result.stdout) == [{"id": "user/repo", "likes": 5}]
+
+
 class TestModelsLsCommand:
+    @pytest.mark.parametrize("expand", ["author", "author,lastModified"])
+    def test_models_ls_expand_explicit_sort(self, runner: CliRunner, expand: str) -> None:
+        repo = ModelInfo(id="user/model", author="user", lastModified="2025-01-01T12:00:00Z")
+        with patch("huggingface_hub.cli.models.get_hf_api") as api_cls:
+            api_cls.return_value.list_models.return_value = [repo]
+            result = runner.invoke(app, ["models", "ls", "--sort", "last_modified", "--expand", expand, "--json"])
+        assert result.exit_code == 0
+        row = json.loads(result.stdout)[0]
+        assert ("last_modified" in row) == ("lastModified" in expand)
+
     def test_models_ls_basic(self, runner: CliRunner) -> None:
         repo = ModelInfo(
             id="user/model-id",

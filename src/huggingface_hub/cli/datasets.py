@@ -39,7 +39,7 @@ from ._cli_utils import (
 )
 from ._file_listing import list_repo_files_cmd
 from ._framework import Argument, Option
-from ._output import _dataclass_to_dict, out
+from ._output import _dataclass_to_dict, _repo_list_row, out
 
 
 _EXPAND_PROPERTIES = sorted(get_args(ExpandDatasetProperty_T))
@@ -140,7 +140,7 @@ def datasets_ls(
     api = get_hf_api(token=token)
     sort_key = sort.value if sort else None
     results = [
-        _dataclass_to_dict(dataset_info)
+        _repo_list_row(dataset_info, expand=expand, sort=sort_key)
         for dataset_info in api.list_datasets(
             filter=filter,
             author=author,

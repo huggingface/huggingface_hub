@@ -40,7 +40,7 @@ from ._cli_utils import (
 )
 from ._file_listing import list_repo_files_cmd
 from ._framework import Argument, Option
-from ._output import _dataclass_to_dict, out
+from ._output import _repo_list_row, out
 
 
 _EXPAND_PROPERTIES = sorted(get_args(ExpandModelProperty_T))
@@ -192,7 +192,7 @@ def models_ls(
     api = get_hf_api(token=token)
     sort_key = sort.value if sort else None
     results = [
-        _dataclass_to_dict(model_info)
+        _repo_list_row(model_info, expand=expand, sort=sort_key)
         for model_info in api.list_models(
             filter=filter,
             author=author,

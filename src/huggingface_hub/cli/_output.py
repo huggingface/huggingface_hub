@@ -334,6 +334,16 @@ def _dataclass_to_dict(info: Any) -> dict[str, Any]:
     return {k: _serialize_value(v) for k, v in data.items() if v is not None}
 
 
+def _repo_list_row(info: Any, *, expand: Sequence[str] | None, sort: str | None) -> dict[str, Any]:
+    row = _dataclass_to_dict(info)
+    # The Hub also returns the sort field (trendingScore by default), even with expand.
+    if expand is not None:
+        sort_key = sort or "trending_score"
+        if not any(_to_header(prop).lower() == sort_key for prop in expand):
+            row.pop(sort_key, None)
+    return row
+
+
 _ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 
 

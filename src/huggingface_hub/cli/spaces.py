@@ -68,7 +68,7 @@ from ._cli_utils import (
 )
 from ._file_listing import list_repo_files_cmd
 from ._framework import Argument, Option
-from ._output import _dataclass_to_dict, out
+from ._output import _dataclass_to_dict, _repo_list_row, out
 
 
 HOT_RELOADING_MIN_GRADIO = "6.1.0"
@@ -176,7 +176,7 @@ def spaces_ls(
     api = get_hf_api(token=token)
     sort_key = sort.value if sort else None
     results = [
-        _dataclass_to_dict(space_info)
+        _repo_list_row(space_info, expand=expand, sort=sort_key)
         for space_info in api.list_spaces(
             filter=filter,
             author=author,
