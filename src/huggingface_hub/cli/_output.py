@@ -52,7 +52,14 @@ def _print_flush(*values: Any, **kwargs: Any) -> None:
     global _stdout_printed
     if kwargs.get("file") is None:
         _stdout_printed = True
-    print(*values, **kwargs, flush=True)
+    try:
+        print(*values, **kwargs, flush=True)
+    except UnicodeEncodeError:
+        # Text from the Hub (cards, papers, titles...) can hold any character, but a redirected stdout on
+        # Windows uses a legacy code page. Lose the unsupported characters rather than the whole output.
+        encoding = (kwargs.get("file") or sys.stdout).encoding
+        print(*(str(v).encode(encoding, "replace").decode(encoding) for v in values), **kwargs, flush=True)
+        _warn_replaced_characters()
 
 
 class Output:
@@ -291,6 +298,15 @@ class Output:
 
 
 # HELPERS
+
+
+@cache
+def _warn_replaced_characters() -> None:
+    """Warn that some characters were replaced. Cached to warn only once per process."""
+    out.warning(
+        f"Some characters can't be encoded in {sys.stdout.encoding} and were replaced by '?'."
+        " Set PYTHONUTF8=1 as environment variable to get UTF-8 output."
+    )
 
 
 @cache

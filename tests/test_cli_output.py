@@ -20,7 +20,7 @@ import sys
 
 import pytest
 
-from huggingface_hub.cli._output import Output, OutputFormat, _ascii_safe, _to_header
+from huggingface_hub.cli._output import Output, OutputFormat, _ascii_safe, _to_header, _warn_replaced_characters
 from huggingface_hub.errors import ConfirmationError
 
 
@@ -477,3 +477,18 @@ def test_result_uses_ascii_marker_on_legacy_windows_stdout(stdout_encoding):
 
     stream.flush()
     assert "[OK] Logged in" in stream.buffer.getvalue().decode("cp1252")
+
+
+def test_text_replaces_unsupported_characters_on_legacy_windows_stdout(stdout_encoding, monkeypatch):
+    stream = stdout_encoding("cp1252")
+    stderr = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", stderr)
+    _warn_replaced_characters.cache_clear()
+
+    o = Output()
+    o.set_mode(AGENT)
+    o.text("Łukasz Kaiser, café")
+    o.text("🍷 FineWeb")
+
+    assert stream.buffer.getvalue().decode("cp1252").splitlines() == ["?ukasz Kaiser, café", "? FineWeb"]
+    assert stderr.getvalue().count("PYTHONUTF8=1") == 1  # warn only once
