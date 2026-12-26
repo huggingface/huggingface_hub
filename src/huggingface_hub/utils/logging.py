@@ -15,6 +15,7 @@
 
 import logging
 import os
+import sys
 from logging import (
     CRITICAL,  # NOQA
     DEBUG,  # NOQA
@@ -66,7 +67,8 @@ def _get_default_logging_level():
 
 def _configure_library_root_logger() -> None:
     library_root_logger = _get_library_root_logger()
-    library_root_logger.addHandler(logging.StreamHandler())
+    handler: logging.Handler = logging.StreamHandler() if sys.stderr is not None else logging.NullHandler()
+    library_root_logger.addHandler(handler)
     library_root_logger.setLevel(_get_default_logging_level())
 
 

@@ -388,3 +388,44 @@ class TestCreateProgressBarCustomClass:
             name="huggingface_hub.test",
         ) as pbar:
             pbar.update(10)
+
+
+class TestMissingStderr:
+    def test_tqdm_disabled_when_stderr_is_none(self):
+        with patch.object(sys, "stderr", None):
+            bar = tqdm(total=5)
+            assert bar.disable is True
+            bar.update(5)
+            bar.close()
+
+    def test_tqdm_with_explicit_file_still_enabled_when_stderr_is_none(self):
+        buf = io.StringIO()
+        with patch.object(sys, "stderr", None):
+            bar = tqdm(total=2, file=buf, disable=False)
+            assert bar.disable is False
+            bar.update(2)
+            bar.close()
+        assert buf.getvalue()
+
+    def test_logging_and_terminal_when_stderr_is_none(self):
+        from huggingface_hub._upload_pipeline import _LiveDisplay
+        from huggingface_hub.utils._terminal import StatusLine
+        from huggingface_hub.utils.logging import _configure_library_root_logger, _get_library_root_logger
+
+        root_logger = _get_library_root_logger()
+        orig_handlers = list(root_logger.handlers)
+        orig_level = root_logger.level
+        try:
+            root_logger.handlers.clear()
+            with patch.object(sys, "stderr", None):
+                _configure_library_root_logger()
+                assert any(isinstance(h, logging.NullHandler) for h in root_logger.handlers)
+                status = StatusLine(enabled=True)
+                assert status._active is False
+                status.update("working")
+                status.done("done")
+                display = _LiveDisplay(total_files=1, enabled=True)
+                assert display._tty is False
+        finally:
+            root_logger.handlers[:] = orig_handlers
+            root_logger.setLevel(orig_level)

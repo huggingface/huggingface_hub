@@ -34,7 +34,7 @@ class StatusLine:
     """Minimal TTY status line for sync progress (stderr, single-line overwrite)."""
 
     def __init__(self, enabled: bool = True):
-        self._active = enabled and sys.stderr.isatty()
+        self._active = enabled and sys.stderr is not None and sys.stderr.isatty()
 
     def update(self, msg: str) -> None:
         if not self._active:
