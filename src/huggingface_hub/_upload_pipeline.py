@@ -125,7 +125,7 @@ class _LiveDisplay:
 
     def __init__(self, total_files: int, enabled: bool = True) -> None:
         self._total = total_files
-        self._tty = enabled and sys.stderr.isatty()
+        self._tty = enabled and sys.stderr is not None and sys.stderr.isatty()
         self._active = self._tty or logger.isEnabledFor(logging.INFO)
         self._lock = threading.Lock()
         self._drawn_lines = 0  # number of lines printed in the last _redraw call

@@ -82,6 +82,7 @@ Group-based control:
 import io
 import logging
 import os
+import sys
 import threading
 import warnings
 from collections.abc import Iterable, Iterator
@@ -239,7 +240,7 @@ class tqdm(old_tqdm):
 
     def __init__(self, *args, **kwargs):
         name = kwargs.pop("name", None)  # do not pass `name` to `tqdm`
-        if are_progress_bars_disabled(name):
+        if are_progress_bars_disabled(name) or (kwargs.get("file") is None and sys.stderr is None):
             kwargs["disable"] = True
         super().__init__(*args, **kwargs)
 
