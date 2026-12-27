@@ -240,6 +240,23 @@ class TestPytorchHubMixin:
         loaded = DummyModel.from_pretrained(tmp_path)
         torch.testing.assert_close(loaded.l1.weight, model.l1.weight)
 
+    def test_sharded_strict_loading_rejects_missing_shared_weights(self, tmp_path):
+        class ModelWithSharedWeights(nn.Module, PyTorchModelHubMixin):
+            def __init__(self):
+                super().__init__()
+                self.l1 = nn.Linear(2, 2)
+                self.extra = nn.Linear(2, 2, bias=False)
+                self.alias = self.extra
+
+        DummyModel().save_pretrained(tmp_path, max_shard_size=16)
+        assert (tmp_path / constants.SAFETENSORS_INDEX_FILE).is_file()
+
+        # Neither name can be inferred when the entire shared group is absent.
+        with pytest.raises(RuntimeError, match="Missing key") as exc:
+            ModelWithSharedWeights.from_pretrained(tmp_path, strict=True)
+        assert "extra.weight" in str(exc.value)
+        assert "alias.weight" in str(exc.value)
+
     def test_missing_hub_shard_does_not_fall_back_to_pickle(self, tmp_path, mocker):
         save_torch_model(DummyModel(), tmp_path, max_shard_size=16)
 
@@ -253,18 +270,22 @@ class TestPytorchHubMixin:
         with pytest.raises(RemoteEntryNotFoundError, match="model-"):
             DummyModel.from_pretrained("namespace/repo_name")
 
-    @pytest.mark.parametrize("failed_lookup", [constants.SAFETENSORS_INDEX_FILE, constants.SAFETENSORS_SINGLE_FILE])
+    @pytest.mark.parametrize(
+        "failed_lookup", [constants.CONFIG_NAME, constants.SAFETENSORS_INDEX_FILE, constants.SAFETENSORS_SINGLE_FILE]
+    )
     def test_online_checkpoint_lookup_failure_stops_fallback(self, mocker, failed_lookup):
         mocker.patch.object(constants, "HF_HUB_OFFLINE", False)
+        error = LocalEntryNotFoundError("could not check the Hub")
 
         def download(filename, **kwargs):
             if filename == failed_lookup:
-                raise LocalEntryNotFoundError("could not check the Hub")
+                raise error
             raise RemoteEntryNotFoundError(filename, response=Mock())
 
         download_mock = mocker.patch("huggingface_hub.hub_mixin.hf_hub_download", side_effect=download)
-        with pytest.raises(LocalEntryNotFoundError, match="could not check the Hub"):
+        with pytest.raises(LocalEntryNotFoundError) as exc:
             DummyModel.from_pretrained("namespace/repo_name")
+        assert exc.value is error
         assert download_mock.call_args.kwargs["filename"] == failed_lookup
 
     @pytest.mark.parametrize("local_files_only, offline", [(True, False), (False, True)])
