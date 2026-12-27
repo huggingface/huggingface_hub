@@ -240,7 +240,8 @@ class tqdm(old_tqdm):
 
     def __init__(self, *args, **kwargs):
         name = kwargs.pop("name", None)  # do not pass `name` to `tqdm`
-        if are_progress_bars_disabled(name) or (kwargs.get("file") is None and sys.stderr is None):
+        file_arg = args[4] if len(args) > 4 else kwargs.get("file")
+        if are_progress_bars_disabled(name) or (file_arg is None and sys.stderr is None):
             kwargs["disable"] = True
         super().__init__(*args, **kwargs)
 

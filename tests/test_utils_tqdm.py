@@ -407,6 +407,15 @@ class TestMissingStderr:
             bar.close()
         assert buf.getvalue()
 
+    def test_tqdm_with_positional_file_still_enabled_when_stderr_is_none(self):
+        buf = io.StringIO()
+        with patch.object(sys, "stderr", None):
+            bar = tqdm(None, None, 2, True, buf, disable=False)
+            assert bar.disable is False
+            bar.update(2)
+            bar.close()
+        assert buf.getvalue()
+
     def test_logging_and_terminal_when_stderr_is_none(self):
         from huggingface_hub._upload_pipeline import _LiveDisplay
         from huggingface_hub.utils._terminal import StatusLine
