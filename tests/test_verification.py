@@ -147,6 +147,22 @@ def test_verify_maps_ignores_os_helper_files(tmp_path: Path) -> None:
     assert res.checked_count == 2
 
 
+def test_verify_maps_checks_tracked_os_helper_files(tmp_path: Path) -> None:
+    _write(tmp_path / "._checksum", b"corrupted")
+
+    remote_by_path = {
+        path: SimpleNamespace(path=path, blob_id=git_hash(b"aa"), lfs=None) for path in ("._checksum", "sub/.DS_Store")
+    }
+    res = verify_maps(
+        remote_by_path=remote_by_path,
+        local_by_path=collect_local_files(tmp_path),
+        revision="abc",
+        verified_path=tmp_path,
+    )
+    assert res.missing_paths == ["sub/.DS_Store"]
+    assert [mismatch["path"] for mismatch in res.mismatches] == ["._checksum"]
+
+
 def test_verify_maps_reports_mismatch(tmp_path: Path) -> None:
     loc = tmp_path / "loc2"
     loc.mkdir()
