@@ -13,6 +13,7 @@
 # limitations under the License.
 """Contains methods to log in to the Hub."""
 
+import configparser
 import html
 import os
 import subprocess
@@ -44,6 +45,7 @@ from .utils._auth import (
     _get_token_from_environment,
     _get_token_from_file,
     _get_token_from_google_colab,
+    _path_may_exist,
     _read_stored_tokens_full,
     _save_stored_tokens_full,
     _save_token,
@@ -136,13 +138,13 @@ def logout(token_name: str | None = None) -> None:
         [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError):
             If the access token name is not found.
     """
-    try:
-        has_credential_files = Path(constants.HF_TOKEN_PATH).exists() or Path(constants.HF_STORED_TOKENS_PATH).exists()
-    except PermissionError:
-        has_credential_files = True
+    has_credential_files = _path_may_exist(Path(constants.HF_TOKEN_PATH)) or _path_may_exist(
+        Path(constants.HF_STORED_TOKENS_PATH)
+    )
     if get_token() is None and not get_stored_tokens() and not has_credential_files:
         logger.warning("Not logged in!")
         return
+    deletion_failed = False
     if not token_name:
         # Delete all saved access tokens and token
         for file_path in (constants.HF_TOKEN_PATH, constants.HF_STORED_TOKENS_PATH):
@@ -151,11 +153,16 @@ def logout(token_name: str | None = None) -> None:
             except FileNotFoundError:
                 pass
             except PermissionError:
+                deletion_failed = True
                 logger.warning(f"Could not delete {file_path}: permission denied.")
-        logger.info("Successfully logged out from all access tokens.")
+        if deletion_failed:
+            logger.warning("Some token files could not be deleted; you may still be logged in.")
+        else:
+            logger.info("Successfully logged out from all access tokens.")
     else:
-        _logout_from_token(token_name)
-        logger.info(f"Successfully logged out from access token: {token_name}.")
+        removed, deletion_failed = _logout_from_token(token_name)
+        if removed and not deletion_failed:
+            logger.info(f"Successfully logged out from access token: {token_name}.")
 
     unset_git_credential()
 
@@ -166,9 +173,12 @@ def logout(token_name: str | None = None) -> None:
             "To log out, you must unset the `HF_TOKEN` secret in your Colab settings."
         )
     if _get_token_from_environment() is not None:
+        if deletion_failed:
+            message = "Some token files could not be deleted from your machine and you are still logged in."
+        else:
+            message = "Token has been deleted from your machine but you are still logged in."
         raise OSError(
-            "Token has been deleted from your machine but you are still logged in.\n"
-            "To log out, you must clear out both `HF_TOKEN` and `HUGGING_FACE_HUB_TOKEN` environment variables."
+            f"{message}\nTo log out, you must clear out both `HF_TOKEN` and `HUGGING_FACE_HUB_TOKEN` environment variables."
         )
 
 
@@ -521,24 +531,39 @@ def _validate_and_save_token(
     return token_name, username
 
 
-def _logout_from_token(token_name: str) -> None:
+def _logout_from_token(token_name: str) -> tuple[bool, bool]:
     """Logout from a specific access token.
 
     Args:
         token_name (`str`):
             The name of the access token to logout from.
+
+    Returns:
+        `(removed, deletion_failed)`: whether the named token was removed and whether deleting the
+        active token file failed with a permission error.
     """
-    stored_tokens = _read_stored_tokens_full()
-    # If there is no access tokens saved or the access token name is not found, do nothing
+    try:
+        stored_tokens = _read_stored_tokens_full(strict=True)
+    except (OSError, UnicodeDecodeError, configparser.Error) as e:
+        logger.warning(f"Could not read stored access tokens to log out from '{token_name}': {e}")
+        return False, False
     if token_name not in stored_tokens:
-        return
+        logger.warning(f"Access token '{token_name}' not found.")
+        return False, False
 
     fields = stored_tokens.pop(token_name)
     _save_stored_tokens_full(stored_tokens)
 
+    deletion_failed = False
     if fields.get("hf_token") == _get_token_from_file():
-        logger.warning(f"Active token '{token_name}' has been deleted.")
-        Path(constants.HF_TOKEN_PATH).unlink(missing_ok=True)
+        try:
+            Path(constants.HF_TOKEN_PATH).unlink(missing_ok=True)
+        except PermissionError:
+            deletion_failed = True
+            logger.warning(f"Could not delete active token file {constants.HF_TOKEN_PATH}: permission denied.")
+        else:
+            logger.warning(f"Active token '{token_name}' has been deleted.")
+    return True, deletion_failed
 
 
 def _format_expiration(expires_at: str | None) -> str:

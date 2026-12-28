@@ -288,19 +288,72 @@ class TestLogout:
         def unlink_denied(self, *args, **kwargs):
             raise PermissionError("Permission denied")
 
-        original_exists = Path.exists
+        original_stat = os.stat
+        credential_paths = {constants.HF_TOKEN_PATH, constants.HF_STORED_TOKENS_PATH}
 
-        def exists_denied(self, *args, **kwargs):
-            if self in (Path(constants.HF_TOKEN_PATH), Path(constants.HF_STORED_TOKENS_PATH)):
+        def stat_denied(path, *args, **kwargs):
+            if os.fspath(path) in credential_paths:
                 raise PermissionError("Permission denied")
-            return original_exists(self, *args, **kwargs)
+            return original_stat(path, *args, **kwargs)
 
-        monkeypatch.setattr(Path, "exists", exists_denied)
+        # Python 3.14+ hides PermissionError behind Path.exists() -> False
+        monkeypatch.setattr(Path, "exists", lambda self, *args, **kwargs: False)
+        monkeypatch.setattr(os, "stat", stat_denied)
         monkeypatch.setattr(Path, "read_text", read_text_denied)
         monkeypatch.setattr(Path, "unlink", unlink_denied)
         with patch("huggingface_hub._login.unset_git_credential") as mock_unset:
             logout()
         mock_unset.assert_called_once()
+
+    def test_logout_warns_when_deleting_token_file_fails(self, monkeypatch, caplog):
+        _save_token(TOKEN, "active_token")
+        _set_active_token("active_token", add_to_git_credential=False)
+        monkeypatch.setenv("HF_TOKEN", TOKEN)
+
+        def unlink_denied(self, *args, **kwargs):
+            raise PermissionError("Permission denied")
+
+        monkeypatch.setattr(Path, "unlink", unlink_denied)
+        with (
+            patch("huggingface_hub._login.unset_git_credential"),
+            caplog.at_level(logging.INFO, logger="huggingface_hub._login"),
+            pytest.raises(OSError) as exc_info,
+        ):
+            logout()
+        assert "Successfully logged out from all access tokens" not in caplog.text
+        assert "Some token files could not be deleted" in caplog.text
+        assert "Token has been deleted from your machine" not in str(exc_info.value)
+        assert "Some token files could not be deleted from your machine" in str(exc_info.value)
+
+    def test_named_logout_warns_when_stored_tokens_unreadable(self, monkeypatch, caplog):
+        _save_token(TOKEN, "token_1")
+        original_open = Path.open
+
+        def open_denied(self, *args, **kwargs):
+            if self == Path(constants.HF_STORED_TOKENS_PATH):
+                raise PermissionError("Permission denied")
+            return original_open(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", open_denied)
+        with (
+            patch("huggingface_hub._login.unset_git_credential") as mock_unset,
+            caplog.at_level(logging.INFO, logger="huggingface_hub._login"),
+        ):
+            logout("token_1")
+        mock_unset.assert_called_once()
+        assert "Successfully logged out from access token" not in caplog.text
+        assert "Could not read stored access tokens" in caplog.text
+
+    def test_named_logout_warns_when_stored_tokens_malformed(self, caplog):
+        Path(constants.HF_STORED_TOKENS_PATH).write_text("not an ini")
+        with (
+            patch("huggingface_hub._login.unset_git_credential") as mock_unset,
+            caplog.at_level(logging.INFO, logger="huggingface_hub._login"),
+        ):
+            logout("token_1")
+        mock_unset.assert_called_once()
+        assert "Successfully logged out from access token" not in caplog.text
+        assert "Could not read stored access tokens" in caplog.text
 
 
 class TestAuthSwitch:

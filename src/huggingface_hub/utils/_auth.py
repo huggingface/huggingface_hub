@@ -431,26 +431,47 @@ def get_stored_tokens() -> dict[str, str]:
     return {token_name: fields.get("hf_token", "") for token_name, fields in _read_stored_tokens_full().items()}
 
 
-def _read_stored_tokens_full() -> dict[str, dict[str, str]]:
+def _path_may_exist(path: Path) -> bool:
+    """Return True if `path` exists or its accessibility cannot be checked."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _read_stored_tokens_full(strict: bool = False) -> dict[str, dict[str, str]]:
     """Read all sections of the stored tokens INI file, with all their fields.
 
     Beside `hf_token`, sections for OAuth tokens also carry `refresh_token` and `expires_at`
     (unix timestamp), used by [`get_token`] to transparently refresh them.
     """
     tokens_path = Path(constants.HF_STORED_TOKENS_PATH)
-    try:
-        if not tokens_path.exists():
-            return {}
-    except PermissionError:
-        return {}
     # interpolation=None: token values are opaque strings, a `%` must not be interpreted.
     # Read as UTF-8 (token names are arbitrary Unicode). A file that is not valid UTF-8 is treated
     # as unparseable, so that the user can log in again to overwrite it.
+    try:
+        with tokens_path.open(encoding="utf-8") as f:
+            content = f.read()
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError) as e:
+        if strict:
+            raise
+        if isinstance(e, UnicodeDecodeError):
+            logger.error(f"Error parsing stored tokens file: {e}")
+        else:
+            logger.warning(f"Could not read stored tokens file at {tokens_path}: {e}")
+        return {}
     config = configparser.ConfigParser(interpolation=None)
     try:
-        config.read(tokens_path, encoding="utf-8")
+        config.read_string(content)
         return {token_name: dict(config.items(token_name)) for token_name in config.sections()}
-    except (configparser.Error, UnicodeDecodeError) as e:
+    except configparser.Error as e:
+        if strict:
+            raise
         logger.error(f"Error parsing stored tokens file: {e}")
         return {}
 
