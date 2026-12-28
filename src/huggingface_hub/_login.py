@@ -136,7 +136,11 @@ def logout(token_name: str | None = None) -> None:
         [`ValueError`](https://docs.python.org/3/library/exceptions.html#ValueError):
             If the access token name is not found.
     """
-    if get_token() is None and not get_stored_tokens():  # No active token and no saved access tokens
+    try:
+        has_credential_files = Path(constants.HF_TOKEN_PATH).exists() or Path(constants.HF_STORED_TOKENS_PATH).exists()
+    except PermissionError:
+        has_credential_files = True
+    if get_token() is None and not get_stored_tokens() and not has_credential_files:
         logger.warning("Not logged in!")
         return
     if not token_name:
@@ -146,6 +150,8 @@ def logout(token_name: str | None = None) -> None:
                 Path(file_path).unlink()
             except FileNotFoundError:
                 pass
+            except PermissionError:
+                logger.warning(f"Could not delete {file_path}: permission denied.")
         logger.info("Successfully logged out from all access tokens.")
     else:
         _logout_from_token(token_name)

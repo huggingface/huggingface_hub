@@ -41,6 +41,7 @@ def reset_oauth_refresh_state():
 
     _auth._OAUTH_REFRESH_CACHE = None
     _auth._OAUTH_REFRESH_WARNED = False
+    _auth._TOKEN_FILE_PERMISSION_WARNED = False
     yield
 
 

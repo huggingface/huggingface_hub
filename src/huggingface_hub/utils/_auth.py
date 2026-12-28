@@ -196,16 +196,22 @@ def _get_token_from_environment() -> str | None:
     return _clean_token(os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN"))
 
 
+_TOKEN_FILE_PERMISSION_WARNED = False
+
+
 def _get_token_from_file() -> str | None:
     try:
         return _clean_token(Path(constants.HF_TOKEN_PATH).read_text())
     except FileNotFoundError:
         return None
     except PermissionError:
-        logger.warning(
-            f"Cannot read token file at {constants.HF_TOKEN_PATH}: permission denied. "
-            "Continuing without a token; set the HF_TOKEN environment variable or fix the file permissions to authenticate."
-        )
+        global _TOKEN_FILE_PERMISSION_WARNED
+        if not _TOKEN_FILE_PERMISSION_WARNED:
+            logger.warning(
+                f"Cannot read token file at {constants.HF_TOKEN_PATH}: permission denied. "
+                "Continuing without a token; set the HF_TOKEN environment variable or fix the file permissions to authenticate."
+            )
+            _TOKEN_FILE_PERMISSION_WARNED = True
         return None
 
 
@@ -432,7 +438,10 @@ def _read_stored_tokens_full() -> dict[str, dict[str, str]]:
     (unix timestamp), used by [`get_token`] to transparently refresh them.
     """
     tokens_path = Path(constants.HF_STORED_TOKENS_PATH)
-    if not tokens_path.exists():
+    try:
+        if not tokens_path.exists():
+            return {}
+    except PermissionError:
         return {}
     # interpolation=None: token values are opaque strings, a `%` must not be interpreted.
     # Read as UTF-8 (token names are arbitrary Unicode). A file that is not valid UTF-8 is treated

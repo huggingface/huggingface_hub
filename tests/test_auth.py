@@ -141,6 +141,13 @@ class TestUnreadableTokenFile:
         monkeypatch.setattr(Path, "read_text", self._raise_permission_error)
         assert get_token() is None
 
+    def test_unreadable_token_file_warns_once(self, monkeypatch, caplog):
+        monkeypatch.setattr(Path, "read_text", self._raise_permission_error)
+        with caplog.at_level(logging.WARNING, logger="huggingface_hub.utils._auth"):
+            assert _get_token_from_file() is None
+            assert _get_token_from_file() is None
+        assert caplog.text.count("Cannot read token file") == 1
+
 
 class TestSetActiveToken:
     def test_set_active_token_success(self):
@@ -259,6 +266,41 @@ class TestLogout:
         assert not os.path.exists(constants.HF_TOKEN_PATH)
         stored_tokens = get_stored_tokens()
         assert "active_token" not in stored_tokens
+
+    def test_logout_deletes_unreadable_token_file(self, monkeypatch):
+        Path(constants.HF_TOKEN_PATH).write_text(TOKEN)
+
+        def read_text_denied(self, *args, **kwargs):
+            raise PermissionError("Permission denied")
+
+        monkeypatch.setattr(Path, "read_text", read_text_denied)
+        with patch("huggingface_hub._login.unset_git_credential") as mock_unset:
+            logout()
+        assert not Path(constants.HF_TOKEN_PATH).exists()
+        mock_unset.assert_called_once()
+
+    def test_logout_clears_git_credential_when_token_folder_denied(self, monkeypatch):
+        Path(constants.HF_TOKEN_PATH).write_text(TOKEN)
+
+        def read_text_denied(self, *args, **kwargs):
+            raise PermissionError("Permission denied")
+
+        def unlink_denied(self, *args, **kwargs):
+            raise PermissionError("Permission denied")
+
+        original_exists = Path.exists
+
+        def exists_denied(self, *args, **kwargs):
+            if self in (Path(constants.HF_TOKEN_PATH), Path(constants.HF_STORED_TOKENS_PATH)):
+                raise PermissionError("Permission denied")
+            return original_exists(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "exists", exists_denied)
+        monkeypatch.setattr(Path, "read_text", read_text_denied)
+        monkeypatch.setattr(Path, "unlink", unlink_denied)
+        with patch("huggingface_hub._login.unset_git_credential") as mock_unset:
+            logout()
+        mock_unset.assert_called_once()
 
 
 class TestAuthSwitch:
