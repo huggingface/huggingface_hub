@@ -162,7 +162,7 @@ def _parse_retry_after(headers: Mapping[str, str]) -> int | None:
     if not value:
         return None
 
-    if value.isdigit():
+    if value.isascii() and value.isdigit():
         return int(value)  # e.g. "Retry-After: 120"
     return None  #  e.g. "Retry-After: Wed, 21 Oct 2015 07:28:00 GMT" - not supported
 

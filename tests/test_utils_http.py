@@ -583,6 +583,9 @@ class TestParseRatelimitHeaders:
         ({"Retry-After": "not-a-date"}, None),
         ({"Retry-After": ""}, None),
         ({"Retry-After": "-5"}, None),
+        ({"Retry-After": "²"}, None),
+        ({"Retry-After": "1²"}, None),
+        ({"Retry-After": "٢"}, None),
     ],
 )
 def test_parse_delay_seconds(headers, expected):
