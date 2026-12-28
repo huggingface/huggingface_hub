@@ -198,7 +198,8 @@ by default. Select the [`RepoFile`] entries to get file paths (relative to the r
 ```
 
 If you already use [`dataset_info`] and need sizes for the whole repository, pass `files_metadata=True`.
-Without it, the entries in `siblings` contain file names but not sizes.
+Omit `expand` from that call: the two options cannot be used together.
+By default, `siblings` lists file names but not sizes.
 
 ## Upload and download files
 
