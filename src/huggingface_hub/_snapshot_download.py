@@ -512,7 +512,7 @@ def snapshot_download(
             pass
 
         def update(self, n: int | float | None = 1) -> None:
-            reconstruct_progress.update(n)
+            reconstruct_progress.update(n or 0)
 
         def update_transfer(self, n: int | float | None = 1) -> None:
             _update_transfer_bar(transfer_progress, int(n or 0))
