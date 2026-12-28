@@ -1,8 +1,10 @@
+import logging
 import os
 import re
 import tempfile
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import httpx2
@@ -122,6 +124,22 @@ class TestUnicodeTokenNames:
         with open(constants.HF_STORED_TOKENS_PATH, "wb") as f:
             f.write(b"\xff\xfe\xfa\xfb")
         assert _read_stored_tokens_full() == {}
+
+
+class TestUnreadableTokenFile:
+    @staticmethod
+    def _raise_permission_error(self, *args, **kwargs):
+        raise PermissionError("Permission denied")
+
+    def test_unreadable_token_file_is_skipped(self, monkeypatch, caplog):
+        monkeypatch.setattr(Path, "read_text", self._raise_permission_error)
+        with caplog.at_level(logging.WARNING, logger="huggingface_hub.utils._auth"):
+            assert _get_token_from_file() is None
+        assert constants.HF_TOKEN_PATH in caplog.text
+
+    def test_get_token_ignores_unreadable_token_file(self, monkeypatch):
+        monkeypatch.setattr(Path, "read_text", self._raise_permission_error)
+        assert get_token() is None
 
 
 class TestSetActiveToken:
