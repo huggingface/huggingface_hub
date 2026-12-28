@@ -344,6 +344,31 @@ class TestLogout:
         assert "Successfully logged out from access token" not in caplog.text
         assert "Could not read stored access tokens" in caplog.text
 
+    @pytest.mark.parametrize("failure", ["unreadable", "malformed", "missing"])
+    def test_failed_named_logout_does_not_claim_env_token_was_deleted(self, failure, monkeypatch):
+        monkeypatch.setenv("HF_TOKEN", TOKEN)
+        if failure == "malformed":
+            Path(constants.HF_STORED_TOKENS_PATH).write_text("not an ini")
+        elif failure == "unreadable":
+            _save_token(TOKEN, "token_1")
+            original_open = Path.open
+
+            def open_denied(self, *args, **kwargs):
+                if self == Path(constants.HF_STORED_TOKENS_PATH):
+                    raise PermissionError("Permission denied")
+                return original_open(self, *args, **kwargs)
+
+            monkeypatch.setattr(Path, "open", open_denied)
+        with (
+            patch("huggingface_hub._login.unset_git_credential") as mock_unset,
+            pytest.raises(OSError) as exc_info,
+        ):
+            logout("token_1")
+        mock_unset.assert_called_once()
+        message = str(exc_info.value)
+        assert "Token has been deleted from your machine" not in message
+        assert "Some token files could not be deleted from your machine" in message
+
     def test_named_logout_warns_when_stored_tokens_malformed(self, caplog):
         Path(constants.HF_STORED_TOKENS_PATH).write_text("not an ini")
         with (

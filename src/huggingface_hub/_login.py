@@ -539,17 +539,17 @@ def _logout_from_token(token_name: str) -> tuple[bool, bool]:
             The name of the access token to logout from.
 
     Returns:
-        `(removed, deletion_failed)`: whether the named token was removed and whether deleting the
-        active token file failed with a permission error.
+        `(removed, deletion_failed)`: whether the named token was removed and whether removing it
+        failed (unreadable or malformed stored tokens, missing name or a permission error).
     """
     try:
         stored_tokens = _read_stored_tokens_full(strict=True)
     except (OSError, UnicodeDecodeError, configparser.Error) as e:
         logger.warning(f"Could not read stored access tokens to log out from '{token_name}': {e}")
-        return False, False
+        return False, True
     if token_name not in stored_tokens:
         logger.warning(f"Access token '{token_name}' not found.")
-        return False, False
+        return False, True
 
     fields = stored_tokens.pop(token_name)
     _save_stored_tokens_full(stored_tokens)
