@@ -60,6 +60,25 @@ def test_pinned_revision_offline_without_cached_tree(tmp_path: Path):
             assert snapshot_download("user/repo", revision=revision, local_dir=local_dir) == str(local_dir)
 
 
+def test_snapshot_download_with_one_worker_without_threads(tmp_path: Path):
+    repo_files = [RepoFile(path=name, size=1, oid="blob") for name in ("config.json", "vocab.txt")]
+
+    with (
+        patch("huggingface_hub._snapshot_download.HfApi.repo_info", return_value=MagicMock(sha=COMMIT_HASH)),
+        patch("huggingface_hub._snapshot_download.HfApi.list_repo_tree", return_value=repo_files),
+        patch("huggingface_hub._snapshot_download.hf_hub_download", return_value="downloaded") as download,
+        patch(
+            "huggingface_hub.utils.tqdm._make_thread_pool_executor", side_effect=RuntimeError("can't start new thread")
+        ),
+    ):
+        snapshot_path = snapshot_download("user/repo", cache_dir=tmp_path, max_workers=1)
+
+    assert snapshot_path == str(
+        tmp_path / repo_folder_name(repo_id="user/repo", repo_type="model") / "snapshots" / COMMIT_HASH
+    )
+    assert [call.kwargs["filename"] for call in download.call_args_list] == ["config.json", "vocab.txt"]
+
+
 class TestSnapshotDownload:
     @pytest.fixture(scope="class", autouse=True)
     def _shared_repo(self, request, api: HfApi):

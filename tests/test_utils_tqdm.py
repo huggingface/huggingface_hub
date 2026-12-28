@@ -260,6 +260,44 @@ class TestDisableProgressBarsContextManager:
 
 
 class TestHfThreadMap:
+    def test_single_worker_runs_on_calling_thread(self):
+        # A single worker must also work in runtimes that cannot start threads (e.g. Pyodide).
+        calling_thread = threading.get_ident()
+        updates = []
+
+        class RecordingTqdm(vanilla_tqdm):
+            def update(self, n=1):
+                updates.append(n)
+                return super().update(n)
+
+        def fn(x):
+            assert threading.get_ident() == calling_thread
+            return x * 10
+
+        with patch(
+            "huggingface_hub.utils.tqdm._make_thread_pool_executor", side_effect=RuntimeError("can't start new thread")
+        ):
+            assert hf_thread_map(fn, iter(range(3)), max_workers=1, tqdm_class=RecordingTqdm, disable=True) == [
+                0,
+                10,
+                20,
+            ]
+        assert updates == [1, 1, 1]
+
+    def test_single_worker_stops_on_error(self):
+        started = []
+
+        def fn(x):
+            started.append(x)
+            if x == 1:
+                raise ValueError("boom")
+            return x
+
+        with pytest.raises(ValueError, match="boom"):
+            hf_thread_map(fn, range(3), max_workers=1, disable=True)
+
+        assert started == [0, 1]
+
     def test_returns_results_in_input_order(self):
         # Earlier items finish later, so completion order differs from input order.
         def fn(x):
@@ -321,7 +359,7 @@ class TestHfThreadMap:
             return x
 
         with pytest.raises(ValueError, match="boom"):
-            hf_thread_map(fn, range(50), max_workers=1, disable=True)
+            hf_thread_map(fn, range(50), max_workers=2, disable=True)
 
         # The failing first task cancels the queued tasks instead of running all 50.
         assert len(started) < 50
