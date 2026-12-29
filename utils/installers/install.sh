@@ -115,11 +115,11 @@ expand_path() {
     fi
 
     case "$input" in
-        ~)
+        "~")
             printf '%s\n' "$HOME"
             ;;
-        ~/*)
-            printf '%s/%s\n' "$HOME" "${input#~/}"
+        "~/"*)
+            printf '%s/%s\n' "${HOME%/}" "${input#"~/"}"
             ;;
         /*)
             printf '%s\n' "$input"
