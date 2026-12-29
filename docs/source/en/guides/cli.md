@@ -457,7 +457,9 @@ To access private or gated repositories, you must use a token. By default, the t
 
 ### Quiet mode
 
-By default, the `hf download` command will be verbose. It will print details such as warning messages, information about the downloaded files, and progress bars. If you want to silence all of this, use the `--quiet` option. Only the last line (i.e. the path to the downloaded files) is printed. This can prove useful if you want to pass the output to another command in a script.
+With `hf download --quiet`, stdout contains just the local path. If you name a single file explicitly, you get its file path. Otherwise, you get the directory path, even if a filter matches only one file. Warnings can still appear on stderr.
+
+With `--dry-run --quiet`, stdout lists one repository-relative filename per line, including files already cached.
 
 ```bash
 >>> hf download gpt2 --quiet
