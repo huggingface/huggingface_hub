@@ -91,7 +91,7 @@ class Agent(MCPClient):
             if last.get("role") == "tool" and last.get("name") in {t.function.name for t in EXIT_LOOP_TOOLS}:
                 return
 
-            if last.get("role") != "tool" and num_turns > MAX_NUM_TURNS:
+            if num_turns >= MAX_NUM_TURNS:
                 return
 
             if last.get("role") != "tool" and next_turn_should_call_tools:
