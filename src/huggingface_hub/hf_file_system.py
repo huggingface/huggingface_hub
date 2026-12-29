@@ -775,7 +775,7 @@ class HfFileSystem(fsspec.AbstractFileSystem, metaclass=_Cached):  # ty: ignore[
             # See https://github.com/huggingface/huggingface_hub/issues/1733
             raise NotImplementedError("Transactional commits are only supported for buckets.")
 
-        paths = self.expand_path(input_paths, recursive=recursive, maxdepth=maxdepth, revision=revision)
+        paths = self.expand_path([rp.unresolve() for rp in resolved_inputs], recursive=recursive, maxdepth=maxdepth, revision=revision)
         buckets: dict[str, list[str]] = {}
         repos: dict[tuple[str, str, str], list[str]] = {}
         for expanded_path in paths:
