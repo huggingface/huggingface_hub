@@ -3,6 +3,7 @@ import logging
 import sys
 import threading
 import time
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
@@ -274,8 +275,10 @@ class TestHfThreadMap:
             assert threading.get_ident() == calling_thread
             return x * 10
 
-        with patch(
-            "huggingface_hub.utils.tqdm._make_thread_pool_executor", side_effect=RuntimeError("can't start new thread")
+        with patch.object(
+            import_module("huggingface_hub.utils.tqdm"),
+            "_make_thread_pool_executor",
+            side_effect=RuntimeError("can't start new thread"),
         ):
             assert hf_thread_map(fn, iter(range(3)), max_workers=1, tqdm_class=RecordingTqdm, disable=True) == [
                 0,

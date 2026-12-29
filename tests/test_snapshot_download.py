@@ -1,6 +1,7 @@
 import copy
 import os
 import pickle
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -67,8 +68,10 @@ def test_snapshot_download_with_one_worker_without_threads(tmp_path: Path):
         patch("huggingface_hub._snapshot_download.HfApi.repo_info", return_value=MagicMock(sha=COMMIT_HASH)),
         patch("huggingface_hub._snapshot_download.HfApi.list_repo_tree", return_value=repo_files),
         patch("huggingface_hub._snapshot_download.hf_hub_download", return_value="downloaded") as download,
-        patch(
-            "huggingface_hub.utils.tqdm._make_thread_pool_executor", side_effect=RuntimeError("can't start new thread")
+        patch.object(
+            import_module("huggingface_hub.utils.tqdm"),
+            "_make_thread_pool_executor",
+            side_effect=RuntimeError("can't start new thread"),
         ),
     ):
         snapshot_path = snapshot_download("user/repo", cache_dir=tmp_path, max_workers=1)
