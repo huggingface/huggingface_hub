@@ -36,6 +36,10 @@ REPO_TYPE_T = Literal["model", "dataset", "space", "kernel"]
 FILES_TO_IGNORE = [".DS_Store", "Thumbs.db", "desktop.ini"]
 
 
+def _is_os_helper_file(name: str) -> bool:
+    return name in FILES_TO_IGNORE or name.startswith("._")
+
+
 @dataclass(frozen=True)
 class CachedFileInfo:
     """Frozen data structure holding information about a single cached file.
@@ -775,7 +779,7 @@ def scan_cache_dir(cache_dir: str | Path | None = None) -> HFCacheInfo:
     repos: set[CachedRepoInfo] = set()
     warnings: list[CorruptedCacheException] = []
     for repo_path in cache_dir.iterdir():
-        if repo_path.name in FILES_TO_IGNORE:
+        if _is_os_helper_file(repo_path.name):
             continue
         if repo_path.name == ".locks":  # skip './.locks/' folder
             continue
@@ -843,7 +847,9 @@ def _is_marker_only_repo(repo_path: Path) -> bool:
     prefix, sep, _ = repo_path.name.partition("--")
     if not repo_path.is_dir() or not sep or prefix not in REPO_TYPES_MAPPING:
         return False
-    if any(p.name not in ("refs", "snapshots", ".no_exist", *FILES_TO_IGNORE) for p in repo_path.iterdir()):
+    if any(
+        p.name not in ("refs", "snapshots", ".no_exist") and not _is_os_helper_file(p.name) for p in repo_path.iterdir()
+    ):
         return False
     return not any((repo_path / "snapshots").glob("*"))
 
@@ -892,7 +898,7 @@ def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
 
         for ref_path in refs_path.glob("**/*"):
             # glob("**/*") iterates over all files and directories -> skip directories
-            if ref_path.is_dir() or ref_path.name in FILES_TO_IGNORE:
+            if ref_path.is_dir() or _is_os_helper_file(ref_path.name):
                 continue
 
             ref_name = ref_path.relative_to(refs_path).as_posix()
@@ -905,7 +911,7 @@ def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
     cached_revisions: set[CachedRevisionInfo] = set()
     for revision_path in snapshots_path.iterdir():
         # Ignore OS-created helper files
-        if revision_path.name in FILES_TO_IGNORE:
+        if _is_os_helper_file(revision_path.name):
             continue
         if revision_path.is_file():
             raise CorruptedCacheException(f"Snapshots folder corrupted. Found a file: {revision_path}")
@@ -913,7 +919,7 @@ def _scan_cached_repo(repo_path: Path) -> CachedRepoInfo:
         cached_files = set()
         for file_path in revision_path.glob("**/*"):
             # glob("**/*") iterates over all files and directories -> skip directories
-            if file_path.is_dir():
+            if file_path.is_dir() or _is_os_helper_file(file_path.name):
                 continue
 
             # Keep the first symlink hop: a repo blob may itself point into the shared store, and
