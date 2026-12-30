@@ -253,7 +253,7 @@ jobs:
     steps:
       - name: Generate bot token
         id: generate_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v1
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v1
         with:
           app-id: ${{ secrets.app_id }}
           private-key: ${{ secrets.app_private_key }}
