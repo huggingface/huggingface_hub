@@ -2110,6 +2110,28 @@ class TestAuthLoginCommand:
         assert "enter the code ABCD-EFGH" in result.stdout
         assert "Login successful: logged in as testuser" in result.stdout
 
+    def test_login_as_agent_account(self, runner: CliRunner) -> None:
+        with (
+            patch("huggingface_hub.cli.auth.request_device_code", return_value=self.DEVICE_INFO) as mock_request,
+            patch("huggingface_hub.cli.auth.poll_device_token", return_value=self.TOKEN_RESPONSE),
+            patch(
+                "huggingface_hub.cli.auth._save_oauth_token", return_value=("oauth-testuser-keen-shark", "testuser")
+            ),
+        ):
+            result = runner.invoke(app, ["auth", "login", "--agent", "testuser-keen-shark", "--format", "agent"])
+        assert result.exit_code == 0
+        mock_request.assert_called_once_with(agent="testuser-keen-shark")
+
+    def test_login_as_agent_account_skips_menu_in_human_mode(self, runner: CliRunner) -> None:
+        with (
+            patch("huggingface_hub.cli.auth.login") as mock_login,
+            patch("huggingface_hub.cli.auth._device_code_login") as mock_device_login,
+        ):
+            result = runner.invoke(app, ["auth", "login", "--agent", "testuser-keen-shark", "--format", "human"])
+        assert result.exit_code == 0
+        mock_login.assert_not_called()
+        mock_device_login.assert_called_once_with(agent="testuser-keen-shark")
+
     def test_login_agent_already_logged_in(self, runner: CliRunner, tmp_path: Path) -> None:
         """Like `gh auth login`, logging in again starts a new login instead of returning early."""
         (tmp_path / "token").write_text("hf_existing")

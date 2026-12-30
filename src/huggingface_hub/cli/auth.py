@@ -22,6 +22,7 @@ from huggingface_hub.hf_api import whoami
 
 from .._login import (
     _already_logged_in_message,
+    _device_code_login,
     _save_oauth_token,
     auth_list,
     auth_switch,
@@ -48,12 +49,19 @@ auth_cli = typer_factory(help="Manage authentication (login, logout, etc.).")
     "login",
     examples=[
         "hf auth login",
+        "hf auth login --agent Wauplin-keen-shark",
         "hf auth login --token $HF_TOKEN",
         "hf auth login --token $HF_TOKEN --add-to-git-credential",
     ],
 )
 def auth_login(
     token: TokenOpt = None,
+    agent: Annotated[
+        str | None,
+        Option(
+            help="Name of the agent to log in as. Create one at huggingface.co/settings/agents.",
+        ),
+    ] = None,
     add_to_git_credential: Annotated[
         bool,
         Option(
@@ -70,22 +78,31 @@ def auth_login(
 
     If you are already logged in, the new token is saved alongside the existing ones and becomes the active one.
     """
-    if token is not None or out.mode == OutputFormat.human:
+    if token is not None and agent is not None:
+        raise CLIError("Cannot use both --token and --agent.")
+
+    if token is not None or (out.mode == OutputFormat.human and agent is None):
         # `--token` bypasses any prompt; in human mode the gh-style menu lives in `login()`.
         login(token=token, add_to_git_credential=add_to_git_credential, skip_if_logged_in=False)
         return
 
     # Logging in is an interactive flow: besides human mode, only agent mode is supported.
-    if out.mode != OutputFormat.agent:
+    if out.mode not in (OutputFormat.human, OutputFormat.agent):
         raise CLIError(
             "`hf auth login` is interactive and does not support --format json/quiet. "
             "Pass --token for a non-interactive login."
         )
 
-    # agent mode: never prompt; print instructions the agent can relay to its user.
     if message := _already_logged_in_message():
         out.hint(message)
-    device_info = request_device_code()
+
+    if out.mode == OutputFormat.human:
+        # An agent has no access token to paste: go straight to the browser flow.
+        _device_code_login(agent=agent)
+        return
+
+    # agent mode: never prompt; print instructions the agent can relay to its user.
+    device_info = request_device_code(agent=agent)
     out.text(
         agent=(
             f"Ask the user to open {device_info['verification_uri_complete']} in a browser and enter the code "
