@@ -239,6 +239,36 @@ class TestIgnoredCacheFiles:
         assert len(report.warnings) == 0
         assert len(report.repos) == 1
 
+    def test_ignore_os_metadata_files_inside_snapshot_revisions(self, tmp_path) -> None:
+        repo_path = tmp_path / "models--foo--bar"
+        refs_path = repo_path / "refs"
+        snapshots_path = repo_path / "snapshots"
+        revision_path = snapshots_path / ("a" * 40)
+        nested_path = revision_path / "subdir"
+        nested_path.mkdir(parents=True)
+        refs_path.mkdir()
+        (refs_path / "main").write_text("a" * 40)
+
+        (revision_path / "config.json").write_bytes(b"{}")
+        (nested_path / "weights.bin").write_bytes(b"abc")
+
+        helper_files = [".DS_Store", "Thumbs.db", "desktop.ini", "._config.json"]
+        for filename in helper_files:
+            (revision_path / filename).write_bytes(b"os-helper")
+            (nested_path / filename).write_bytes(b"os-helper")
+        (refs_path / "._main").write_text("not-a-commit")
+        (tmp_path / "._cache").write_bytes(b"os-helper")
+
+        report = scan_cache_dir(tmp_path)
+
+        assert len(report.warnings) == 0
+        assert len(report.repos) == 1
+        repo = next(iter(report.repos))
+        revision = next(iter(repo.revisions))
+        assert {file.file_name for file in revision.files} == {"config.json", "weights.bin"}
+        assert repo.nb_files == 2
+        assert repo.size_on_disk == 5
+
 
 @pytest.mark.production
 class TestCorruptedCacheUtils:
