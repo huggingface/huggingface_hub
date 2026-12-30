@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 from huggingface_hub import constants
 from huggingface_hub.hf_api import InferenceProviderMapping
-from huggingface_hub.inference._common import RequestParameters, _as_dict, _as_url
+from huggingface_hub.inference._common import RequestParameters, _as_dict, _as_url, _b64_encode
 from huggingface_hub.inference._providers._common import TaskProviderHelper, filter_none
 from huggingface_hub.utils import get_session, hf_raise_for_status
 from huggingface_hub.utils.logging import get_logger
@@ -93,18 +93,13 @@ class FalAIAutomaticSpeechRecognitionTask(FalAITask):
     def _prepare_payload_as_dict(
         self, inputs: Any, parameters: dict, provider_mapping_info: InferenceProviderMapping
     ) -> dict | None:
-        if isinstance(inputs, str) and inputs.startswith(("http://", "https://")):
-            # If input is a URL, pass it directly
+        # Keep the URL pass-through, and always label local content as
+        # audio/mpeg: fal's decoder rejects some MIME types that _as_url
+        # would infer from the extension (e.g. audio/mp4, audio/ogg).
+        if isinstance(inputs, str) and inputs.startswith(("http://", "https://", "data:")):
             audio_url = inputs
         else:
-            # If input is a file path, read it first
-            if isinstance(inputs, str):
-                with open(inputs, "rb") as f:
-                    inputs = f.read()
-
-            audio_b64 = base64.b64encode(inputs).decode()
-            content_type = "audio/mpeg"
-            audio_url = f"data:{content_type};base64,{audio_b64}"
+            audio_url = f"data:audio/mpeg;base64,{_b64_encode(inputs)}"
 
         return {"audio_url": audio_url, **filter_none(parameters)}
 
