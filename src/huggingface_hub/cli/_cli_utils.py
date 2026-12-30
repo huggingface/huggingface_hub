@@ -391,7 +391,7 @@ _FORMATTING_OPTIONS_HELP_RECORDS: list[tuple[str, str]] = [
     ("--format [auto|human|agent|json|quiet]", _FORMAT_HELP),
     ("--json", _JSON_HELP),
     ("-q, --quiet", _QUIET_HELP),
-    ("--no-truncate", "Do not truncate scalar values in human tables (list/dict columns stay shortened)."),
+    ("--no-truncate", "Do not truncate values in human tables. The table may overflow the terminal width."),
 ]
 
 

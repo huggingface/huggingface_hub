@@ -60,7 +60,7 @@ Most commands accept these flags. Each command section says whether it does.
 * `--format [auto|human|agent|json|quiet]`: Output format. Defaults to 'auto' which picks 'agent' or 'human' based on the terminal.
 * `--json`: JSON output. Equivalent to '--format json'.
 * `-q, --quiet`: Quiet output (one ID per line). Equivalent to '--format quiet'.
-* `--no-truncate`: Do not truncate scalar values in human tables (list/dict columns stay shortened).
+* `--no-truncate`: Do not truncate values in human tables. The table may overflow the terminal width.
 
 ## `hf auth`
 
