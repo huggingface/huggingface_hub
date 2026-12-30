@@ -439,9 +439,11 @@ def _truncate_columns(
 
 
 def _format_table_cell_agent(value: Any) -> str:
-    """Format a cell value for agent TSV output (ISO timestamps, tabs escaped)."""
+    """Format a cell value for agent TSV output (ISO timestamps, lists joined, tabs escaped)."""
     if isinstance(value, datetime.datetime):
         return value.isoformat()
+    if isinstance(value, list):
+        return ", ".join(_format_table_cell_agent(v) for v in value)
     return _single_line(str(value))
 
 

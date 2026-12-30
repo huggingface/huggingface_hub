@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 import io
 import os
 import shutil
@@ -20,7 +21,13 @@ import sys
 
 import pytest
 
-from huggingface_hub.cli._output import Output, OutputFormat, _ascii_safe, _to_header
+from huggingface_hub.cli._output import (
+    Output,
+    OutputFormat,
+    _ascii_safe,
+    _format_table_cell_agent,
+    _to_header,
+)
 from huggingface_hub.errors import ConfirmationError
 
 
@@ -439,6 +446,20 @@ def test_status_only_enabled_for_humans(check, monkeypatch):
 )
 def test_to_header(input, expected):
     assert _to_header(input) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (["main"], "main"),
+        (["2.4.0", "main", "1.17.0"], "2.4.0, main, 1.17.0"),
+        ([], ""),
+        (["a\nb", "c\td"], "a b, c d"),  # elements stay single-line, like scalar cells
+        ([datetime.datetime(2026, 1, 2, 3, 4, 5)], "2026-01-02T03:04:05"),  # agent keeps full timestamps
+    ],
+)
+def test_format_table_cell_agent_list(value, expected):
+    assert _format_table_cell_agent(value) == expected
 
 
 @pytest.fixture

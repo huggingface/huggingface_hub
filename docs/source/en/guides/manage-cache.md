@@ -438,13 +438,13 @@ information by repository:
 ```text
 ➜ hf cache ls
 ID                                   SIZE   LAST_ACCESSED LAST_MODIFIED REFS
------------------------------------- ------- ------------- ------------- -------------------
-dataset/glue                         116.3K 4 days ago     4 days ago     2.4.0 main 1.17.0
-dataset/google/fleurs                 64.9M 1 week ago     1 week ago     main refs/pr/1
+------------------------------------ ------- ------------- ------------- --------------------
+dataset/glue                         116.3K 4 days ago     4 days ago     2.4.0, main, 1.17.0
+dataset/google/fleurs                 64.9M 1 week ago     1 week ago     main, refs/pr/1
 model/Jean-Baptiste/camembert-ner    441.0M 2 weeks ago    16 hours ago   main
 model/bert-base-cased                  1.9G 1 week ago     2 years ago
 model/t5-base                          10.1K 3 months ago   3 months ago   main
-model/t5-small                        970.7M 3 days ago     3 days ago     main refs/pr/1
+model/t5-small                        970.7M 3 days ago     3 days ago     main, refs/pr/1
 
 Found 6 repo(s) for a total of 12 revision(s) and 3.4G on disk.
 ```

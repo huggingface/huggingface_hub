@@ -105,6 +105,25 @@ class TestCacheCommand:
         assert "model/user/model" in stdout
         assert "main" in stdout
 
+    def test_ls_agent_output_formats_list_columns(self, runner: CliRunner) -> None:
+        repo = _make_repo("user/model", revisions=[_make_revision("a" * 40, refs={"main", "refs/pr/1"})])
+        entries = [(repo, None)]
+        repo_refs_map = {repo: frozenset({"main", "refs/pr/1"})}
+
+        with (
+            patch("huggingface_hub.cli.cache.scan_cache_dir"),
+            patch(
+                "huggingface_hub.cli.cache.collect_cache_entries",
+                return_value=(entries, repo_refs_map),
+            ),
+        ):
+            result = runner.invoke(app, ["cache", "ls", "--format", "agent"])
+
+        assert result.exit_code == 0
+        lines = result.stdout.splitlines()
+        assert lines[0].split("\t")[-1] == "refs"
+        assert lines[1].split("\t")[-1] == "main, refs/pr/1"
+
     def test_ls_json_with_filter_and_revisions(self, runner: CliRunner) -> None:
         revision = _make_revision("b" * 40, refs={"main"})
         repo = _make_repo("user/model", revisions=[revision])

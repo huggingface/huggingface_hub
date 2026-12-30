@@ -1669,8 +1669,8 @@ Use `hf cache ls` to inspect what is stored locally in your Hugging Face cache. 
 ```bash
 >>> hf cache ls
 ID                          SIZE     LAST_ACCESSED LAST_MODIFIED REFS
---------------------------- -------- ------------- ------------- -----------
-dataset/nyu-mll/glue          157.4M 2 days ago    2 days ago    main script
+--------------------------- -------- ------------- ------------- ------------
+dataset/nyu-mll/glue          157.4M 2 days ago    2 days ago    main, script
 model/LiquidAI/LFM2-VL-1.6B     3.2G 4 days ago    4 days ago    main
 model/microsoft/UserLM-8b      32.1G 4 days ago    4 days ago    main
 
