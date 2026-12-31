@@ -297,6 +297,18 @@ Or via CLI:
 >>> hf repos settings lysandre/test-private --private
 ```
 
+Spaces can also be `"protected"` (private code, public app) or `"protected-listed"` (same, but listed on the Hub):
+
+```py
+>>> update_repo_settings(repo_id="lysandre/my-space", repo_type="space", visibility="protected-listed")
+```
+
+Or via CLI:
+
+```bash
+>>> hf repos settings lysandre/my-space --repo-type space --protected-listed
+```
+
 ### Change a repository's resource group
 
 > [!WARNING]
