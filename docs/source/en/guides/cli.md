@@ -240,6 +240,7 @@ When logged in as an agent, the agent name is printed too:
 ✓ Logged in
   user: Wauplin
   agent: Wauplin-gentle-shark
+Hint: You are acting as agent `Wauplin-gentle-shark` on behalf of `Wauplin`. Use `Wauplin` as namespace, not `Wauplin-gentle-shark`.
 ```
 
 Use `--raw` to print the raw whoami response from the Hub as JSON, including the token's role and fine-grained permissions (`auth.accessToken`) when applicable:

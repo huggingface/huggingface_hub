@@ -21,6 +21,7 @@ from huggingface_hub.constants import ENDPOINT
 from huggingface_hub.hf_api import whoami
 
 from .._login import (
+    _agent_namespace_message,
     _already_logged_in_message,
     _device_code_login,
     _save_oauth_token,
@@ -241,3 +242,5 @@ def auth_whoami(
     endpoint = ENDPOINT if ENDPOINT != "https://huggingface.co" else None
     agent = ((info.get("auth") or {}).get("agent") or {}).get("name")
     out.result("Logged in", user=info["name"], agent=agent, orgs=orgs, endpoint=endpoint)
+    if agent:
+        out.hint(_agent_namespace_message(agent=agent, username=info["name"]))
