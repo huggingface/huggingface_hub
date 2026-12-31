@@ -206,12 +206,17 @@ def _list_files_in_folder(folder_path: Path) -> list[Path]:
             return
         for entry in entries:
             path = Path(entry.path)
-            if entry.is_dir(follow_symlinks=True):
-                resolved = path.resolve()
-                if resolved not in ancestors:
-                    _walk(path, ancestors | {resolved})
-            elif entry.is_file(follow_symlinks=True):
-                files.append(path)
+            try:
+                if entry.is_dir(follow_symlinks=True):
+                    resolved = path.resolve()
+                    if resolved not in ancestors:
+                        _walk(path, ancestors | {resolved})
+                elif entry.is_file(follow_symlinks=True):
+                    files.append(path)
+            except OSError:
+                # Inaccessible or looping symlink: skip it rather than
+                # aborting the whole listing.
+                continue
 
     _walk(folder_path, frozenset({folder_path.resolve()}))
     return sorted(files)
