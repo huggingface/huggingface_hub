@@ -181,3 +181,37 @@ def _add_wildcard_to_directories(pattern: str) -> str:
     if pattern.endswith("/"):
         return pattern + "*"
     return pattern
+
+
+def _list_files_in_folder(folder_path: Path) -> list[Path]:
+    """List all files in a folder, following symlinked directories.
+
+    `Path.glob("**/*")` does not descend into symlinked directories, so files
+    reachable only through a directory symlink were silently skipped when
+    uploading a folder, while symlinked files were included. This walks the
+    folder manually instead. Symlink cycles (a link pointing back to one of
+    its own ancestors) are skipped so the walk always terminates, but two
+    distinct links to the same directory are both followed since they map to
+    different paths in the repo.
+
+    Returns paths sorted for determinism. Broken symlinks and unreadable
+    directories are skipped, matching the previous `glob` behaviour.
+    """
+    files: list[Path] = []
+
+    def _walk(directory: Path, ancestors: frozenset[Path]) -> None:
+        try:
+            entries = sorted(os.scandir(directory), key=lambda entry: entry.name)
+        except OSError:
+            return
+        for entry in entries:
+            path = Path(entry.path)
+            if entry.is_dir(follow_symlinks=True):
+                resolved = path.resolve()
+                if resolved not in ancestors:
+                    _walk(path, ancestors | {resolved})
+            elif entry.is_file(follow_symlinks=True):
+                files.append(path)
+
+    _walk(folder_path, frozenset({folder_path.resolve()}))
+    return sorted(files)
