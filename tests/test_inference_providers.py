@@ -42,6 +42,7 @@ from huggingface_hub.inference._providers.replicate import (
     ReplicateAutomaticSpeechRecognitionTask,
     ReplicateImageToImageTask,
     ReplicateTask,
+    ReplicateTextToImageTask,
     ReplicateTextToSpeechTask,
 )
 from huggingface_hub.inference._providers.wavespeed import (
@@ -1316,6 +1317,42 @@ class TestReplicateProvider:
             "input": {"prompt": "a beautiful cat", "num_inference_steps": 20},
             "version": "1944af04d098ef",
         }
+
+    @pytest.mark.parametrize(
+        ("provider_id", "weight_path", "expected_url"),
+        [
+            (
+                "qwen/qwen-image",
+                "weights/realism v2.safetensors",
+                "https://huggingface.co/example/style-lora/resolve/main/weights/realism%20v2.safetensors",
+            ),
+            ("black-forest-labs/flux-dev-lora", "weights.safetensors", "https://huggingface.co/example/style-lora"),
+            ("qwen/qwen-image", None, None),
+        ],
+    )
+    def test_text_to_image_lora_payload(self, monkeypatch, provider_id, weight_path, expected_url):
+        hub_endpoint = "https://hub-mirror.example.com"
+        monkeypatch.setattr(constants, "ENDPOINT", hub_endpoint)
+        monkeypatch.setattr(
+            constants, "HUGGINGFACE_CO_URL_TEMPLATE", hub_endpoint + "/{repo_id}/resolve/{revision}/{filename}"
+        )
+        payload = ReplicateTextToImageTask()._prepare_payload_as_dict(
+            "A rainy street",
+            {},
+            InferenceProviderMapping(
+                provider="replicate",
+                providerId=provider_id,
+                hf_model_id="example/style-lora",
+                task="text-to-image",
+                status="staging",
+                adapter="lora" if weight_path else None,
+                adapterWeightsPath=weight_path,
+            ),
+        )
+        expected = {"prompt": "A rainy street"}
+        if expected_url is not None:
+            expected["lora_weights"] = expected_url
+        assert payload == {"input": expected}
 
     def test_text_to_speech_payload(self):
         helper = ReplicateTextToSpeechTask()
