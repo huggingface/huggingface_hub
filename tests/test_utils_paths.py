@@ -265,3 +265,11 @@ class TestListFilesInFolder:
         (folder / "broken").symlink_to(tmp_path / "missing")
 
         assert self._relative(folder) == {"file.txt"}
+
+    def test_looping_symlink_is_skipped(self, tmp_path: Path) -> None:
+        folder = tmp_path / "folder"
+        folder.mkdir()
+        (folder / "file.txt").write_text("content")
+        (folder / "loop").symlink_to(folder / "loop")
+
+        assert self._relative(folder) == {"file.txt"}
