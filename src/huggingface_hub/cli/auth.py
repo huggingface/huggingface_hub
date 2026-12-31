@@ -83,6 +83,8 @@ def auth_login(
             raise CLIError("--agent cannot be empty.")
         if token is not None or add_to_git_credential:
             raise CLIError("--agent cannot be used with --token or --add-to-git-credential.")
+        if out.mode not in (OutputFormat.human, OutputFormat.agent):
+            raise CLIError("`hf auth login --agent` is interactive and does not support --format json/quiet.")
         _device_code_login(agent=agent)
         return
 
