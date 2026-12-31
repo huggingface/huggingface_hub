@@ -512,6 +512,8 @@ def _validate_and_save_token(
     # Set active token
     _set_active_token(token_name=token_name, add_to_git_credential=add_to_git_credential)
     logger.info("Login successful.")
+    if agent_name:
+        logger.info(_agent_namespace_message(agent=agent_name, username=username))
     if _get_token_from_environment():
         logger.warning(
             "Note: Environment variable`HF_TOKEN` is set and is the current active token independently from the token you've just configured."
@@ -519,6 +521,10 @@ def _validate_and_save_token(
     else:
         logger.info(f"The current active token is: `{token_name}`")
     return token_name, username
+
+
+def _agent_namespace_message(*, agent: str, username: str) -> str:
+    return f"You are acting as agent `{agent}`. Create repos under `{username}/`, not `{agent}/`."
 
 
 def _logout_from_token(token_name: str) -> None:
