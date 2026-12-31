@@ -1315,6 +1315,9 @@ class Sandbox:
         connection is retried instead of losing the command.
         """
         _exec_payload(cmd, shell)  # same validation of `cmd` / `shell` as a streamed run
+        if self._local_id is not None and env and "HOME" in env:
+            # The wrapper writes under $HOME, which the file API reads from the sandbox's real home.
+            raise ValueError("resilient=True does not support overriding HOME on a pooled sandbox.")
         argv = ["/bin/sh", "-c", cmd] if isinstance(cmd, str) else list(cmd)
         name = f".hf-run-{token_hex(8)}"
         # A pooled sandbox may only write in its home, and its file API roots paths there.
@@ -1332,6 +1335,12 @@ class Sandbox:
         finished = False
         try:
             exit_code, timed_out = self._wait_resilient(process, f"{files_dir}/rc", started, timeout)
+            out_bytes = sum(self._retrying(self._file_size, f"{files_dir}/{n}") for n in ("stdout", "stderr"))
+            if out_bytes > MAX_CAPTURED_OUTPUT_CHARS:  # check before reading it all into memory
+                raise SandboxError(
+                    f"command produced more than {MAX_CAPTURED_OUTPUT_CHARS} bytes of output. "
+                    "Redirect it to a file in the sandbox and download that."
+                )
             stdout = self._retrying(self._read_output, f"{files_dir}/stdout")
             stderr = self._retrying(self._read_output, f"{files_dir}/stderr")
             if len(stdout) + len(stderr) > MAX_CAPTURED_OUTPUT_CHARS:
@@ -1372,13 +1381,21 @@ class Sandbox:
                 rc = self._retrying(self._read_rc, rc_path)
                 if rc is None:
                     code = "unknown" if current is None else current.exit_code
+                    if code == 125:
+                        raise SandboxError(
+                            f"the command's wrapper could not create its output directory ({rc_path.rsplit('/', 1)[0]})."
+                        )
                     raise SandboxError(
                         f"the command's wrapper exited (code {code}) without recording a result. "
                         "The sandbox may be out of disk, or the process was killed from outside."
                     )
                 return rc, False
             if timeout is not None and time.monotonic() - started >= timeout:
-                self._retrying(process.kill)
+                if not self._retrying(process.kill):
+                    # It exited between the listing and the kill: report its real result.
+                    rc = self._retrying(self._read_rc, rc_path)
+                    if rc is not None:
+                        return rc, False
                 return None, True
             time.sleep(delay)
             delay = min(delay * 2, _RESILIENT_POLL_MAX)
@@ -1389,6 +1406,14 @@ class Sandbox:
         except SandboxError as e:
             if e.status_code == 404:
                 return None
+            raise
+
+    def _file_size(self, path: str) -> int:
+        try:
+            return self.files.stat(path).size
+        except SandboxError as e:
+            if e.status_code == 404:  # killed before the shell created it
+                return 0
             raise
 
     def _read_output(self, path: str) -> str:

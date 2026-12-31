@@ -1989,6 +1989,24 @@ class TestResilientRun:
         with pytest.raises(SandboxCommandError):
             _make_sandbox(url).run("exit 3", resilient=True)
 
+    def test_pooled_home_override_is_refused(self, tmp_path):
+        # The wrapper writes under $HOME and the file API reads the real home: the result would be lost.
+        url, _, _ = self._server(tmp_path)
+        with pytest.raises(ValueError, match="HOME"):
+            self._pooled(url).run("true", env={"HOME": "/elsewhere"}, resilient=True)
+
+    def test_output_cap_is_checked_before_reading(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sandbox_mod, "MAX_CAPTURED_OUTPUT_CHARS", 10)
+        url, _, _ = self._server(tmp_path)
+        with pytest.raises(SandboxError, match="bytes of output"):
+            _make_sandbox(url).run("printf '%050d' 0", resilient=True)
+
+    def test_unwritable_output_directory_is_reported(self, tmp_path):
+        url, _, root = self._server(tmp_path)
+        (root / "tmp").write_text("a file where the wrapper wants its directory")
+        with pytest.raises(SandboxError, match="output directory"):
+            _make_sandbox(url).run("true", resilient=True)
+
     def test_wrapper_killed_without_a_result_fails(self, tmp_path):
         # The command kills the wrapper shell, so no exit code is ever written: fail, don't poll forever.
         url, _, _ = self._server(tmp_path)

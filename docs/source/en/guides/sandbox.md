@@ -121,7 +121,7 @@ A plain `run` holds one connection open until the command exits. If that connect
 >>> result.exit_code, result.stdout[-200:]
 ```
 
-It returns the same [`SandboxCommandResult`] and honors `env`, `cwd`, `timeout` and `check`. Output is returned when the command ends, so `stdin`, `on_stdout`, `on_stderr` and `capture_output=False` are not supported, and it adds up to about a second per command.
+It returns the same [`SandboxCommandResult`] and honors `env`, `cwd`, `timeout` and `check`. Output is returned when the command ends, so `stdin`, `on_stdout`, `on_stderr` and `capture_output=False` are not supported. It costs a few extra requests per command plus up to a second of polling, and a command killed by a signal reports `128 + signal number` as its exit code. Only the request that starts the command is not retried: if that one fails, `run` raises and the command may or may not have started.
 
 ## Files
 
