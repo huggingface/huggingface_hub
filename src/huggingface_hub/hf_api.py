@@ -132,6 +132,7 @@ from .utils._http import (
     _httpx2_follow_hub_redirects_with_backoff,
     flag_as_download_call,
 )
+from .utils._paths import _list_files_in_folder
 from .utils._runtime import is_xet_available
 from .utils._typing import CallableT
 from .utils.endpoint_helpers import _is_emission_within_threshold
@@ -12098,11 +12099,9 @@ class HfApi:
         if not folder_path.is_dir():
             raise ValueError(f"Provided path: '{folder_path}' is not a directory")
 
-        # List files from folder
+        # List files from folder (following symlinked directories, see #5708)
         relpath_to_abspath = {
-            path.relative_to(folder_path).as_posix(): path
-            for path in sorted(folder_path.glob("**/*"))  # sorted to be deterministic
-            if path.is_file()
+            path.relative_to(folder_path).as_posix(): path for path in _list_files_in_folder(folder_path)
         }
 
         # Filter files

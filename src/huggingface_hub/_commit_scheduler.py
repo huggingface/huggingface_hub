@@ -12,6 +12,7 @@ from typing import Optional
 from ._commit_api import CommitOperationAdd
 from .hf_api import DEFAULT_IGNORE_PATTERNS, CommitInfo, HfApi
 from .utils import filter_repo_objects
+from .utils._paths import _list_files_in_folder
 
 
 logger = logging.getLogger(__name__)
@@ -223,8 +224,7 @@ class CommitScheduler:
             # List files from folder (taken from `_prepare_upload_folder_additions`)
             relpath_to_abspath = {
                 path.relative_to(self.folder_path).as_posix(): path
-                for path in sorted(self.folder_path.glob("**/*"))  # sorted to be deterministic
-                if path.is_file()
+                for path in _list_files_in_folder(self.folder_path)
             }
             prefix = f"{self.path_in_repo.strip('/')}/" if self.path_in_repo else ""
 
