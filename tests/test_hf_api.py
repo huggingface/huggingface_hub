@@ -2884,6 +2884,19 @@ class TestUploadFolderMocked:
         assert added_files == {"sub/lfs_in_sub.bin"}  # no "sub/file.txt"
         assert deleted_files == {"sub/file1.txt", "sub/file.txt"}
 
+    def test_upload_folder_follows_symlinked_directory(self, tmp_path):
+        """Regression test for #5708: files inside a symlinked folder were silently dropped."""
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        (shared / "model.safetensors").write_bytes(b"weights")
+        folder = tmp_path / "my_model"
+        folder.mkdir()
+        (folder / "config.json").write_text("{}")
+        (folder / "weights").symlink_to(shared, target_is_directory=True)
+
+        operations = self._upload_folder_alias(tmp_path, folder_path=folder)
+        assert {op.path_in_repo for op in operations} == {"config.json", "weights/model.safetensors"}
+
     def test_delete_if_path_in_repo(self, tmp_path):
         # Regression test for https://github.com/huggingface/huggingface_hub/pull/2129
         operations = self._upload_folder_alias(tmp_path, path_in_repo=".", folder_path=tmp_path, delete_patterns="*")
