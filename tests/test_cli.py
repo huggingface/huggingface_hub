@@ -5650,6 +5650,40 @@ class TestRepoTypePrefix:
         assert result.exit_code != 0
         assert "Ambiguous" in result.output
 
+    def test_prefix_after_global_format_flag(self, runner: CliRunner) -> None:
+        """Global --format before a prefixed repo ID should not shift positional slots."""
+        with patch("huggingface_hub.cli.download.snapshot_download", return_value="path") as snapshot_mock:
+            result = runner.invoke(app, ["download", "--format", "json", "datasets/user/my-dataset"])
+        assert result.exit_code == 0, result.output
+        kwargs = snapshot_mock.call_args.kwargs
+        assert kwargs["repo_id"] == "user/my-dataset"
+        assert kwargs["repo_type"] == "dataset"
+
+    def test_prefix_after_global_format_flag_on_nested_command(self, runner: CliRunner) -> None:
+        """Global --format should not shift from_id/to_id slots of nested `repos move`."""
+        with patch("huggingface_hub.cli.repos.get_hf_api") as api_cls:
+            result = runner.invoke(
+                app, ["repos", "move", "--format", "json", "spaces/user/old-space", "spaces/user/new-space"]
+            )
+        assert result.exit_code == 0, result.output
+        kwargs = api_cls.return_value.move_repo.call_args.kwargs
+        assert kwargs["from_id"] == "user/old-space"
+        assert kwargs["to_id"] == "user/new-space"
+        assert kwargs["repo_type"] == "space"
+
+    def test_prefix_after_global_profile_flag(self, runner: CliRunner) -> None:
+        """Global --profile before a prefixed repo ID should not shift positional slots."""
+        with (
+            patch("huggingface_hub.cli._cli_utils.set_profile") as set_profile_mock,
+            patch("huggingface_hub.cli.download.snapshot_download", return_value="path") as snapshot_mock,
+        ):
+            result = runner.invoke(app, ["download", "--profile", "prod", "spaces/user/my-space"])
+        assert result.exit_code == 0, result.output
+        set_profile_mock.assert_called_once_with("prod")
+        kwargs = snapshot_mock.call_args.kwargs
+        assert kwargs["repo_id"] == "user/my-space"
+        assert kwargs["repo_type"] == "space"
+
     def test_no_prefix_unchanged(self, runner: CliRunner) -> None:
         """Normal repo IDs (without prefix) should work as before."""
         with patch("huggingface_hub.cli.download.snapshot_download", return_value="path") as snapshot_mock:
