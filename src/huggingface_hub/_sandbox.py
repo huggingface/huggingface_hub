@@ -1227,10 +1227,10 @@ class Sandbox:
                     "resilient=True does not stream: stdin, on_stdout, on_stderr and capture_output=False "
                     "are not supported."
                 )
-            result = self._run_resilient(cmd, shell=shell, env=env, cwd=cwd, timeout=timeout)
-            if check and (result.exit_code != 0 or result.timed_out):
-                raise SandboxCommandError(cmd=cmd, result=result)
-            return result
+            resilient_result = self._run_resilient(cmd, shell=shell, env=env, cwd=cwd, timeout=timeout)
+            if check and (resilient_result.exit_code != 0 or resilient_result.timed_out):
+                raise SandboxCommandError(cmd=cmd, result=resilient_result)
+            return resilient_result
         payload = _exec_payload(cmd, shell)
         if env:
             payload["env"] = env

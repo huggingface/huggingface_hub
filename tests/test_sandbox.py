@@ -1832,6 +1832,7 @@ class TestNetworkPolicy:
         assert pool.num_sandboxes == 0
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the fake server runs the commands with /bin/sh")
 class TestResilientRun:
     """`run(..., resilient=True)` survives dropped connections while the command runs."""
 
