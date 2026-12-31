@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -552,6 +553,15 @@ class SandboxFiles:
         self._sandbox._request("POST", "/files/mkdir", params={"path": path})
 
 
+def _env_proxy_for(url: str) -> str | None:
+    """The proxy the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`...) sets for `url`, if any."""
+    parsed = urlparse(url)
+    if urllib.request.proxy_bypass_environment(parsed.hostname or ""):
+        return None
+    proxies = urllib.request.getproxies_environment()
+    return proxies.get(parsed.scheme) or proxies.get("all")
+
+
 def _exec_payload(cmd: str | List[str], shell: bool | None) -> dict[str, Any]:
     """Build the `cmd`/`shell` part of an `/exec` payload, validating their consistency."""
     if shell is True and not isinstance(cmd, str):
@@ -695,6 +705,8 @@ class _SandboxServer:
             transport=httpx2.HTTPTransport(
                 retries=_CONNECT_RETRIES,
                 limits=httpx2.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+                # Given a transport, httpx2 no longer reads HTTP(S)_PROXY / NO_PROXY: resolve it here.
+                proxy=_env_proxy_for(base_url),
             ),
             # Every request on this client carries the HF bearer and a sandbox token, and there
             # is no redirect in this protocol -- the Jobs proxy serves the in-job server

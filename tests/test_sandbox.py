@@ -1862,3 +1862,22 @@ class TestConnectRetry:
         server = _make_server(f"http://127.0.0.1:{port}")
         with pytest.raises(httpx2.ConnectError):
             server.request("GET", "/health")
+
+
+class TestEnvironmentProxy:
+    """The client passes its own transport, which makes httpx2 skip proxy discovery: it must resolve it itself."""
+
+    def test_proxy_from_the_environment_is_used(self, fake_server, monkeypatch):
+        with socket.socket() as s:  # a port where nothing listens, standing in for an unreachable proxy
+            s.bind(("127.0.0.1", 0))
+            dead_proxy = f"http://127.0.0.1:{s.getsockname()[1]}"
+        monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 0)
+        for var in ("NO_PROXY", "no_proxy"):
+            monkeypatch.delenv(var, raising=False)
+        monkeypatch.setenv("HTTP_PROXY", dead_proxy)
+
+        with pytest.raises(httpx2.ConnectError):  # the request went to the proxy, not straight to the server
+            _make_sandbox(fake_server).run("echo hi")
+
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        assert _make_sandbox(fake_server).run("echo hi").exit_code == 0
