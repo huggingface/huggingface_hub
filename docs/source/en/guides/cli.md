@@ -212,6 +212,12 @@ Ask the user to open https://huggingface.co/oauth/device in a browser and enter 
 Login successful: logged in as wauplin (token saved as 'oauth-wauplin').
 ```
 
+To log in as one of your [agents](https://huggingface.co/settings/agents), pass its name with `--agent`. The authorization page then only offers this agent, so you can't approve the login with your own account by mistake:
+
+```bash
+>>> hf auth login --agent Wauplin-keen-shark
+```
+
 `hf auth login` is interactive, so `--format json` and `--format quiet` are not supported: pass `--token` for scripted, non-interactive logins.
 
 For more details about authentication, check out [this section](../quick-start#authentication).

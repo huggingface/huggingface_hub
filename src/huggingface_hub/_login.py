@@ -287,10 +287,10 @@ def auth_list() -> None:
 ###
 
 
-def _device_code_login() -> None:
+def _device_code_login(*, agent: str | None = None) -> None:
     """Run the Device Code OAuth flow: request a code, prompt the user to authorize it in a browser,
     poll for the token and save it."""
-    device_info = request_device_code()
+    device_info = request_device_code(agent=agent)
 
     # The complete URI has the code pre-filled when the server supports it.
     print(f"\n    Open this URL in your browser:\n        {device_info['verification_uri_complete']}\n")
