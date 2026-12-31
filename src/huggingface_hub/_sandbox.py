@@ -1325,20 +1325,28 @@ class Sandbox:
         run_dir, files_dir = (f'"$HOME"/{name}', name) if self._local_id is not None else (f"/tmp/{name}",) * 2
         # The command is passed as positional arguments and `exec`'d in a subshell: no quoting of
         # it, and an argv command runs as the program it names, as in a streamed run.
+        # The wrapper's own `mkdir` / `mv` must not depend on a `PATH` the caller set in `env`:
+        # it falls back to the standard directories, and the command runs with the caller's `PATH`.
         script = (
+            'unset _hf_path; if [ -n "${PATH+x}" ]; then _hf_path=$PATH; fi; '
+            'PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin"; '
             f"mkdir -p {run_dir} || exit 125; "
-            f'( exec "$@" ) > {run_dir}/stdout 2> {run_dir}/stderr; '
+            f'( if [ -n "${{_hf_path+x}}" ]; then PATH=$_hf_path; else unset PATH; fi; unset _hf_path; exec "$@" ) '
+            f"> {run_dir}/stdout 2> {run_dir}/stderr; "
             f"rc=$?; echo $rc > {run_dir}/rc.tmp && mv {run_dir}/rc.tmp {run_dir}/rc; exit $rc"
         )
         started = time.monotonic()
         process = self.run(["/bin/sh", "-c", script, "sh", *argv], shell=False, env=env, cwd=cwd, background=True)
-        finished = False
+        finished = interrupted = False
         try:
-            exit_code, timed_out = self._wait_resilient(process, f"{files_dir}/rc", started, timeout)
+            # The timeout counts from the launch, as the server's does for a streamed run.
+            exit_code, timed_out = self._wait_resilient(process, f"{files_dir}/rc", time.monotonic(), timeout)
+            # Check the size before reading it all into memory. UTF-8 takes at most 4 bytes per
+            # character, so this never rejects output that the character limit below accepts.
             out_bytes = sum(self._retrying(self._file_size, f"{files_dir}/{n}") for n in ("stdout", "stderr"))
-            if out_bytes > MAX_CAPTURED_OUTPUT_CHARS:  # check before reading it all into memory
+            if out_bytes > 4 * MAX_CAPTURED_OUTPUT_CHARS:
                 raise SandboxError(
-                    f"command produced more than {MAX_CAPTURED_OUTPUT_CHARS} bytes of output. "
+                    f"command produced more than {MAX_CAPTURED_OUTPUT_CHARS} characters of output. "
                     "Redirect it to a file in the sandbox and download that."
                 )
             stdout = self._retrying(self._read_output, f"{files_dir}/stdout")
@@ -1349,10 +1357,14 @@ class Sandbox:
                     "Redirect it to a file in the sandbox and download that."
                 )
             finished = True
+        except (KeyboardInterrupt, SystemExit):
+            interrupted = True
+            raise
         finally:
             if not finished:  # an error or an interrupt: don't leave the command running
                 try:
-                    process.kill()
+                    # Retry like any other request, unless the user is interrupting: then try once.
+                    process.kill() if interrupted else self._retrying(process.kill)
                 except Exception:
                     pass
             try:

@@ -1999,8 +1999,14 @@ class TestResilientRun:
     def test_output_cap_is_checked_before_reading(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sandbox_mod, "MAX_CAPTURED_OUTPUT_CHARS", 10)
         url, _, _ = self._server(tmp_path)
-        with pytest.raises(SandboxError, match="bytes of output"):
-            _make_sandbox(url).run("printf '%050d' 0", resilient=True)
+        with pytest.raises(SandboxError, match="characters of output"):
+            _make_sandbox(url).run("printf '%050d' 0", resilient=True)  # 50 bytes: over 4 x 10, refused unread
+
+    def test_wrapper_does_not_depend_on_the_callers_path(self, tmp_path):
+        url, _, _ = self._server(tmp_path)
+        # A PATH without mkdir/mv: the wrapper still records the result, the command sees that PATH.
+        result = _make_sandbox(url).run('echo "$PATH"', env={"PATH": "/nonexistent"}, resilient=True)
+        assert result.stdout == "/nonexistent\n"
 
     def test_unwritable_output_directory_is_reported(self, tmp_path):
         url, _, root = self._server(tmp_path)
