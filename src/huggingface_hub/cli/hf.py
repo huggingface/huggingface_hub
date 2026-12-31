@@ -162,6 +162,14 @@ for name, module, attribute, extras in _LAZY_GROUPS:
 
 
 def main():
+    # On Windows, redirected stdout/stderr default to the ANSI code page (e.g. cp1252),
+    # which crashes on non-ANSI Hub text (papers, dataset cards). Reconfigure to UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            encoding = getattr(stream, "encoding", None) or ""
+            if encoding.lower() not in ("utf-8", "utf8"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+
     # Shell-completion requests must stay fast and emit nothing but candidates:
     # skip the startup work and let click handle the env var inside `app()`.
     if _COMPLETE_VAR not in os.environ:
