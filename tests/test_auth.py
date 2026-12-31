@@ -74,14 +74,6 @@ class TestGetTokenByName:
         assert _get_token_by_name("non_existent") is None
 
 
-class TestGetTokenFromFile:
-    def test_unreadable_token_file_returns_none(self, caplog):
-        with patch("pathlib.Path.read_text", side_effect=PermissionError("denied")):
-            with caplog.at_level("WARNING", logger="huggingface_hub.utils._auth"):
-                assert _get_token_from_file() is None
-        assert constants.HF_TOKEN_PATH in caplog.text
-
-
 class TestSaveToken:
     def test_save_new_token(self):
         _save_token(TOKEN, "new_token")

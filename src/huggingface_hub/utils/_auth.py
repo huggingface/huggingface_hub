@@ -201,11 +201,8 @@ def _get_token_from_file() -> str | None:
         return _clean_token(Path(constants.HF_TOKEN_PATH).read_text())
     except FileNotFoundError:
         return None
-    except PermissionError:
-        # e.g. the token folder was created by another user (root in a
-        # Docker build): carry on without a token instead of failing
-        # every request, including for public repos.
-        logger.warning(f"Could not read token from {constants.HF_TOKEN_PATH}: permission denied. Ignoring it.")
+    except PermissionError as e:
+        warnings.warn(f"Cannot read token file {constants.HF_TOKEN_PATH} ({e}). Continuing without a token.")
         return None
 
 
