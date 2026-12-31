@@ -68,14 +68,12 @@ RESERVED_SANDBOX_LABELS = frozenset({SANDBOX_LABEL, MODE_LABEL, POOL_LABEL, NONC
 
 DEFAULT_IMAGE = "python:3.12"
 
-# The exact sbx-server build every sandbox job downloads and runs as root, pinned by digest.
-# The bucket object is fetched by its sha256 name and the download is verified before it is
-# made executable (see `_BOOTSTRAP_DOWNLOAD`), so the bytes that run are the bytes that were
-# reviewed for this release -- not whatever the mutable `sbx-server` alias points at today.
-# Both constants move together on every server release; the digest is printed by the server
-# repo's publish workflow.
-SANDBOX_SERVER_VERSION = "0.9.0"
-SANDBOX_SERVER_SHA256 = "f92a5a873983673c87576f92788f4b4ce5a264c05981cbb159f2f4172824872f"
+# TODO: do not merge. Testing https://github.com/Wauplin/sandbox-server-v2.
+# The exact server build every sandbox job runs as root, pinned by digest. A build is a folder of the
+# server bucket, named after its version. The digest is the one of its `SHA256SUMS`, which holds the
+# digest of every other file: the job checks both before it runs anything (see `_BOOTSTRAP`).
+SANDBOX_SERVER_VERSION = "v0.4"
+SANDBOX_SERVER_SHA256 = "474a7d39d71d26432aa805481d0115b4ee4c3c9aa40ebae210f434249a0e858c"
 
 # The sbx-server wire contract this client drives, checked against `/health`'s `protocol` on
 # startup. A pool host keeps the binary it downloaded at boot for up to 24h, so pinning a
@@ -117,46 +115,27 @@ _MAX_PACK_ROUNDS = 8
 # hf-mount path where the server bucket is mounted on every sandbox job
 _SERVER_MOUNT_PATH = "/.hf-sbx-server"
 
-# Job startup script (needs only /bin/sh). The server bucket is public, so the download is
-# unauthenticated: no HF credential is ever placed in the job environment (see `_derive_sandbox_token`).
+# Job startup script (needs `/bin/sh`, `cp` and `sha256sum`). The server bucket is public and mounted in the
+# job: no HF credential is ever placed in the job environment (see `_derive_sandbox_token`).
 #
-# It fetches a public object and runs it as root, as PID 1, holding the sandbox token -- so it
-# checks the bytes against `SANDBOX_SERVER_SHA256` and refuses to run them if they don't match.
-# The check happens *before* `chmod +x`: an unverified file that is already executable is one
-# slip away from being executed. Neither `sha256sum` nor `openssl` is guaranteed to exist in an
-# arbitrary image, so both are tried; with neither, the default is to refuse rather than to run
-# unverified code, and `SBX_ALLOW_UNVERIFIED_SERVER=1` (dedicated job `env=` or the image environment) is the way out for an
-# image that has to. It never bypasses a *failed* check, only a missing tool.
-_BOOTSTRAP_DOWNLOAD = """\
+# It runs the server as root, as PID 1, holding the sandbox token -- so it checks the copied bytes against
+# `SANDBOX_SERVER_SHA256` first and refuses to run them if they don't match.
+_BOOTSTRAP = """\
 set -e
-d=/tmp/.sbx-server
-if command -v wget >/dev/null 2>&1; then wget -q -O "$d" "$SBX_SERVER_URL"
-elif command -v curl >/dev/null 2>&1; then curl -fsSL -o "$d" "$SBX_SERVER_URL"
-else cp "$SBX_SERVER_MOUNT/sbx-server-$SBX_SERVER_SHA256" "$d"; fi
-if command -v sha256sum >/dev/null 2>&1; then
-  actual=$(sha256sum "$d" | cut -d' ' -f1)
-elif command -v openssl >/dev/null 2>&1; then
-  actual=$(openssl dgst -sha256 -r "$d" | cut -d' ' -f1)
-elif [ "${SBX_ALLOW_UNVERIFIED_SERVER:-}" = 1 ]; then
-  echo "sbx: SBX_ALLOW_UNVERIFIED_SERVER=1: running the sandbox server unverified" >&2
-  actual=$SBX_SERVER_SHA256  # opted out, so there is nothing left to compare against
-else
-  echo "sbx: cannot verify the sandbox server digest: this image has neither sha256sum nor" >&2
-  echo "sbx: openssl, so refusing to run it. Use an image with either hash tool installed." >&2
-  echo "sbx: Dedicated jobs may opt out with env={'SBX_ALLOW_UNVERIFIED_SERVER': '1'};" >&2
-  echo "sbx: pool hosts require setting it in the image environment instead." >&2
+d=/.sbx/bin
+mkdir -p "$d" /.sbx-guest || { echo "sbx: this image does not run as root: not supported yet." >&2; exit 1; }
+cp -r "$SBX_SERVER_MOUNT/$SBX_SERVER_VERSION/." "$d/"
+cd "$d"
+if ! { echo "$SBX_SERVER_SHA256  SHA256SUMS" | sha256sum -c && sha256sum -c SHA256SUMS; } >/dev/null; then
+  echo "sbx: cannot verify the sandbox server: refusing to run it." >&2
   exit 1
 fi
-if [ "$actual" != "$SBX_SERVER_SHA256" ]; then
-  echo "sbx: sandbox server digest mismatch: got $actual," >&2
-  echo "sbx: expected $SBX_SERVER_SHA256." >&2
-  echo "sbx: refusing to run it. Upgrade huggingface_hub if this client is pinned to a" >&2
-  echo "sbx: digest that is no longer published." >&2
-  exit 1
-fi
-chmod +x "$d"
-unset SBX_SERVER_URL SBX_SERVER_MOUNT SBX_SERVER_SHA256 SBX_ALLOW_UNVERIFIED_SERVER
-exec "$d"
+cd "$OLDPWD"
+mv "$d/guest" /.sbx-guest/guest
+chmod -R 755 "$d" /.sbx-guest
+chmod 700 /.sbx
+unset SBX_SERVER_MOUNT SBX_SERVER_SHA256 SBX_SERVER_VERSION
+exec "$d/sbxd"
 """
 
 
@@ -949,9 +928,8 @@ class Sandbox:
             token (`str`, *optional*):
                 HF token override.
 
-        The image only needs `/bin/sh`. The sandbox server is downloaded at startup with
-        `wget`/`curl` if available, otherwise read off an always-mounted server bucket (which
-        adds ~2-3s to cold start, so shipping `wget`/`curl` keeps it fast).
+        The image needs `/bin/sh`, `cp` and `sha256sum`, and has to run as root. The sandbox server is
+        copied at startup from a mounted bucket.
         """
         if labels is not None:
             if not isinstance(labels, dict):
@@ -2189,7 +2167,7 @@ class SandboxPool:
         )
         # Host mode: per-sandbox idle eviction + empty-host shutdown (vs the dedicated
         # whole-job watchdog).
-        job_env["SBX_HOST_MODE"] = "1"
+        job_env["SBX_V1"] = "pool"
         # Server-authoritative packing cap: the host refuses creates past this (the client
         # then packs onto / boots another host). Avoids cross-process over-commit. Read
         # back (with SBX_IDLE_TIMEOUT) by `connect()` to rebuild the pool — labels stay for
@@ -2564,10 +2542,8 @@ def _bootstrap_job_spec(
 ) -> tuple[list[str], dict[str, Any], dict[str, Any], List[Volume]]:
     """Build the (command, env, secrets, volumes) to launch a job running sbx-server.
 
-    Shared by dedicated sandboxes and shared hosts: both fetch and exec the same unified
-    `sbx-server` binary at startup (via `/bin/sh`), downloading it with wget/curl, or
-    reading it off the always-mounted server bucket when the image ships neither. Either
-    way the download is pinned to `SANDBOX_SERVER_SHA256` and verified before it runs.
+    Shared by dedicated sandboxes and shared hosts: both copy the same build from the mounted
+    server bucket, verify it against `SANDBOX_SERVER_SHA256` and run it.
     """
     # Reserved SBX_* keys go last so user-provided env/secrets can't override them
     # (e.g. clobbering SBX_PORT would break the proxy, SBX_TOKEN would break auth).
@@ -2579,14 +2555,12 @@ def _bootstrap_job_spec(
     if forward_hf_token:
         job_secrets["HF_TOKEN"] = hf_token
 
-    # The digest-named object, not the mutable `sbx-server` alias: a fetch that names the
-    # content it wants cannot be answered with different content, and the bootstrap re-checks
-    # the digest anyway so a rewritten object is caught rather than executed.
-    server_object = f"sbx-server-{SANDBOX_SERVER_SHA256}"
-    job_env["SBX_SERVER_URL"] = f"{api.endpoint}/buckets/{constants.SANDBOX_SERVER_BUCKET}/resolve/{server_object}"
+    # What the sandbox sees of the job besides its image: every other mount stays hidden.
+    job_env["SBX_VOLUMES"] = ",".join(volume.mount_path for volume in job_volumes)
+    # The same API as sbx-server, for one sandbox. `_boot_host` changes it for a pool.
+    job_env["SBX_V1"] = "dedicated"
+    job_env["SBX_SERVER_VERSION"] = SANDBOX_SERVER_VERSION
     job_env["SBX_SERVER_SHA256"] = SANDBOX_SERVER_SHA256
-    # Always mount the server bucket as a transparent fallback for images without wget/curl.
-    # It's only read (paying the ~2-3s FUSE cost) when the bootstrap script can't download.
     job_env["SBX_SERVER_MOUNT"] = _SERVER_MOUNT_PATH
     job_volumes.append(
         Volume(type="bucket", source=constants.SANDBOX_SERVER_BUCKET, mount_path=_SERVER_MOUNT_PATH, read_only=True)
@@ -2596,7 +2570,7 @@ def _bootstrap_job_spec(
 
 def _bootstrap_command() -> list[str]:
     """The Job command every sandbox host and dedicated sandbox runs."""
-    return ["/bin/sh", "-c", _BOOTSTRAP_DOWNLOAD]
+    return ["/bin/sh", "-c", _BOOTSTRAP]
 
 
 def _host_env(api: HfApi, job: JobInfo, *, namespace: str | None) -> dict[str, Any]:

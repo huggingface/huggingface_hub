@@ -597,29 +597,18 @@ class TestServerBinaryPinning:
     def test_the_pinned_digest_is_a_sha256(self) -> None:
         assert re.fullmatch(r"[0-9a-f]{64}", sandbox_mod.SANDBOX_SERVER_SHA256)
 
-    def test_the_download_names_the_digest_not_the_mutable_alias(self) -> None:
-        # `/resolve/sbx-server` is overwritten by every publish, so a fetch of it cannot be
-        # verified in advance -- a fetch that names its content can.
+    def test_the_job_gets_the_pinned_build(self) -> None:
         job_env = self._job_env()
-        assert job_env["SBX_SERVER_URL"].endswith(f"/resolve/sbx-server-{sandbox_mod.SANDBOX_SERVER_SHA256}")
+        assert job_env["SBX_SERVER_VERSION"] == sandbox_mod.SANDBOX_SERVER_VERSION
         assert job_env["SBX_SERVER_SHA256"] == sandbox_mod.SANDBOX_SERVER_SHA256
 
-    def test_the_digest_is_checked_before_the_binary_becomes_executable(self) -> None:
-        script = sandbox_mod._BOOTSTRAP_DOWNLOAD
-        assert script.index("$SBX_SERVER_SHA256") < script.index("chmod +x")
-        assert script.index("exit 1") < script.index("chmod +x")
-        # `sha256sum` is not guaranteed in an arbitrary image, so openssl is the second try.
-        assert "sha256sum" in script
-        assert "openssl dgst -sha256" in script
-        # The bucket-mount fallback is content-addressed too; it used to read the alias.
-        assert 'cp "$SBX_SERVER_MOUNT/sbx-server-$SBX_SERVER_SHA256"' in script
-
-    def test_an_image_with_no_hash_tool_has_to_opt_in_by_name(self) -> None:
-        # Failing closed is the whole point of the pin, so the only way past it is an
-        # explicit env var -- and it can only skip a *missing tool*, never a failed compare.
-        script = sandbox_mod._BOOTSTRAP_DOWNLOAD
-        assert script.count("SBX_ALLOW_UNVERIFIED_SERVER") > 0
-        assert script.index("SBX_ALLOW_UNVERIFIED_SERVER") > script.index("openssl dgst -sha256")
+    def test_the_digests_are_checked_before_the_server_runs(self) -> None:
+        script = sandbox_mod._BOOTSTRAP
+        # The pinned digest covers the manifest, and the manifest covers every other file.
+        assert script.index('echo "$SBX_SERVER_SHA256  SHA256SUMS" | sha256sum -c') < script.index(
+            "sha256sum -c SHA256SUMS"
+        )
+        assert script.index("sha256sum -c SHA256SUMS") < script.rindex("exit 1") < script.index("exec ")
 
 
 class TestProtocolNegotiation:
@@ -850,7 +839,7 @@ def _pool_host_job(
     job.docker_image = image
     job.space_id = None
     job.flavor = "cpu-basic"
-    job.command = ["/bin/sh", "-c", sandbox_mod._BOOTSTRAP_DOWNLOAD]
+    job.command = ["/bin/sh", "-c", sandbox_mod._BOOTSTRAP]
     job.status.stage = "RUNNING"
     job.status.expose_urls = [f"https://{job_id}--{sandbox_mod.SANDBOX_SERVER_PORT}.hf.jobs"]
     job.labels = {SANDBOX_LABEL: "1", MODE_LABEL: MODE_POOL, POOL_LABEL: pool_name, NONCE_LABEL: NONCE}
