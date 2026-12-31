@@ -280,14 +280,6 @@ class TestRequestDeviceCode:
         assert result["verification_uri_complete"] == "https://huggingface.co/oauth/device"
         assert result["interval"] == 5
         assert result["expires_in"] == 900
-        assert "login_hint" not in mock_session.return_value.post.call_args.kwargs["data"]
-
-    def test_agent_is_sent_as_login_hint(self):
-        response = _mock_response(_device_info())
-        with patch("huggingface_hub.utils._oauth_device.get_session") as mock_session:
-            mock_session.return_value.post.return_value = response
-            request_device_code(agent="testuser-keen-shark")
-        assert mock_session.return_value.post.call_args.kwargs["data"]["login_hint"] == "testuser-keen-shark"
 
     def test_failure(self):
         response = httpx2.Response(

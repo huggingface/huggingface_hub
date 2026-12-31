@@ -78,8 +78,11 @@ def auth_login(
 
     If you are already logged in, the new token is saved alongside the existing ones and becomes the active one.
     """
-    if token is not None and agent is not None:
-        raise CLIError("Cannot use both --token and --agent.")
+    if agent is not None:
+        if not agent:
+            raise CLIError("--agent cannot be empty.")
+        if token is not None or add_to_git_credential:
+            raise CLIError("--agent cannot be used with --token or --add-to-git-credential.")
 
     if token is not None or (out.mode == OutputFormat.human and agent is None):
         # `--token` bypasses any prompt; in human mode the gh-style menu lives in `login()`.
