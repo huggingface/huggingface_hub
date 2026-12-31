@@ -6095,3 +6095,91 @@ class TestExtensionsGitHubAccess:
         assert "It resets at" not in str(result.exception)
         # Bailed out on the first extension rather than repeating the failure for every one of them.
         assert len(github.urls) == 1
+
+
+class TestCollectionsCommand:
+    @staticmethod
+    def _make_collection(slug: str = "org/my-collection-123") -> object:
+        from huggingface_hub.hf_api import Collection
+
+        return Collection(
+            slug=slug,
+            title="My Collection",
+            owner={"name": "org"},
+            items=[
+                {
+                    "_id": "item-1",
+                    "id": "org/model-a",
+                    "type": "model",
+                    "position": 0,
+                }
+            ],
+            lastUpdated="2026-11-10T12:00:00.000Z",
+            position=0,
+            private=False,
+            theme="green",
+            upvotes=5,
+            description="Sample collection",
+        )
+
+    def test_ls_human_omits_items_column_and_shows_hint(self, runner: CliRunner) -> None:
+        mock_api = Mock()
+        mock_api.list_collections.return_value = [self._make_collection()]
+
+        with patch("huggingface_hub.cli.collections.get_hf_api", return_value=mock_api):
+            result = runner.invoke(app, ["collections", "ls", "--format", "human"])
+
+        assert result.exit_code == 0, result.output
+        assert "ITEMS" not in result.stdout
+        assert "item_object_id" not in result.stdout
+        assert "My Collection" in result.stdout
+        assert "hf collections info <slug>" in result.stderr
+
+    def test_ls_agent_omits_items_column_and_shows_hint(self, runner: CliRunner) -> None:
+        mock_api = Mock()
+        mock_api.list_collections.return_value = [self._make_collection()]
+
+        with patch("huggingface_hub.cli.collections.get_hf_api", return_value=mock_api):
+            result = runner.invoke(app, ["collections", "ls", "--format", "agent"])
+
+        assert result.exit_code == 0, result.output
+        header_line = result.stdout.splitlines()[0]
+        assert "items" not in header_line.split("\t")
+        assert "item_object_id" not in result.stdout
+        assert "hf collections info <slug>" in result.stderr
+
+    def test_ls_json_preserves_items(self, runner: CliRunner) -> None:
+        mock_api = Mock()
+        mock_api.list_collections.return_value = [self._make_collection()]
+
+        with patch("huggingface_hub.cli.collections.get_hf_api", return_value=mock_api):
+            result = runner.invoke(app, ["collections", "ls", "--format", "json"])
+
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.stdout)
+        assert len(payload) == 1
+        assert payload[0]["slug"] == "org/my-collection-123"
+        assert len(payload[0]["items"]) == 1
+        assert payload[0]["items"][0]["item_id"] == "org/model-a"
+
+    def test_ls_quiet_prints_slug_only(self, runner: CliRunner) -> None:
+        mock_api = Mock()
+        mock_api.list_collections.return_value = [self._make_collection()]
+
+        with patch("huggingface_hub.cli.collections.get_hf_api", return_value=mock_api):
+            result = runner.invoke(app, ["collections", "ls", "--format", "quiet"])
+
+        assert result.exit_code == 0, result.output
+        assert result.stdout.strip() == "org/my-collection-123"
+        assert result.stderr == ""
+
+    def test_ls_empty_has_no_hint(self, runner: CliRunner) -> None:
+        mock_api = Mock()
+        mock_api.list_collections.return_value = []
+
+        with patch("huggingface_hub.cli.collections.get_hf_api", return_value=mock_api):
+            result = runner.invoke(app, ["collections", "ls", "--format", "human"])
+
+        assert result.exit_code == 0, result.output
+        assert "No results found." in result.stdout
+        assert result.stderr == ""
