@@ -1854,8 +1854,11 @@ class TestConnectRetry:
         server = _make_server(self._late_server_url(delay=0.3))
         assert server.request("GET", "/health").json()["protocol"] == sandbox_mod.SANDBOX_SERVER_PROTOCOL
 
-    def test_without_retries_the_refused_connection_fails(self, fake_server, monkeypatch):
-        monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 0)
-        server = _make_server(self._late_server_url(delay=0.3))
+    def test_a_server_that_never_listens_still_fails(self, fake_server, monkeypatch):
+        monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 1)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        server = _make_server(f"http://127.0.0.1:{port}")
         with pytest.raises(httpx2.ConnectError):
             server.request("GET", "/health")
