@@ -22,6 +22,8 @@ from datetime import datetime
 from getpass import getpass
 from pathlib import Path
 
+import httpx2
+
 from . import constants
 from .errors import DeviceCodeError
 from .utils import (
@@ -51,7 +53,7 @@ from .utils._auth import (
     get_stored_tokens,
 )
 from .utils._http import get_session, hf_raise_for_status
-from .utils._oauth_device import OAuthTokenResponse, poll_device_token, request_device_code
+from .utils._oauth_device import OAuthTokenResponse, poll_device_token, request_device_code, revoke_oauth_token
 
 
 _REVOKE_TOKENS_BATCH_SIZE = 1000
@@ -127,7 +129,8 @@ def login(
 def logout(token_name: str | None = None) -> None:
     """Logout the machine from the Hub.
 
-    Token is deleted from the machine and removed from git credential.
+    Token is deleted from the machine and removed from git credential. Tokens obtained with the browser-based login are
+    also revoked on the Hub. Pasted access tokens are not: they stay valid until you delete them in your settings.
 
     Args:
         token_name (`str`, *optional*):
@@ -140,12 +143,15 @@ def logout(token_name: str | None = None) -> None:
         logger.warning("Not logged in!")
         return
     if not token_name:
+        stored_tokens = _read_stored_tokens_full()
         # Delete all saved access tokens and token
         for file_path in (constants.HF_TOKEN_PATH, constants.HF_STORED_TOKENS_PATH):
             try:
                 Path(file_path).unlink()
             except FileNotFoundError:
                 pass
+        for name, fields in stored_tokens.items():
+            _revoke_if_browser_login(name, fields)
         logger.info("Successfully logged out from all access tokens.")
     else:
         _logout_from_token(token_name)
@@ -533,6 +539,18 @@ def _logout_from_token(token_name: str) -> None:
     if fields.get("hf_token") == _get_token_from_file():
         logger.warning(f"Active token '{token_name}' has been deleted.")
         Path(constants.HF_TOKEN_PATH).unlink(missing_ok=True)
+
+    _revoke_if_browser_login(token_name, fields)
+
+
+def _revoke_if_browser_login(token_name: str, fields: dict[str, str]) -> None:
+    """Revoke a stored token on the Hub if it comes from the browser-based login. Best-effort: only warns on failure."""
+    if "refresh_token" not in fields and "expires_at" not in fields:
+        return  # pasted token: the user may use it elsewhere
+    try:
+        revoke_oauth_token(fields.get("refresh_token") or fields["hf_token"])
+    except (httpx2.HTTPError, OSError) as e:
+        logger.warning(f"Token `{token_name}` has been deleted from this machine but could not be revoked: {e}")
 
 
 def _format_expiration(expires_at: str | None) -> str:
