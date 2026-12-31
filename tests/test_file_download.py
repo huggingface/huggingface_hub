@@ -31,6 +31,7 @@ from huggingface_hub.errors import (
     EntryNotFoundError,
     FileMetadataError,
     GatedRepoError,
+    HfHubHTTPError,
     LocalEntryNotFoundError,
 )
 from huggingface_hub.file_download import (
@@ -40,6 +41,7 @@ from huggingface_hub.file_download import (
     _create_symlink,
     _get_pointer_path,
     _normalize_etag,
+    _raise_on_head_call_error,
     get_hf_file_metadata,
     hf_hub_download,
     hf_hub_url,
@@ -74,6 +76,21 @@ DATASET_ID = SAMPLE_DATASET_IDENTIFIER
 DATASET_REVISION_ID_ONE_SPECIFIC_COMMIT = "e25d55a1c4933f987c46cc75d8ffadd67f257c61"
 # One particular commit for DATASET_ID
 DATASET_SAMPLE_PY_FILE = "custom_squad.py"
+
+
+def test_raise_on_head_call_error_includes_http_status() -> None:
+    request = httpx2.Request("HEAD", "https://huggingface.co/user/repo/resolve/main/file.txt")
+    response = httpx2.Response(429, request=request)
+    error = HfHubHTTPError("429 Too Many Requests", response=response)
+
+    with pytest.raises(ValueError, match=r"Force download failed\. Got: HfHubHTTPError: 429 Too Many Requests"):
+        _raise_on_head_call_error(error, force_download=True, local_files_only=False)
+
+    with pytest.raises(
+        LocalEntryNotFoundError,
+        match=r"Got: HfHubHTTPError: 429 Too Many Requests\nAn error happened while trying to locate the file",
+    ):
+        _raise_on_head_call_error(error, force_download=False, local_files_only=False)
 
 
 @pytest.mark.parametrize("use_local_dir", [False, True])

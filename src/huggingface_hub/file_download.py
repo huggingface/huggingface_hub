@@ -1998,6 +1998,9 @@ def _raise_on_head_call_error(
     head_call_error: Exception | None, force_download: bool, local_files_only: bool
 ) -> NoReturn:
     """Raise an appropriate error when the HEAD call failed and we cannot locate a local file."""
+    error_details = (
+        f"Got: {type(head_call_error).__name__}: {head_call_error}" if head_call_error is not None else None
+    )
     # No head call => we cannot force download.
     if force_download:
         if local_files_only:
@@ -2005,7 +2008,9 @@ def _raise_on_head_call_error(
         elif isinstance(head_call_error, OfflineModeIsEnabled):
             raise ValueError("Cannot pass 'force_download=True' when offline mode is enabled.") from head_call_error
         else:
-            raise ValueError("Force download failed due to the above error.") from head_call_error
+            raise ValueError(
+                f"Force download failed. {error_details}" if error_details else "Force download failed due to the above error."
+            ) from head_call_error
 
     # No head call + couldn't find an appropriate file on disk => raise an error.
     if local_files_only:
@@ -2026,11 +2031,14 @@ def _raise_on_head_call_error(
         ) from head_call_error
     else:
         # Otherwise: most likely a connection issue or Hub downtime => let's warn the user
-        raise LocalEntryNotFoundError(
+        message = (
             "An error happened while trying to locate the file on the Hub and we cannot find the requested files"
             " in the local cache. Please check your connection and try again or make sure your Internet connection"
             " is on."
-        ) from head_call_error
+        )
+        if error_details:
+            message = f"{error_details}\n{message}"
+        raise LocalEntryNotFoundError(message) from head_call_error
 
 
 def _download_to_tmp_and_move(
