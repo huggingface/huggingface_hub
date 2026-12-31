@@ -92,6 +92,8 @@ DEFAULT_SANDBOXES_PER_HOST = 50
 # wedged create must not hang process exit, but returning immediately would let
 # a host it is still booting escape teardown.
 _CLOSE_DRAIN_TIMEOUT = 30.0
+# Attempts after the first to open a connection to the sandbox server (see `_SandboxServer`).
+_CONNECT_RETRIES = 3
 
 # Ceiling on the output `run()` will accumulate for its result. Without one, a
 # runaway command (a loop printing to stdout, say) is an unbounded allocation in
@@ -686,7 +688,14 @@ class _SandboxServer:
         self._client = httpx2.Client(
             headers={"X-Sandbox-Token": sandbox_token},
             auth=_SandboxAuth(api),
-            limits=httpx2.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+            # Retries a connection that could not be established (httpcore waits 0s, 0.5s, 1s).
+            # Under load the Jobs proxy can time out the TCP/TLS handshake; the request was never
+            # sent then, so this is safe for every call, exec and file writes included. Failures
+            # once connected are not retried: the server may already have acted on the request.
+            transport=httpx2.HTTPTransport(
+                retries=_CONNECT_RETRIES,
+                limits=httpx2.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+            ),
             # Every request on this client carries the HF bearer and a sandbox token, and there
             # is no redirect in this protocol -- the Jobs proxy serves the in-job server
             # directly. Following one would hand both credentials to a destination that the

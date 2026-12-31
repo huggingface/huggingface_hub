@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import socket
 import stat
 import threading
 import time
@@ -1830,3 +1831,31 @@ class TestNetworkPolicy:
         assert _FakeServer.sandboxes == set()
         assert ("DELETE", "/v1/sandboxes/sbx0") in _FakeServer.requests
         assert pool.num_sandboxes == 0
+
+
+class TestConnectRetry:
+    """A connection the sandbox server does not accept yet is retried; the request was never sent."""
+
+    @staticmethod
+    def _late_server_url(delay: float) -> str:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+
+        def serve_later():
+            time.sleep(delay)
+            server = ThreadingHTTPServer(("127.0.0.1", port), _FakeServer)
+            server.serve_forever()
+
+        threading.Thread(target=serve_later, daemon=True).start()
+        return f"http://127.0.0.1:{port}"
+
+    def test_connection_refused_then_accepted_is_retried(self, fake_server):
+        server = _make_server(self._late_server_url(delay=0.3))
+        assert server.request("GET", "/health").json()["protocol"] == sandbox_mod.SANDBOX_SERVER_PROTOCOL
+
+    def test_without_retries_the_refused_connection_fails(self, fake_server, monkeypatch):
+        monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 0)
+        server = _make_server(self._late_server_url(delay=0.3))
+        with pytest.raises(httpx2.ConnectError):
+            server.request("GET", "/health")
