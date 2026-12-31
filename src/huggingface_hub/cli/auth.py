@@ -83,29 +83,25 @@ def auth_login(
             raise CLIError("--agent cannot be empty.")
         if token is not None or add_to_git_credential:
             raise CLIError("--agent cannot be used with --token or --add-to-git-credential.")
+        _device_code_login(agent=agent)
+        return
 
-    if token is not None or (out.mode == OutputFormat.human and agent is None):
+    if token is not None or out.mode == OutputFormat.human:
         # `--token` bypasses any prompt; in human mode the gh-style menu lives in `login()`.
         login(token=token, add_to_git_credential=add_to_git_credential, skip_if_logged_in=False)
         return
 
     # Logging in is an interactive flow: besides human mode, only agent mode is supported.
-    if out.mode not in (OutputFormat.human, OutputFormat.agent):
+    if out.mode != OutputFormat.agent:
         raise CLIError(
             "`hf auth login` is interactive and does not support --format json/quiet. "
             "Pass --token for a non-interactive login."
         )
 
+    # agent mode: never prompt; print instructions the agent can relay to its user.
     if message := _already_logged_in_message():
         out.hint(message)
-
-    if out.mode == OutputFormat.human:
-        # An agent has no access token to paste: go straight to the browser flow.
-        _device_code_login(agent=agent)
-        return
-
-    # agent mode: never prompt; print instructions the agent can relay to its user.
-    device_info = request_device_code(agent=agent)
+    device_info = request_device_code()
     out.text(
         agent=(
             f"Ask the user to open {device_info['verification_uri_complete']} in a browser and enter the code "
