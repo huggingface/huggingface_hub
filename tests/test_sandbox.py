@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import socket
 import stat
 import threading
 import time
@@ -1830,3 +1831,80 @@ class TestNetworkPolicy:
         assert _FakeServer.sandboxes == set()
         assert ("DELETE", "/v1/sandboxes/sbx0") in _FakeServer.requests
         assert pool.num_sandboxes == 0
+
+
+class TestConnectRetry:
+    """A connection the sandbox server does not accept yet is retried; the request was never sent."""
+
+    @staticmethod
+    def _late_server_url(delay: float) -> str:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+
+        def serve_later():
+            time.sleep(delay)
+            server = ThreadingHTTPServer(("127.0.0.1", port), _FakeServer)
+            server.serve_forever()
+
+        threading.Thread(target=serve_later, daemon=True).start()
+        return f"http://127.0.0.1:{port}"
+
+    def test_connection_refused_then_accepted_is_retried(self, fake_server):
+        server = _make_server(self._late_server_url(delay=0.3))
+        assert server.request("GET", "/health").json()["protocol"] == sandbox_mod.SANDBOX_SERVER_PROTOCOL
+
+    def test_a_server_that_never_listens_still_fails(self, fake_server, monkeypatch):
+        monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 1)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        server = _make_server(f"http://127.0.0.1:{port}")
+        with pytest.raises(httpx2.ConnectError):
+            server.request("GET", "/health")
+
+
+def _clear_proxy_env(monkeypatch):
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(var, raising=False)
+        monkeypatch.delenv(var.lower(), raising=False)
+
+
+class TestEnvironmentProxy:
+    """The client passes its own transport, which makes httpx2 skip proxy discovery: it must resolve it itself."""
+
+    def test_proxy_from_the_environment_is_used(self, fake_server, monkeypatch):
+        with socket.socket() as s:  # a port where nothing listens, standing in for an unreachable proxy
+            s.bind(("127.0.0.1", 0))
+            dead_proxy = f"http://127.0.0.1:{s.getsockname()[1]}"
+        monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 0)
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("HTTP_PROXY", dead_proxy)
+
+        with pytest.raises(httpx2.ConnectError):  # the request went to the proxy, not straight to the server
+            _make_sandbox(fake_server).run("echo hi")
+
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        assert _make_sandbox(fake_server).run("echo hi").exit_code == 0
+
+    def test_proxy_without_a_scheme_means_http(self, monkeypatch):
+        # Corporate setups often write `HTTPS_PROXY=host:port`. httpx2 reads it as http://host:port,
+        # while HTTPTransport(proxy="host:port") raises, which would break every sandbox.
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("HTTPS_PROXY", "proxy.corp:3128")
+        assert sandbox_mod._env_proxy_for("https://job.hf.jobs") == "http://proxy.corp:3128"
+
+    def test_no_proxy_rules(self, monkeypatch):
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.corp:3128")
+        monkeypatch.setenv("NO_PROXY", ".hf.jobs,localhost:8000")
+        assert sandbox_mod._env_proxy_for("https://abc.hf.jobs") is None
+        assert sandbox_mod._env_proxy_for("http://localhost:8000") is None
+        assert sandbox_mod._env_proxy_for("https://example.com") == "http://proxy.corp:3128"
+        monkeypatch.setenv("NO_PROXY", "*")
+        assert sandbox_mod._env_proxy_for("https://example.com") is None
+
+    def test_all_proxy_is_the_fallback(self, monkeypatch):
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("ALL_PROXY", "http://proxy.corp:3128")
+        assert sandbox_mod._env_proxy_for("https://job.hf.jobs") == "http://proxy.corp:3128"

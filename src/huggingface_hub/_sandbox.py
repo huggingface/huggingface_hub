@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -92,6 +93,8 @@ DEFAULT_SANDBOXES_PER_HOST = 50
 # wedged create must not hang process exit, but returning immediately would let
 # a host it is still booting escape teardown.
 _CLOSE_DRAIN_TIMEOUT = 30.0
+# Attempts after the first to open a connection to the sandbox server (see `_SandboxServer`).
+_CONNECT_RETRIES = 3
 
 # Ceiling on the output `run()` will accumulate for its result. Without one, a
 # runaway command (a loop printing to stdout, say) is an unbounded allocation in
@@ -550,6 +553,20 @@ class SandboxFiles:
         self._sandbox._request("POST", "/files/mkdir", params={"path": path})
 
 
+def _env_proxy_for(url: str) -> str | None:
+    """The proxy httpx2 itself would pick for `url`: `HTTP(S)_PROXY` / `ALL_PROXY` / `NO_PROXY` or, on
+    macOS and Windows, the system settings. A proxy given without a scheme means `http://`, as in httpx2."""
+    parsed = urlparse(url)
+    host = parsed.netloc.rpartition("@")[2]  # keep the port: `NO_PROXY` entries may name one
+    if urllib.request.proxy_bypass(host):
+        return None
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get(parsed.scheme) or proxies.get("all")
+    if proxy and "://" not in proxy:
+        proxy = f"http://{proxy}"
+    return proxy or None
+
+
 def _exec_payload(cmd: str | List[str], shell: bool | None) -> dict[str, Any]:
     """Build the `cmd`/`shell` part of an `/exec` payload, validating their consistency."""
     if shell is True and not isinstance(cmd, str):
@@ -686,7 +703,17 @@ class _SandboxServer:
         self._client = httpx2.Client(
             headers={"X-Sandbox-Token": sandbox_token},
             auth=_SandboxAuth(api),
-            limits=httpx2.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+            # Retries a connection that could not be established (httpcore waits 0s, 0.5s, 1s).
+            # Under load the Jobs proxy can time out the TCP/TLS handshake; the request was never
+            # sent then, so this is safe for every call, exec and file writes included. Behind an
+            # HTTP proxy only the connection to that proxy is retried. Failures once connected are
+            # not retried: the server may already have acted on the request.
+            transport=httpx2.HTTPTransport(
+                retries=_CONNECT_RETRIES,
+                limits=httpx2.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+                # Given a transport, httpx2 no longer reads HTTP(S)_PROXY / NO_PROXY: resolve it here.
+                proxy=_env_proxy_for(base_url),
+            ),
             # Every request on this client carries the HF bearer and a sandbox token, and there
             # is no redirect in this protocol -- the Jobs proxy serves the in-job server
             # directly. Following one would hand both credentials to a destination that the
