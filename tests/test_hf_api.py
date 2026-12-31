@@ -3600,6 +3600,8 @@ class TestSpaceAPIMocked:
             ValueError, match=r"Only Spaces can be 'protected'. Please set visibility to 'public' or 'private'."
         ):
             self.api.create_repo(self.repo_id, visibility="protected")
+        with pytest.raises(ValueError, match=r"Only Spaces can be 'protected-listed'."):
+            self.api.create_repo(self.repo_id, visibility="protected-listed")
         self.post_mock.assert_not_called()
 
     def test_private_and_visibility_are_mutually_exclusive(self) -> None:

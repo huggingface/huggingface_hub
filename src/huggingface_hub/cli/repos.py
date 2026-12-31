@@ -19,7 +19,7 @@ from typing import Annotated, cast
 from huggingface_hub import SpaceHardware
 from huggingface_hub.cli._cli_utils import SoftChoice
 from huggingface_hub.errors import CLIError, HfHubHTTPError, RepositoryNotFoundError, RevisionNotFoundError
-from huggingface_hub.hf_api import REPO_REGIONS
+from huggingface_hub.hf_api import REPO_REGIONS, RepoVisibility_T
 
 from ._city_game import run_city_game
 from ._cli_utils import (
@@ -80,6 +80,15 @@ ProtectedOpt = Annotated[
         help="Whether to make the Space protected (Spaces only). Ignored if the repo already exists.",
     ),
 ]
+
+ProtectedListedOpt = Annotated[
+    bool | None,
+    Option(
+        "--protected-listed",
+        help="Whether to make the Space protected but listed on the Hub (Spaces only). Ignored if the repo already exists.",
+    ),
+]
+
 SpaceHardwareOpt = Annotated[
     str | None,
     Option(
@@ -96,6 +105,20 @@ SpaceSleepTimeOpt = Annotated[
         help="Seconds of inactivity before the Space is put to sleep. Use -1 to disable. Only for Spaces.",
     ),
 ]
+
+
+def _resolve_visibility(
+    private: bool | None, public: bool | None, protected: bool | None, protected_listed: bool | None
+) -> RepoVisibility_T | None:
+    if private:
+        return "private"
+    if public:
+        return "public"
+    if protected:
+        return "protected"
+    if protected_listed:
+        return "protected-listed"
+    return None
 
 
 tag_cli = typer_factory(help="Manage tags for a repo on the Hub.")
@@ -205,6 +228,7 @@ def repo_create(
     private: PrivateOpt = None,
     public: PublicOpt = None,
     protected: ProtectedOpt = None,
+    protected_listed: ProtectedListedOpt = None,
     token: TokenOpt = None,
     exist_ok: Annotated[
         bool,
@@ -238,7 +262,7 @@ def repo_create(
     repo_url = api.create_repo(
         repo_id=repo_id,
         repo_type=repo_type.value,
-        visibility="private" if private else "public" if public else "protected" if protected else None,  # type: ignore [arg-type]
+        visibility=_resolve_visibility(private, public, protected, protected_listed),
         token=token,
         exist_ok=exist_ok,
         resource_group_id=resource_group_id,
@@ -274,6 +298,7 @@ def repo_duplicate(
     private: PrivateOpt = None,
     public: PublicOpt = None,
     protected: ProtectedOpt = None,
+    protected_listed: ProtectedListedOpt = None,
     token: TokenOpt = None,
     exist_ok: Annotated[
         bool,
@@ -301,7 +326,7 @@ def repo_duplicate(
         from_id=from_id,
         to_id=to_id,
         repo_type=repo_type.value,
-        visibility="private" if private else "public" if public else "protected" if protected else None,  # type: ignore [arg-type]
+        visibility=_resolve_visibility(private, public, protected, protected_listed),
         token=token,
         exist_ok=exist_ok,
         resource_group_id=resource_group_id,
@@ -403,6 +428,13 @@ def repo_settings(
             help="Make the Space protected (Spaces only).",
         ),
     ] = None,
+    protected_listed: Annotated[
+        bool | None,
+        Option(
+            "--protected-listed",
+            help="Make the Space protected but listed on the Hub (Spaces only).",
+        ),
+    ] = None,
     token: TokenOpt = None,
     repo_type: RepoTypeOpt = RepoType.model,
 ) -> None:
@@ -411,7 +443,7 @@ def repo_settings(
     api.update_repo_settings(
         repo_id=repo_id,
         gated=(None if gated is None else False if gated is GatedChoices.false else gated.value),
-        visibility="private" if private else "public" if public else "protected" if protected else None,  # type: ignore [arg-type]
+        visibility=_resolve_visibility(private, public, protected, protected_listed),
         repo_type=repo_type.value,
     )
     out.result("Repo settings updated", repo_id=repo_id)

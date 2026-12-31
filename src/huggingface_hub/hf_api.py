@@ -160,7 +160,7 @@ if TYPE_CHECKING:
 R = TypeVar("R")  # Return type
 CollectionItemType_T = Literal["model", "dataset", "space", "paper", "collection", "bucket"]
 CollectionSort_T = Literal["lastModified", "trending", "upvotes"]
-RepoVisibility_T = Literal["public", "private", "protected"]
+RepoVisibility_T = Literal["public", "private", "protected", "protected-listed"]
 ResourceGroupRepoType_T = Literal["model", "dataset", "space", "bucket", "container"]
 ResourceGroupRole_T = Literal["admin", "write", "contributor", "read", "no_access", "inherit"]
 ResourceGroupAutoJoinScope_T = Literal["all", "read_plus"]
@@ -335,8 +335,8 @@ def _resolve_repo_visibility(
             return None
         return "private" if private else "public"
 
-    if visibility == "protected" and repo_type != constants.REPO_TYPE_SPACE:
-        raise ValueError("Only Spaces can be 'protected'. Please set visibility to 'public' or 'private'.")
+    if visibility in ("protected", "protected-listed") and repo_type != constants.REPO_TYPE_SPACE:
+        raise ValueError(f"Only Spaces can be '{visibility}'. Please set visibility to 'public' or 'private'.")
     return visibility
 
 
@@ -1259,7 +1259,7 @@ class SpaceInfo:
             Object format of the Space's git repository, which sets the length of its commit and blob OIDs.
         storage_version (`int`, *optional*):
             Storage backend version of the Space on the Hub (e.g. `2` for Xet V2 repositories).
-        visibility (`Literal["public", "private", "protected"]`, *optional*):
+        visibility (`Literal["public", "private", "protected", "protected-listed"]`, *optional*):
             Visibility of the Space. Unlike `private`, this tells apart private and protected Spaces. Only available for Spaces (not models, datasets or buckets).
     """
 
@@ -4836,10 +4836,10 @@ class HfApi:
                 To disable authentication, pass `False`.
             private (`bool`, *optional*):
                 Whether to make the repo private. If `None` (default), the repo will be public unless the organization's default is private. This value is ignored if the repo already exists. Cannot be passed together with `visibility`.
-            visibility (`Literal["public", "private", "protected"]`, *optional*):
-                Visibility of the repo. Can be `"public"` or `"private"`, or `"protected"` for Spaces. If `None`
-                (default), the repo will be public unless the organization's default is private. This value is ignored
-                if the repo already exists.
+            visibility (`Literal["public", "private", "protected", "protected-listed"]`, *optional*):
+                Visibility of the repo. Can be `"public"` or `"private"`. Spaces can also be `"protected"` (private code,
+                public app) or `"protected-listed"` (same, but listed on the Hub). If `None` (default), the repo will be
+                public unless the organization's default is private. This value is ignored if the repo already exists.
             repo_type (`str`, *optional*):
                 Set to `"dataset"` or `"space"` if uploading to a dataset or
                 space, `None` or `"model"` if uploading to a model. Default is
@@ -5092,8 +5092,9 @@ class HfApi:
                 * False : The repository is not gated, and anyone can access it.
             private (`bool`, *optional*):
                 Whether the repository should be private. Cannot be passed together with `visibility`.
-            visibility (`Literal["public", "private", "protected"]`, *optional*):
-                Visibility of the repository. Can be `"public"` or `"private"`, or `"protected"` for Spaces.
+            visibility (`Literal["public", "private", "protected", "protected-listed"]`, *optional*):
+                Visibility of the repository. Can be `"public"` or `"private"`. Spaces can also be `"protected"`
+                (private code, public app) or `"protected-listed"` (same, but listed on the Hub).
             token (`Union[str, bool, None]`, *optional*):
                 A valid user access token (string). Defaults to the locally saved token,
                 which is the recommended method for authentication (see
@@ -9242,9 +9243,10 @@ class HfApi:
             private (`bool`, *optional*):
                 Whether the new repo should be private or not. Defaults to the same
                 privacy as the original repo. Cannot be passed together with `visibility`.
-            visibility (`Literal["public", "private", "protected"]`, *optional*):
-                Visibility of the new repo. Can be `"public"` or `"private"`, or `"protected"` for Spaces. Defaults
-                to the same visibility as the original repo.
+            visibility (`Literal["public", "private", "protected", "protected-listed"]`, *optional*):
+                Visibility of the new repo. Can be `"public"` or `"private"`. Spaces can also be `"protected"` (private
+                code, public app) or `"protected-listed"` (same, but listed on the Hub). Defaults to the same visibility
+                as the original repo.
             token (`bool` or `str`, *optional*):
                 A valid user access token (string). Defaults to the locally saved
                 token, which is the recommended method for authentication (see
