@@ -5,6 +5,7 @@ from typing import Any, Callable, Optional, Union
 import pytest
 
 from huggingface_hub.utils import DEFAULT_IGNORE_PATTERNS, filter_repo_objects
+from huggingface_hub.utils._paths import _list_files_in_folder
 
 
 @dataclass
@@ -218,3 +219,49 @@ class TestDefaultIgnorePatterns:
             items=self.PATHS_TO_IGNORE + self.VALID_PATHS, ignore_patterns=DEFAULT_IGNORE_PATTERNS
         )
         assert list(filtered_paths) == self.VALID_PATHS
+
+
+class TestListFilesInFolder:
+    """Regression tests for #5708: symlinked folders were silently skipped on upload."""
+
+    def _relative(self, folder: Path) -> set[str]:
+        return {path.relative_to(folder).as_posix() for path in _list_files_in_folder(folder)}
+
+    def test_follows_symlinked_directory(self, tmp_path: Path) -> None:
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        (shared / "model.safetensors").write_bytes(b"weights")
+        folder = tmp_path / "my_model"
+        folder.mkdir()
+        (folder / "config.json").write_text("{}")
+        (folder / "weights").symlink_to(shared, target_is_directory=True)
+        (folder / "model_link.safetensors").symlink_to(shared / "model.safetensors")
+
+        assert self._relative(folder) == {"config.json", "model_link.safetensors", "weights/model.safetensors"}
+
+    def test_symlink_cycle_is_skipped(self, tmp_path: Path) -> None:
+        folder = tmp_path / "folder"
+        (folder / "sub").mkdir(parents=True)
+        (folder / "file.txt").write_text("content")
+        (folder / "sub" / "loop").symlink_to(folder, target_is_directory=True)
+
+        assert self._relative(folder) == {"file.txt"}
+
+    def test_two_links_to_same_directory_are_both_listed(self, tmp_path: Path) -> None:
+        shared = tmp_path / "shared"
+        shared.mkdir()
+        (shared / "file.txt").write_text("content")
+        folder = tmp_path / "folder"
+        folder.mkdir()
+        (folder / "a").symlink_to(shared, target_is_directory=True)
+        (folder / "b").symlink_to(shared, target_is_directory=True)
+
+        assert self._relative(folder) == {"a/file.txt", "b/file.txt"}
+
+    def test_broken_symlink_is_skipped(self, tmp_path: Path) -> None:
+        folder = tmp_path / "folder"
+        folder.mkdir()
+        (folder / "file.txt").write_text("content")
+        (folder / "broken").symlink_to(tmp_path / "missing")
+
+        assert self._relative(folder) == {"file.txt"}
