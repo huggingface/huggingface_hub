@@ -162,9 +162,6 @@ class HFCliTyperGroup(HfGroup):
                     self.commands[registered_name] = loaded_cmd
             cmd = loaded_cmd
 
-        if cmd is not None:
-            self._rewrite_repo_type_prefix(cmd, args)
-
         try:
             name, resolved_cmd, sub_args = super().resolve_command(ctx, args)
         except click.UsageError as e:
@@ -196,6 +193,10 @@ class HFCliTyperGroup(HfGroup):
             if not _is_pass_through(resolved_cmd) and not _has_local_profile_option(resolved_cmd):
                 _consume_profile_flag(sub_args)
             _consume_format_flags_for_leaf(resolved_cmd, sub_args)
+            # Rewrite repo-type prefixes only after global flags (--profile, --format,
+            # --json, --quiet, --no-truncate) have been stripped, so their values are
+            # not mistaken for positional repo-ID arguments.
+            self._rewrite_repo_type_prefix(resolved_cmd, sub_args)
 
         return name, resolved_cmd, sub_args
 
@@ -239,11 +240,11 @@ class HFCliTyperGroup(HfGroup):
                 for opt in (*param.opts, *param.secondary_opts):
                     value_options.add(opt)
 
-        # Walk through args (skipping args[0] = command name) to map positional
-        # slots to their indices in `args`.
+        # Walk through the command's arguments (without the command name) to map
+        # positional slots to their indices in `args`.
         positional_count = 0
         repo_id_arg_indices: list[int] = []
-        i = 1
+        i = 0
         while i < len(args):
             arg = args[i]
             if arg == "--":
