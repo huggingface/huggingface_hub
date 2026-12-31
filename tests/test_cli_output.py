@@ -477,3 +477,15 @@ def test_result_uses_ascii_marker_on_legacy_windows_stdout(stdout_encoding):
 
     stream.flush()
     assert "[OK] Logged in" in stream.buffer.getvalue().decode("cp1252")
+
+
+def test_text_page_handles_non_cp1252_characters_on_legacy_windows_stdout(stdout_encoding):
+    stream = stdout_encoding("cp1252")
+
+    o = Output()
+    o.set_mode(HUMAN)
+    o.text_page("Author: \u0141ukasz \U0001f377", offset=0, max_chars=200, command="hf papers read 1706.03762")
+
+    stream.flush()
+    output = stream.buffer.getvalue().decode("cp1252")
+    assert "Author:" in output

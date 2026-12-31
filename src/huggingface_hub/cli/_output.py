@@ -52,7 +52,16 @@ def _print_flush(*values: Any, **kwargs: Any) -> None:
     global _stdout_printed
     if kwargs.get("file") is None:
         _stdout_printed = True
-    print(*values, **kwargs, flush=True)
+    try:
+        print(*values, **kwargs, flush=True)
+    except UnicodeEncodeError:
+        stream = kwargs.get("file") or sys.stdout
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        safe_values = [
+            str(v).encode(encoding, errors="replace").decode(encoding, errors="replace")
+            for v in values
+        ]
+        print(*safe_values, **kwargs, flush=True)
 
 
 class Output:
