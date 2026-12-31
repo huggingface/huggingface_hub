@@ -1864,6 +1864,12 @@ class TestConnectRetry:
             server.request("GET", "/health")
 
 
+def _clear_proxy_env(monkeypatch):
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(var, raising=False)
+        monkeypatch.delenv(var.lower(), raising=False)
+
+
 class TestEnvironmentProxy:
     """The client passes its own transport, which makes httpx2 skip proxy discovery: it must resolve it itself."""
 
@@ -1872,8 +1878,7 @@ class TestEnvironmentProxy:
             s.bind(("127.0.0.1", 0))
             dead_proxy = f"http://127.0.0.1:{s.getsockname()[1]}"
         monkeypatch.setattr(sandbox_mod, "_CONNECT_RETRIES", 0)
-        for var in ("NO_PROXY", "no_proxy"):
-            monkeypatch.delenv(var, raising=False)
+        _clear_proxy_env(monkeypatch)
         monkeypatch.setenv("HTTP_PROXY", dead_proxy)
 
         with pytest.raises(httpx2.ConnectError):  # the request went to the proxy, not straight to the server
@@ -1881,3 +1886,25 @@ class TestEnvironmentProxy:
 
         monkeypatch.setenv("NO_PROXY", "127.0.0.1")
         assert _make_sandbox(fake_server).run("echo hi").exit_code == 0
+
+    def test_proxy_without_a_scheme_means_http(self, monkeypatch):
+        # Corporate setups often write `HTTPS_PROXY=host:port`. httpx2 reads it as http://host:port,
+        # while HTTPTransport(proxy="host:port") raises, which would break every sandbox.
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("HTTPS_PROXY", "proxy.corp:3128")
+        assert sandbox_mod._env_proxy_for("https://job.hf.jobs") == "http://proxy.corp:3128"
+
+    def test_no_proxy_rules(self, monkeypatch):
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.corp:3128")
+        monkeypatch.setenv("NO_PROXY", ".hf.jobs,localhost:8000")
+        assert sandbox_mod._env_proxy_for("https://abc.hf.jobs") is None
+        assert sandbox_mod._env_proxy_for("http://localhost:8000") is None
+        assert sandbox_mod._env_proxy_for("https://example.com") == "http://proxy.corp:3128"
+        monkeypatch.setenv("NO_PROXY", "*")
+        assert sandbox_mod._env_proxy_for("https://example.com") is None
+
+    def test_all_proxy_is_the_fallback(self, monkeypatch):
+        _clear_proxy_env(monkeypatch)
+        monkeypatch.setenv("ALL_PROXY", "http://proxy.corp:3128")
+        assert sandbox_mod._env_proxy_for("https://job.hf.jobs") == "http://proxy.corp:3128"

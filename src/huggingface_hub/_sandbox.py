@@ -554,12 +554,17 @@ class SandboxFiles:
 
 
 def _env_proxy_for(url: str) -> str | None:
-    """The proxy the environment (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`...) sets for `url`, if any."""
+    """The proxy httpx2 itself would pick for `url`: `HTTP(S)_PROXY` / `ALL_PROXY` / `NO_PROXY` or, on
+    macOS and Windows, the system settings. A proxy given without a scheme means `http://`, as in httpx2."""
     parsed = urlparse(url)
-    if urllib.request.proxy_bypass_environment(parsed.hostname or ""):
+    host = parsed.netloc.rpartition("@")[2]  # keep the port: `NO_PROXY` entries may name one
+    if urllib.request.proxy_bypass(host):
         return None
-    proxies = urllib.request.getproxies_environment()
-    return proxies.get(parsed.scheme) or proxies.get("all")
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get(parsed.scheme) or proxies.get("all")
+    if proxy and "://" not in proxy:
+        proxy = f"http://{proxy}"
+    return proxy or None
 
 
 def _exec_payload(cmd: str | List[str], shell: bool | None) -> dict[str, Any]:
@@ -700,8 +705,9 @@ class _SandboxServer:
             auth=_SandboxAuth(api),
             # Retries a connection that could not be established (httpcore waits 0s, 0.5s, 1s).
             # Under load the Jobs proxy can time out the TCP/TLS handshake; the request was never
-            # sent then, so this is safe for every call, exec and file writes included. Failures
-            # once connected are not retried: the server may already have acted on the request.
+            # sent then, so this is safe for every call, exec and file writes included. Behind an
+            # HTTP proxy only the connection to that proxy is retried. Failures once connected are
+            # not retried: the server may already have acted on the request.
             transport=httpx2.HTTPTransport(
                 retries=_CONNECT_RETRIES,
                 limits=httpx2.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
