@@ -64,9 +64,8 @@ hf auth whoami
 ```
 If logged out, ask the user to run `hf auth login` or set `HF_TOKEN`. If they need to create a scoped token for you, send a prefilled link instead of steps, e.g. `https://huggingface.co/settings/tokens/new?displayName=my-sync&repos=bucket:user/my-bucket&repoPermissions=repo.write` (all params: https://huggingface.co/docs/hub/security-tokens#prefill-the-new-token-form-with-a-link).
 
-If `whoami` prints an `agent`, you act for `user` through an agent account:
-- Create repos under `<user>/`, never `<agent>/`: agents have no namespace.
-- You can only write to repos this agent created. For other public repos, open a PR (`--create-pr`).
+If `whoami` prints an `agent`, you act on behalf of `user` through an agent account:
+- The agent has no namespace of its own. Everywhere a namespace is expected (repos, buckets, collections, Jobs, etc.), use `<user>`, never `<agent>`.
 - To log in as an agent, the user approves `hf auth login` from their own account and picks the agent under "Log in as".
 
 Deploy a static Space and check it:

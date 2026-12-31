@@ -524,7 +524,9 @@ def _validate_and_save_token(
 
 
 def _agent_namespace_message(*, agent: str, username: str) -> str:
-    return f"You are acting as agent `{agent}`. Create repos under `{username}/`, not `{agent}/`."
+    return (
+        f"You are acting as agent `{agent}` on behalf of `{username}`. Use `{username}` as namespace, not `{agent}`."
+    )
 
 
 def _logout_from_token(token_name: str) -> None:
