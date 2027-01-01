@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import warnings
 from contextlib import contextmanager
@@ -33,7 +34,7 @@ from huggingface_hub.cli.resource_groups import _parse_spend_limits, _parse_user
 from huggingface_hub.cli.skills import build_skill_md
 from huggingface_hub.cli.upload import _resolve_upload_paths, upload
 from huggingface_hub.errors import CLIError, DeviceCodeError, HfUriError, RevisionNotFoundError
-from huggingface_hub.hf_api import ModelInfo
+from huggingface_hub.hf_api import DatasetInfo, ModelInfo, SpaceInfo
 from huggingface_hub.utils import (
     CachedFileInfo,
     CachedRepoInfo,
@@ -2252,6 +2253,75 @@ class TestModelsLsCommand:
         output = json.loads(result.stdout)
         assert output[0]["id"] == "user/model-id"
         assert output[0]["created_at"] == "2025-01-01T12:00:00+00:00"
+
+    @pytest.mark.parametrize(
+        ("subcommand", "patch_target", "method_name", "info_obj"),
+        [
+            (
+                "models",
+                "huggingface_hub.cli.models.get_hf_api",
+                "list_models",
+                ModelInfo(
+                    id="thegauravgiri/whisper-tiny-minds14-finetuned",
+                    downloads=808629,
+                    likes=469,
+                    trending_score=4,
+                    created_at="2022-09-26T12:00:00Z",
+                    private=False,
+                    pipeline_tag="automatic-speech-recognition",
+                    library_name="transformers",
+                    tags=["transformers", "whisper"],
+                ),
+            ),
+            (
+                "datasets",
+                "huggingface_hub.cli.datasets.get_hf_api",
+                "list_datasets",
+                DatasetInfo(
+                    id="stanfordnlp/imdb-very-long-dataset-identifier",
+                    author="stanfordnlp",
+                    downloads=500000,
+                    likes=320,
+                    trending_score=3,
+                    created_at="2022-04-01T12:00:00Z",
+                    private=False,
+                    description="Large Movie Review Dataset for binary sentiment classification.",
+                    tags=["text-classification", "sentiment"],
+                ),
+            ),
+            (
+                "spaces",
+                "huggingface_hub.cli.spaces.get_hf_api",
+                "list_spaces",
+                SpaceInfo(
+                    id="Xenova/whisper-web-realtime-transcription",
+                    author="Xenova",
+                    likes=1200,
+                    trending_score=8,
+                    created_at="2023-06-15T12:00:00Z",
+                    private=False,
+                    sdk="static",
+                    tags=["whisper", "transformers.js"],
+                ),
+            ),
+        ],
+    )
+    def test_repo_ls_human_keeps_full_repo_id(
+        self,
+        runner: CliRunner,
+        monkeypatch: pytest.MonkeyPatch,
+        subcommand: str,
+        patch_target: str,
+        method_name: str,
+        info_obj: object,
+    ) -> None:
+        monkeypatch.setattr(shutil, "get_terminal_size", lambda *_: os.terminal_size((80, 24)))
+        with patch(patch_target) as api_cls:
+            getattr(api_cls.return_value, method_name).return_value = iter([info_obj])
+            result = runner.invoke(app, [subcommand, "ls", "--format", "human"])
+
+        assert result.exit_code == 0
+        assert info_obj.id in result.stdout  # type: ignore[attr-defined]
 
     def test_models_ls_none_fields_excluded(self, runner: CliRunner) -> None:
         repo = ModelInfo(

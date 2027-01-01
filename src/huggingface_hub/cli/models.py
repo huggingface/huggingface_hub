@@ -208,7 +208,7 @@ def models_ls(
             expand=expand,  # type: ignore
         )
     ]
-    out.table(results)
+    out.table(results, keep_id=True)
     if (inference_provider is not None or warm) and not expand:
         out.hint(
             "Use `--expand inferenceProviderMapping` to see which provider serves each model and the provider-specific model id."
