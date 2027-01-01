@@ -99,6 +99,12 @@ _CLOSE_DRAIN_TIMEOUT = 30.0
 # consuming the output. Raising beats being OOM-killed with no explanation.
 MAX_CAPTURED_OUTPUT_CHARS = 64 * 1024 * 1024
 
+# `run(..., resilient=True)` polls for the command's exit: from MIN to MAX seconds between
+# polls, giving up once the sandbox has been unreachable for GRACE seconds in a row.
+_RESILIENT_POLL_MIN = 0.1
+_RESILIENT_POLL_MAX = 1.0
+_RESILIENT_POLL_GRACE = 300.0
+
 # Which pool hosts `create()` may adopt from job labels. Labels are set by whoever
 # creates a Job, so "any job carrying our pool's labels" is not an identity claim --
 # see the `adopt_hosts` argument of [`SandboxPool`].
@@ -1132,6 +1138,7 @@ class Sandbox:
         check: bool = ...,
         capture_output: bool = ...,
         background: Literal[False] = ...,
+        resilient: bool = ...,
     ) -> SandboxCommandResult: ...
 
     @overload
@@ -1159,6 +1166,7 @@ class Sandbox:
         check: bool = True,
         capture_output: bool = True,
         background: bool = False,
+        resilient: bool = False,
     ) -> SandboxCommandResult | SandboxProcess:
         """Run a command in the sandbox and wait for it, streaming output live.
 
@@ -1199,10 +1207,30 @@ class Sandbox:
             background (`bool`, *optional*, defaults to `False`):
                 If True, start the command detached and return a [`SandboxProcess`] right
                 away instead of waiting for it and returning a [`SandboxCommandResult`].
+            resilient (`bool`, *optional*, defaults to `False`):
+                If True, start the command in the background and poll for its exit instead of
+                holding one connection open while it runs. A connection dropped meanwhile (a
+                busy proxy, a network blip) then costs a retried poll, not the command. Output
+                is written to files in the sandbox and returned at the end, so `stdin`,
+                `on_stdout`, `on_stderr` and `capture_output=False` are not supported. Adds up
+                to about a second of latency per command. A command killed by a signal reports
+                `exit_code` 128 + the signal number, as a shell does, and `signal` stays `None`.
 
         Returns: a [`SandboxCommandResult`] (with `exit_code`, `stdout`, `stderr`,
         `duration_ms`), or a [`SandboxProcess`] when `background=True`.
         """
+        if resilient and background:
+            raise ValueError("resilient=True waits for the command: it cannot be combined with background=True.")
+        if resilient:
+            if stdin is not None or on_stdout is not None or on_stderr is not None or not capture_output:
+                raise ValueError(
+                    "resilient=True does not stream: stdin, on_stdout, on_stderr and capture_output=False "
+                    "are not supported."
+                )
+            resilient_result = self._run_resilient(cmd, shell=shell, env=env, cwd=cwd, timeout=timeout)
+            if check and (resilient_result.exit_code != 0 or resilient_result.timed_out):
+                raise SandboxCommandError(cmd=cmd, result=resilient_result)
+            return resilient_result
         payload = _exec_payload(cmd, shell)
         if env:
             payload["env"] = env
@@ -1271,6 +1299,159 @@ class Sandbox:
         if check and (result.exit_code != 0 or result.timed_out):
             raise SandboxCommandError(cmd=cmd, result=result)
         return result
+
+    def _run_resilient(
+        self,
+        cmd: str | List[str],
+        *,
+        shell: bool | None,
+        env: dict[str, Any] | None,
+        cwd: str | None,
+        timeout: float | None,
+    ) -> SandboxCommandResult:
+        """`run(..., resilient=True)`: a background process that writes its output and exit code to files.
+
+        Every request after the start is idempotent (list processes, read a file), so a dropped
+        connection is retried instead of losing the command.
+        """
+        _exec_payload(cmd, shell)  # same validation of `cmd` / `shell` as a streamed run
+        if self._local_id is not None and env and "HOME" in env:
+            # The wrapper writes under $HOME, which the file API reads from the sandbox's real home.
+            raise ValueError("resilient=True does not support overriding HOME on a pooled sandbox.")
+        argv = ["/bin/sh", "-c", cmd] if isinstance(cmd, str) else list(cmd)
+        name = f".hf-run-{token_hex(8)}"
+        # A pooled sandbox may only write in its home, and its file API roots paths there.
+        # A dedicated sandbox's file API takes absolute paths.
+        run_dir, files_dir = (f'"$HOME"/{name}', name) if self._local_id is not None else (f"/tmp/{name}",) * 2
+        # The command is passed as positional arguments and `exec`'d in a subshell: no quoting of
+        # it, and an argv command runs as the program it names, as in a streamed run.
+        # The wrapper's own `mkdir` / `mv` must not depend on a `PATH` the caller set in `env`:
+        # it falls back to the standard directories, and the command runs with the caller's `PATH`.
+        script = (
+            'unset _hf_path; if [ -n "${PATH+x}" ]; then _hf_path=$PATH; fi; '
+            'PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin"; '
+            f"mkdir -p {run_dir} || exit 125; "
+            f'( if [ -n "${{_hf_path+x}}" ]; then PATH=$_hf_path; else unset PATH; fi; unset _hf_path; exec "$@" ) '
+            f"> {run_dir}/stdout 2> {run_dir}/stderr; "
+            f"rc=$?; echo $rc > {run_dir}/rc.tmp && mv {run_dir}/rc.tmp {run_dir}/rc; exit $rc"
+        )
+        started = time.monotonic()
+        process = self.run(["/bin/sh", "-c", script, "sh", *argv], shell=False, env=env, cwd=cwd, background=True)
+        finished = interrupted = False
+        try:
+            # The timeout counts from the launch, as the server's does for a streamed run.
+            exit_code, timed_out = self._wait_resilient(process, f"{files_dir}/rc", time.monotonic(), timeout)
+            # Check the size before reading it all into memory. UTF-8 takes at most 4 bytes per
+            # character, so this never rejects output that the character limit below accepts.
+            out_bytes = sum(self._retrying(self._file_size, f"{files_dir}/{n}") for n in ("stdout", "stderr"))
+            if out_bytes > 4 * MAX_CAPTURED_OUTPUT_CHARS:
+                raise SandboxError(
+                    f"command produced more than {MAX_CAPTURED_OUTPUT_CHARS} characters of output. "
+                    "Redirect it to a file in the sandbox and download that."
+                )
+            stdout = self._retrying(self._read_output, f"{files_dir}/stdout")
+            stderr = self._retrying(self._read_output, f"{files_dir}/stderr")
+            if len(stdout) + len(stderr) > MAX_CAPTURED_OUTPUT_CHARS:
+                raise SandboxError(
+                    f"command produced more than {MAX_CAPTURED_OUTPUT_CHARS} characters of output. "
+                    "Redirect it to a file in the sandbox and download that."
+                )
+            finished = True
+        except (KeyboardInterrupt, SystemExit):
+            interrupted = True
+            raise
+        finally:
+            if not finished:  # an error or an interrupt: don't leave the command running
+                try:
+                    # Retry like any other request, unless the user is interrupting: then try once.
+                    process.kill() if interrupted else self._retrying(process.kill)
+                except Exception:
+                    pass
+            try:
+                self.files.delete(files_dir, recursive=True)
+            except Exception:
+                pass  # best effort: a leftover directory is harmless
+        return SandboxCommandResult(
+            exit_code=exit_code,
+            stdout=stdout,
+            stderr=stderr,
+            timed_out=timed_out,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+
+    def _wait_resilient(
+        self, process: SandboxProcess, rc_path: str, started: float, timeout: float | None
+    ) -> tuple[int | None, bool]:
+        """Poll until `process` exits. Returns `(exit_code, timed_out)`."""
+        delay = _RESILIENT_POLL_MIN
+        while True:
+            listed = {p.id: p for p in self._retrying(self.processes)}
+            current = listed.get(process.id)
+            if current is None or not current.running:
+                # The exit code written by the wrapper is authoritative. The server only keeps a
+                # bounded history of exited processes, so ours may no longer be listed.
+                rc = self._retrying(self._read_rc, rc_path)
+                if rc is None:
+                    code = "unknown" if current is None else current.exit_code
+                    if code == 125:
+                        raise SandboxError(
+                            f"the command's wrapper could not create its output directory ({rc_path.rsplit('/', 1)[0]})."
+                        )
+                    raise SandboxError(
+                        f"the command's wrapper exited (code {code}) without recording a result. "
+                        "The sandbox may be out of disk, or the process was killed from outside."
+                    )
+                return rc, False
+            if timeout is not None and time.monotonic() - started >= timeout:
+                if not self._retrying(process.kill):
+                    # It exited between the listing and the kill: report its real result.
+                    rc = self._retrying(self._read_rc, rc_path)
+                    if rc is not None:
+                        return rc, False
+                return None, True
+            time.sleep(delay)
+            delay = min(delay * 2, _RESILIENT_POLL_MAX)
+
+    def _read_rc(self, path: str) -> int | None:
+        try:
+            return int(self.files.read(path).decode().strip())
+        except SandboxError as e:
+            if e.status_code == 404:
+                return None
+            raise
+
+    def _file_size(self, path: str) -> int:
+        try:
+            return self.files.stat(path).size
+        except SandboxError as e:
+            if e.status_code == 404:  # killed before the shell created it
+                return 0
+            raise
+
+    def _read_output(self, path: str) -> str:
+        try:
+            return self.files.read(path).decode(errors="replace")
+        except SandboxError as e:
+            if e.status_code == 404:  # killed before the shell created it
+                return ""
+            raise
+
+    @staticmethod
+    def _retrying(fn: Callable[..., Any], *args: Any) -> Any:
+        """Call an idempotent sandbox request, retrying dropped connections and busy responses."""
+        failing_since: float | None = None
+        while True:
+            try:
+                return fn(*args)
+            except (httpx2.TransportError, SandboxError) as e:
+                status = getattr(e, "status_code", None)
+                if isinstance(e, SandboxError) and status is not None and status < 500 and status not in (408, 429):
+                    raise  # a real answer (missing sandbox, bad request): retrying won't change it
+                failing_since = failing_since or time.monotonic()
+                if time.monotonic() - failing_since > _RESILIENT_POLL_GRACE:
+                    raise
+                logger.debug(f"Sandbox request failed ({e!r}), retrying")
+                time.sleep(_RESILIENT_POLL_MAX)
 
     def processes(self) -> List[SandboxProcess]:
         """List the background processes of this sandbox.

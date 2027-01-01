@@ -112,6 +112,17 @@ List a sandbox's processes and stop one when you're done. Completed processes st
 
 The streaming/wait-only options (`timeout`, `stdin`, `on_stdout`, `on_stderr`, `check`) don't apply in background mode — only `env`, `cwd` and `shell` are honored.
 
+### Long commands over an unreliable connection
+
+A plain `run` holds one connection open until the command exits. If that connection drops (a busy proxy, a network blip), the result is lost even though the command keeps running in the sandbox. For long commands, such as an agent working for several minutes, pass `resilient=True`: the command runs as a background process that writes its output and exit code to files, and `run` polls for them, retrying dropped requests.
+
+```python
+>>> result = sbx.run("python train.py", resilient=True, timeout=3600)
+>>> result.exit_code, result.stdout[-200:]
+```
+
+It returns the same [`SandboxCommandResult`] and honors `env`, `cwd`, `timeout` and `check`. Output is returned when the command ends, so `stdin`, `on_stdout`, `on_stderr` and `capture_output=False` are not supported. It costs a few extra requests per command plus up to a second of polling, and a command killed by a signal reports `128 + signal number` as its exit code. Only the request that starts the command is not retried: if that one fails, `run` raises and the command may or may not have started.
+
 ## Files
 
 ```python

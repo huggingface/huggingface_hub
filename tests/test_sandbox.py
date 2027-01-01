@@ -1830,3 +1830,205 @@ class TestNetworkPolicy:
         assert _FakeServer.sandboxes == set()
         assert ("DELETE", "/v1/sandboxes/sbx0") in _FakeServer.requests
         assert pool.num_sandboxes == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake server runs the commands with /bin/sh")
+class TestResilientRun:
+    """`run(..., resilient=True)` survives dropped connections while the command runs."""
+
+    @staticmethod
+    def _server(tmp_path, drop_requests: int = 0):
+        """A fake server that runs background commands for real and serves their files.
+
+        Dedicated sandboxes see `/tmp` under `root`, and their file API takes absolute paths.
+        Pooled sandboxes get `$HOME` = `root/home`, and their file API is rooted at that home.
+        The first `drop_requests` process listings and file stats drop the connection.
+        """
+        import shutil
+        import subprocess
+        from urllib.parse import parse_qs, urlparse
+
+        root = tmp_path / "sbx"
+        (root / "home").mkdir(parents=True)
+
+        class _Executing(_FakeServer):
+            dropped = 0
+            killed = 0
+            gone = False  # the sandbox no longer exists: every route answers 404
+            procs: dict = {}
+
+            def _pooled(self) -> bool:
+                return self.path.startswith("/v1/sandboxes/")
+
+            def _local(self):
+                path = parse_qs(urlparse(self.path).query)["path"][0]
+                return root / "home" / path.lstrip("/") if self._pooled() else root / path.lstrip("/")
+
+            def _drop(self) -> bool:
+                cls = type(self)
+                if cls.dropped < drop_requests:
+                    cls.dropped += 1
+                    self.close_connection = True
+                    return True
+                return False
+
+            def do_POST(self) -> None:
+                if not self.path.endswith("/processes"):
+                    return super().do_POST()
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                argv = list(body["cmd"])
+                env = {"PATH": os.environ["PATH"], "HOME": str(root / "home"), **body.get("env", {})}
+                if not self._pooled():
+                    argv[2] = argv[2].replace("/tmp/", f"{root}/tmp/")
+                proc = subprocess.Popen(argv, env=env, cwd=body.get("cwd"), start_new_session=True)
+                type(self).procs["p-0"] = proc
+                self._json({"id": "p-0", "pid": proc.pid})
+
+            def do_DELETE(self) -> None:
+                if "/processes/" in self.path:
+                    proc = type(self).procs["p-0"]
+                    if proc.poll() is None:
+                        os.killpg(proc.pid, 9)
+                        proc.wait()
+                    type(self).killed += 1
+                    return self._json({"id": "p-0", "killed": True})
+                if "/files/delete" in self.path:
+                    shutil.rmtree(self._local(), ignore_errors=True)
+                    return self._json({})
+                return super().do_DELETE()
+
+            def do_GET(self) -> None:
+                cls = type(self)
+                if cls.gone:
+                    return self._json({"error": "no such sandbox"}, status=404)
+                if self.path.endswith("/processes"):
+                    if self._drop():
+                        return
+                    listed = []
+                    for pid_, proc in cls.procs.items():
+                        rc = proc.poll()
+                        listed.append(
+                            {"id": pid_, "pid": proc.pid, "cmd": proc.args, "running": rc is None, "exit_code": rc}
+                        )
+                    return self._json(listed)
+                if "/files/stat" in self.path:
+                    if self._drop():
+                        return
+                    p = self._local()
+                    if not p.exists():
+                        return self._json({"error": "not found"}, status=404)
+                    return self._json({"name": p.name, "path": str(p), "type": "file", "size": p.stat().st_size})
+                if "/files/read" in self.path:
+                    data = self._local().read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                return super().do_GET()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Executing)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{server.server_port}", _Executing, root
+
+    @staticmethod
+    def _pooled(url: str) -> Sandbox:
+        server = _make_server(url, capacity=10)
+        return Sandbox(
+            id="job123.local1",
+            server=server,
+            local_id="local1",
+            owns_sandbox=True,
+            owns_server=False,
+            sandbox_token="tok-local1",
+        )
+
+    @pytest.fixture(autouse=True)
+    def _fast_polls(self, monkeypatch):
+        monkeypatch.setattr(sandbox_mod, "_RESILIENT_POLL_MIN", 0.01)
+        monkeypatch.setattr(sandbox_mod, "_RESILIENT_POLL_MAX", 0.05)
+
+    CMD = "echo out; echo err >&2; sleep 0.2; exit 7"
+
+    def test_dropped_requests_do_not_fail_the_command(self, tmp_path):
+        url, server, root = self._server(tmp_path, drop_requests=4)
+        result = _make_sandbox(url).run(self.CMD, resilient=True, check=False)
+
+        assert (result.exit_code, result.stdout, result.stderr, result.timed_out) == (7, "out\n", "err\n", False)
+        assert server.dropped == 4
+        assert not any((root / "tmp").iterdir())  # the per-run directory is removed
+
+    def test_pooled_sandbox_uses_its_home(self, tmp_path):
+        # A pooled sandbox can't write to /tmp, and its file API is rooted at its home.
+        url, _, root = self._server(tmp_path, drop_requests=2)
+        result = self._pooled(url).run(self.CMD, resilient=True, check=False)
+
+        assert (result.exit_code, result.stdout, result.stderr) == (7, "out\n", "err\n")
+        assert not (root / "tmp").exists() and not any((root / "home").iterdir())
+
+    def test_argv_commands_are_execd(self, tmp_path):
+        url, _, _ = self._server(tmp_path)
+        sandbox = _make_sandbox(url)
+        assert sandbox.run(["printf", "%s|", "a b", "c"], resilient=True).stdout == "a b|c|"
+        # Exec'd, not parsed by a shell: a word like `FOO=bar` is a program name, not an assignment.
+        assert sandbox.run(["FOO=bar"], resilient=True, check=False).exit_code == 127
+
+    def test_env_and_cwd_apply(self, tmp_path):
+        url, _, _ = self._server(tmp_path)
+        result = _make_sandbox(url).run("echo $K; pwd", env={"K": "v"}, cwd=str(tmp_path), resilient=True)
+        assert result.stdout.split() == ["v", str(tmp_path.resolve())]
+
+    def test_timeout_kills_the_command(self, tmp_path):
+        url, server, _ = self._server(tmp_path)
+        result = _make_sandbox(url).run("echo started; sleep 30", resilient=True, timeout=0.5, check=False)
+
+        assert result.timed_out and result.exit_code is None and server.killed == 1
+        assert result.stdout == "started\n"
+
+    def test_check_raises_on_failure(self, tmp_path):
+        url, _, _ = self._server(tmp_path)
+        with pytest.raises(SandboxCommandError):
+            _make_sandbox(url).run("exit 3", resilient=True)
+
+    def test_pooled_home_override_is_refused(self, tmp_path):
+        # The wrapper writes under $HOME and the file API reads the real home: the result would be lost.
+        url, _, _ = self._server(tmp_path)
+        with pytest.raises(ValueError, match="HOME"):
+            self._pooled(url).run("true", env={"HOME": "/elsewhere"}, resilient=True)
+
+    def test_output_cap_is_checked_before_reading(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sandbox_mod, "MAX_CAPTURED_OUTPUT_CHARS", 10)
+        url, _, _ = self._server(tmp_path)
+        with pytest.raises(SandboxError, match="characters of output"):
+            _make_sandbox(url).run("printf '%050d' 0", resilient=True)  # 50 bytes: over 4 x 10, refused unread
+
+    def test_wrapper_does_not_depend_on_the_callers_path(self, tmp_path):
+        url, _, _ = self._server(tmp_path)
+        # A PATH without mkdir/mv: the wrapper still records the result, the command sees that PATH.
+        result = _make_sandbox(url).run('echo "$PATH"', env={"PATH": "/nonexistent"}, resilient=True)
+        assert result.stdout == "/nonexistent\n"
+
+    def test_unwritable_output_directory_is_reported(self, tmp_path):
+        url, _, root = self._server(tmp_path)
+        (root / "tmp").write_text("a file where the wrapper wants its directory")
+        with pytest.raises(SandboxError, match="output directory"):
+            _make_sandbox(url).run("true", resilient=True)
+
+    def test_wrapper_killed_without_a_result_fails(self, tmp_path):
+        # The command kills the wrapper shell, so no exit code is ever written: fail, don't poll forever.
+        url, _, _ = self._server(tmp_path)
+        with pytest.raises(SandboxError, match="without recording a result"):
+            _make_sandbox(url).run("kill -9 $PPID; sleep 5", resilient=True, check=False)
+
+    def test_missing_sandbox_fails(self, tmp_path):
+        url, server, _ = self._server(tmp_path)
+        server.gone = True
+        with pytest.raises(SandboxError):
+            _make_sandbox(url).run("sleep 5", resilient=True, check=False)
+
+    def test_unsupported_options_are_refused(self):
+        sandbox = _make_sandbox("http://127.0.0.1:9")
+        with pytest.raises(ValueError, match="does not stream"):
+            sandbox.run("echo hi", resilient=True, on_stdout=print)
+        with pytest.raises(ValueError, match="background"):
+            sandbox.run("echo hi", resilient=True, background=True)
