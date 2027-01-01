@@ -598,12 +598,11 @@ When a URI is given, `--repo-type` and `--revision` cannot be set as well since 
 
 ### Upload and create a PR
 
-If you don't have the permission to push to a repo, you must open a PR and let the authors know about the changes you want to make. This can be done by setting the `--create-pr` option:
+Use `--create-pr` to propose changes to a repository without pushing directly to it. For example, to open a new pull request with the contents of a local `data` folder:
 
 ```bash
 # Create a PR and upload the files to it
->>> hf upload bigcode/the-stack . . --repo-type dataset --revision refs/pr/104
-https://huggingface.co/datasets/bigcode/the-stack/blob/refs%2Fpr%2F104/
+>>> hf upload bigcode/the-stack ./data . --repo-type dataset --create-pr
 ```
 
 ### Upload at regular intervals
