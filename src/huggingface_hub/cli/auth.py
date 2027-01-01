@@ -22,6 +22,7 @@ from huggingface_hub.hf_api import whoami
 
 from .._login import (
     _already_logged_in_message,
+    _device_code_login,
     _save_oauth_token,
     auth_list,
     auth_switch,
@@ -48,12 +49,19 @@ auth_cli = typer_factory(help="Manage authentication (login, logout, etc.).")
     "login",
     examples=[
         "hf auth login",
+        "hf auth login --agent Wauplin-keen-shark",
         "hf auth login --token $HF_TOKEN",
         "hf auth login --token $HF_TOKEN --add-to-git-credential",
     ],
 )
 def auth_login(
     token: TokenOpt = None,
+    agent: Annotated[
+        str | None,
+        Option(
+            help="Name of the agent to log in as. Create one at huggingface.co/settings/agents.",
+        ),
+    ] = None,
     add_to_git_credential: Annotated[
         bool,
         Option(
@@ -70,6 +78,16 @@ def auth_login(
 
     If you are already logged in, the new token is saved alongside the existing ones and becomes the active one.
     """
+    if agent is not None:
+        if not agent:
+            raise CLIError("--agent cannot be empty.")
+        if token is not None or add_to_git_credential:
+            raise CLIError("--agent cannot be used with --token or --add-to-git-credential.")
+        if out.mode not in (OutputFormat.human, OutputFormat.agent):
+            raise CLIError("`hf auth login --agent` is interactive and does not support --format json/quiet.")
+        _device_code_login(agent=agent)
+        return
+
     if token is not None or out.mode == OutputFormat.human:
         # `--token` bypasses any prompt; in human mode the gh-style menu lives in `login()`.
         login(token=token, add_to_git_credential=add_to_git_credential, skip_if_logged_in=False)

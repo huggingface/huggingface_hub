@@ -263,7 +263,7 @@ Some limits:
 - **Shared channels remain.** Unless a sandbox has a [network policy](#network-policies), outbound TCP, loopback access to the control server and UDP are open to it. Kernel IPC and readable process-list metadata are not isolated. System directories and selected device nodes remain accessible. GPU pool isolation is untested; use dedicated mode for GPU.
 - **Limits are not aggregate quotas.** Per-process rlimits and bounded output queues reduce resource amplification. They do not partition CPU shares, total memory, disk space, inodes, or network capacity between sandboxes. Directory pagination bounds responses but still materializes the directory on the server. API file writes are not a disk quota, and dedicated-mode writes to special files can block.
 - **Confinement can be explicitly weakened.** Host mode requires Landlock ABI 6 by default and refuses a failed ruleset. Lowering `SBX_MIN_LANDLOCK_ABI` or using the server's `--allow-unconfined` development flag accepts fewer guarantees; inspect authenticated `/health` for the effective ABI and features.
-- **Proxy connections are authenticated only once.** After the first request, the proxy copies bytes to that backend until EOF. Subsequent HTTP requests on that connection are not independently authenticated or routed. WebSocket/SSE compatibility does not establish safety against upstream connection reuse.
+- **WebSocket connections are authenticated only once.** Once the inner server accepts the upgrade, the proxy copies bytes to it until the connection closes. Any other proxied request (plain HTTP, Server-Sent Events) is forwarded alone, and its connection is closed after the response.
 
 ### Lifecycle and credentials
 
