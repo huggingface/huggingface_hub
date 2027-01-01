@@ -72,7 +72,12 @@ def collections_ls(
             limit=limit,
         )
     ]
-    out.table(results)
+    out.table(
+        results,
+        headers=["slug", "title", "owner", "last_updated", "position", "private", "theme", "upvotes", "description"],
+    )
+    if results:
+        out.hint("Use `hf collections info <slug>` to see all items in a collection.")
 
 
 @collections_cli.command(
