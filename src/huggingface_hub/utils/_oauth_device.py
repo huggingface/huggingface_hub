@@ -53,19 +53,26 @@ class OAuthTokenResponse(TypedDict, total=False):
     token_type: str
 
 
-def request_device_code() -> DeviceCodeInfo:
+def request_device_code(*, agent: str | None = None) -> DeviceCodeInfo:
     """Request a device code from the Hub's OAuth device authorization endpoint.
 
     The returned dict is normalized: `interval`, `expires_in` and `verification_uri_complete`
     are always set (server values, or sensible defaults).
 
+    Args:
+        agent (`str`, *optional*):
+            Name of the user's agent to log in as. The authorization page then only offers this agent.
+
     Raises:
         [`DeviceCodeError`]: If the request fails.
     """
+    data = {"client_id": constants.DEVICE_CODE_OAUTH_CLIENT_ID}
+    if agent is not None:
+        data["login_hint"] = agent
     try:
         response = get_session().post(
             f"{constants.ENDPOINT}/oauth/device",
-            data={"client_id": constants.DEVICE_CODE_OAUTH_CLIENT_ID},
+            data=data,
             timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT,
         )
         hf_raise_for_status(response)
