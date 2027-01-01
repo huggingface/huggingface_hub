@@ -67,7 +67,7 @@ _UNSUPPORTED_NAMESPACES: dict[str, str] = {
 # (Pull Request refs) and 'refs/convert/<name>' (e.g. parquet conversions).
 # The conversion name allows the typical git ref characters '[a-zA-Z0-9_.-]'
 # so names like 'parquet-v2' or 'duckdb.v1' round-trip correctly.
-_SPECIAL_REFS_REVISION_REGEX = re.compile(r"^refs/(?:convert/[\w.-]+|pr/\d+)")
+_SPECIAL_REFS_REVISION_REGEX = re.compile(r"^refs/(?:convert/[\w.-]+|pr/\d+)(?=/|$)")
 
 # Same as constants.HfUriType, but as a set of strings for easy lookup.)
 _VALID_URI_TYPES: frozenset[str] = frozenset(constants.HF_URI_TYPE_PREFIXES.values())
