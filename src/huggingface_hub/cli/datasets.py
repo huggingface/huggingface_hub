@@ -150,7 +150,7 @@ def datasets_ls(
             expand=expand,  # type: ignore
         )
     ]
-    out.table(results)
+    out.table(results, keep_id=True)
 
 
 @datasets_cli.command(

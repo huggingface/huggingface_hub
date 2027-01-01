@@ -186,7 +186,7 @@ def spaces_ls(
             expand=expand,  # type: ignore[arg-type]
         )
     ]
-    out.table(results)
+    out.table(results, keep_id=True)
 
 
 @spaces_cli.command(
