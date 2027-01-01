@@ -159,6 +159,22 @@ URI_SUCCESS_CASES: list[tuple[str, HfUri, str]] = [
         HfUri(type="model", id="my-org/my-model", revision="refs/pr/3"),
         "hf://models/my-org/my-model@refs/pr/3",
     ),
+    # Branch/ref sharing a prefix with a special ref must not be split mid-segment.
+    (
+        "hf://datasets/foo/bar@refs/pr/10-draft/README.md",
+        HfUri(type="dataset", id="foo/bar", revision="refs", path_in_repo="pr/10-draft/README.md"),
+        "hf://datasets/foo/bar@refs/pr/10-draft/README.md",
+    ),
+    (
+        "hf://datasets/foo/bar@refs/pr/10-draft",
+        HfUri(type="dataset", id="foo/bar", revision="refs", path_in_repo="pr/10-draft"),
+        "hf://datasets/foo/bar@refs/pr/10-draft",
+    ),
+    (
+        "hf://datasets/foo/bar@refs/convert/parquet+v2/data.parquet",
+        HfUri(type="dataset", id="foo/bar", revision="refs", path_in_repo="convert/parquet+v2/data.parquet"),
+        "hf://datasets/foo/bar@refs/convert/parquet+v2/data.parquet",
+    ),
     # --- '@' in filenames (literal, not a revision separator) -----------------
     # Bucket with '@' in filename
     (
