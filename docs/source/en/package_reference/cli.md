@@ -125,6 +125,7 @@ $ hf auth login [OPTIONS]
 **Options**:
 
 * `--token TEXT`: A User Access Token generated from https://huggingface.co/settings/tokens.
+* `--agent TEXT`: Name of the agent to log in as. Create one at huggingface.co/settings/agents.
 * `--add-to-git-credential / --no-add-to-git-credential`: Save to git credential helper. Useful only if you plan to run git commands directly.  [default: no-add-to-git-credential]
 * `--help`: Show this message and exit.
 
@@ -132,6 +133,7 @@ Also accepts the global [formatting options](#formatting-options).
 
 Examples
   $ hf auth login
+  $ hf auth login --agent Wauplin-keen-shark
   $ hf auth login --token $HF_TOKEN
   $ hf auth login --token $HF_TOKEN --add-to-git-credential
 

@@ -201,6 +201,9 @@ def _get_token_from_file() -> str | None:
         return _clean_token(Path(constants.HF_TOKEN_PATH).read_text())
     except FileNotFoundError:
         return None
+    except PermissionError as e:
+        warnings.warn(f"Cannot read token file {constants.HF_TOKEN_PATH} ({e}). Continuing without a token.")
+        return None
 
 
 class _OidcTokenCache(TypedDict):
