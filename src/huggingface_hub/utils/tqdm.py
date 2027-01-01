@@ -417,7 +417,8 @@ def hf_thread_map(
         iterable (`Iterable`):
             Items to process.
         max_workers (`int`, *optional*):
-            Maximum number of worker threads. Defaults to tqdm's own default.
+            Maximum number of worker threads. With `max_workers=1`, items are processed sequentially on the calling
+            thread, including in environments without thread support. Defaults to tqdm's own default.
         tqdm_class (`type`, *optional*):
             Progress bar class to use. Defaults to `huggingface_hub`'s `tqdm`.
         **tqdm_kwargs:
@@ -431,6 +432,15 @@ def hf_thread_map(
         max_workers = min(32, (os.cpu_count() or 1) + 4)
     tqdm_kwargs.setdefault("total", len(items))
     bar_class = tqdm_class or tqdm
+
+    if max_workers == 1:
+        serial_results: list[R] = []
+        with bar_class(**tqdm_kwargs) as pbar:
+            for item in items:
+                serial_results.append(fn(item))
+                pbar.update(1)
+        return serial_results
+
     results: list[R | None] = [None] * len(items)
     with (
         bar_class(**tqdm_kwargs) as pbar,

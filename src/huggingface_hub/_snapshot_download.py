@@ -200,6 +200,7 @@ def snapshot_download(
             If provided, files matching any of the patterns are not downloaded.
         max_workers (`int`, *optional*):
             Number of concurrent threads to download files (1 thread = 1 file download).
+            Set to 1 to download files sequentially on the calling thread, without creating worker threads.
             Defaults to 8.
         tqdm_class (`tqdm`, *optional*):
             If provided, overwrites the default behavior for the progress bar. Passed
