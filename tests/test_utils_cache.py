@@ -233,11 +233,17 @@ class TestIgnoredCacheFiles:
             (tmp_path / filename).touch()
             (refs_path / filename).touch()
             (snapshots_path / filename).touch()
+            (revision_path / filename).touch()
+        (revision_path / "._config.json").touch()
+        (refs_path / "._main").write_text("not-a-commit")
 
         report = scan_cache_dir(tmp_path)
 
         assert len(report.warnings) == 0
         assert len(report.repos) == 1
+        repo = next(iter(report.repos))
+        assert repo.nb_files == 0
+        assert repo.size_on_disk == 0
 
 
 @pytest.mark.production
