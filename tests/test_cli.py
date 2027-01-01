@@ -1906,6 +1906,14 @@ class TestRepoMoveCommand:
             repo_type="model",
         )
 
+    def test_repo_move_without_a_target_reports_a_usage_error(self, runner: CliRunner) -> None:
+        with patch("huggingface_hub.cli.repos.get_hf_api") as api_cls:
+            result = runner.invoke(app, ["repos", "move", DUMMY_MODEL_ID])
+        assert result.exit_code == 2
+        assert "Missing argument 'TO_ID'" in result.output
+        assert "Traceback" not in result.output
+        api_cls.assert_not_called()
+
     def test_repo_move_with_all_options(self, runner: CliRunner) -> None:
         with patch("huggingface_hub.cli.repos.get_hf_api") as api_cls:
             api = api_cls.return_value

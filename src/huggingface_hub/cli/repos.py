@@ -14,6 +14,8 @@
 """Contains commands to interact with repositories on the Hugging Face Hub."""
 
 import enum
+
+import click
 from typing import Annotated, cast
 
 from huggingface_hub import SpaceHardware
@@ -358,6 +360,10 @@ def repo_move(
     repo_type: RepoTypeOpt = RepoType.model,
 ) -> None:
     """Move a repository from a namespace to another namespace."""
+    if to_id is None:
+        # Click parses the second required positional as None rather than failing, so the
+        # API would receive None and crash on it.
+        raise click.UsageError("Missing argument 'TO_ID'.")
     api = get_hf_api(token=token)
     api.move_repo(
         from_id=from_id,
