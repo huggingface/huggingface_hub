@@ -1893,6 +1893,16 @@ class TestRepoDuplicateCommand:
         )
 
 
+class TestDiscussionsCreateCommand:
+    def test_discussions_create_without_a_title_reports_a_usage_error(self, runner: CliRunner) -> None:
+        with patch("huggingface_hub.cli.discussions.get_hf_api") as api_cls:
+            result = runner.invoke(app, ["discussions", "create", DUMMY_MODEL_ID])
+        assert result.exit_code == 2
+        assert "Missing option '--title'" in result.output
+        assert "Traceback" not in result.output
+        api_cls.assert_not_called()
+
+
 class TestRepoMoveCommand:
     def test_repo_move_basic(self, runner: CliRunner) -> None:
         with patch("huggingface_hub.cli.repos.get_hf_api") as api_cls:
@@ -1905,6 +1915,14 @@ class TestRepoMoveCommand:
             to_id="new-id",
             repo_type="model",
         )
+
+    def test_repo_move_without_a_target_reports_a_usage_error(self, runner: CliRunner) -> None:
+        with patch("huggingface_hub.cli.repos.get_hf_api") as api_cls:
+            result = runner.invoke(app, ["repos", "move", DUMMY_MODEL_ID])
+        assert result.exit_code == 2
+        assert "Missing argument 'TO_ID'" in result.output
+        assert "Traceback" not in result.output
+        api_cls.assert_not_called()
 
     def test_repo_move_with_all_options(self, runner: CliRunner) -> None:
         with patch("huggingface_hub.cli.repos.get_hf_api") as api_cls:

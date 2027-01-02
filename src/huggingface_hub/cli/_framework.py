@@ -280,7 +280,9 @@ def _build_click_param(
             [name],
             type=_get_click_type(base_type, info),
             required=required,
-            default=default_value,
+            # Click 8.5 treats UNSET, not None, as a missing value: passing default=None for a
+            # required parameter makes it arrive as None instead of raising MissingParameter.
+            **({} if required else {"default": default_value}),
             nargs=-1 if is_list else 1,
             is_eager=info.is_eager,
             callback=param_callback,
@@ -304,7 +306,7 @@ def _build_click_param(
         # Click infers the flag type itself; passing a type alongside ``is_flag`` is rejected.
         type=None if is_flag else _get_click_type(base_type, info),
         required=required,
-        default=default_value,
+        **({} if required else {"default": default_value}),
         is_flag=is_flag,
         multiple=is_list,
         is_eager=info.is_eager,
@@ -434,8 +436,10 @@ def _describe_number_range(param_type: "click.IntRange | click.FloatRange") -> s
 def _build_help_extra(param: "HfArgument | HfOption", ctx: click.Context, base_help: str) -> str:
     """Append the ``[default: ...; required]`` suffix to a help string (shared by arg/option)."""
     extra: list[str] = []
-    default_value = _extract_default_help_str(param, ctx)
     show_default_is_str = isinstance(param.show_default, str)
+    # A required parameter has no default to render. Click 8.5 returns its UNSET sentinel for one,
+    # which would otherwise be printed as the default.
+    default_value = None if param.required else _extract_default_help_str(param, ctx)
     if show_default_is_str or (default_value is not None and (param.show_default or ctx.show_default)):
         default_string = _default_string(param, ctx, show_default_is_str, default_value)
         if default_string:

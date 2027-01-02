@@ -16,6 +16,8 @@
 import enum
 from typing import Annotated, cast
 
+import click
+
 from huggingface_hub import SpaceHardware
 from huggingface_hub.cli._cli_utils import SoftChoice
 from huggingface_hub.errors import CLIError, HfHubHTTPError, RepositoryNotFoundError, RevisionNotFoundError
@@ -358,6 +360,10 @@ def repo_move(
     repo_type: RepoTypeOpt = RepoType.model,
 ) -> None:
     """Move a repository from a namespace to another namespace."""
+    if to_id is None:
+        # Click parses the second required positional as None rather than failing, so the
+        # API would receive None and crash on it.
+        raise click.UsageError("Missing argument 'TO_ID'.")
     api = get_hf_api(token=token)
     api.move_repo(
         from_id=from_id,
