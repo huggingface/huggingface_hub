@@ -14,9 +14,9 @@
 """Contains commands to interact with repositories on the Hugging Face Hub."""
 
 import enum
+from typing import Annotated, cast
 
 import click
-from typing import Annotated, cast
 
 from huggingface_hub import SpaceHardware
 from huggingface_hub.cli._cli_utils import SoftChoice
